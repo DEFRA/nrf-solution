@@ -51,6 +51,10 @@ The **Feature** list is generated from the files in `journey-tests/test/features
 
 The tests can also be run directly from the repo root with `./run-journey-tests.sh`. That path additionally honours `E2E_HEADFUL` (default headless), `BROWSER` (`chromium`, `firefox` or `webkit`), `BROWSER_CHANNEL` and `TAGS` (Cucumber tag filter, e.g. `@smoke`); the Tilt button passes only `FEATURE` and `PARALLEL`.
 
+## Scenarios that need the local stack
+
+Scenarios tagged `@local-stack` use services that exist only in the Tilt stack. They run only with `LOCAL_STACK=true`, which `run-journey-tests.sh` sets, and are skipped in CI and against a deployed environment. `@admin` scenarios drive the admin app on `localhost:3002`, which the local stack runs without sign-in. The SSCL file exchange scenario (`test/features/admin/sscl-file-exchange.feature`) presses the admin page's test button and checks the fake SSCL on `localhost:3020` accepted the file. It needs the `backend`, `admin-frontend`, `sscl-sftp` and `fake-sscl` services up, but not the frontend. See [SSCL file exchange](features/sscl-file-exchange/README.md).
+
 ## Adding a page to an existing journey
 
 Extend the existing feature file for the area (for example `request-to-use.feature`) rather than adding a new one, and register new page objects in `test/support/world.js`. Don't add steps that depend on a page that isn't built yet; leave them out and note them in the PR description. The story that builds the next page adds the follow-on step (for example `I should be taken to {string}`, which checks the URL path).

@@ -33,6 +33,7 @@ directly via Docker service names. The following ports are mapped to your host:
 | `admin-frontend` | 3002 (+ 9231 debugger) | Internal admin UI — http://localhost:3002 |
 | `impact-assessor` | 8085 | Spatial analysis API |
 | `defra-id-stub` | 3200 | OIDC auth stub (opt-in; auth defaults to real Defra ID) |
+| `fake-sscl` | 3020 (this machine only) | Plays SSCL's side of the [file exchange](features/sscl-file-exchange/README.md) |
 | `cdp-uploader` | 7337 | File upload service |
 | `caddy` | 4001 | Reverse proxy (upload routing) |
 | `localstack` | 4566 (+ 4510–4559) | AWS emulation (S3, SQS, SNS); the 4510–4559 range exposes each emulated service on its real AWS port |
@@ -50,7 +51,7 @@ The Tilt dashboard groups services by label:
 | Label | Services |
 | ------------- | ------------------------------------------------------------------ |
 | `main` | `backend`, `frontend`, `admin-frontend`, `impact-assessor` |
-| `stubs` | `cdp-uploader`, `defra-id-stub`, `sscl-keys`, `sscl-sftp` |
+| `stubs` | `cdp-uploader`, `defra-id-stub`, `sscl-keys`, `sscl-sftp`, `fake-sscl` |
 | `infra` | `squid`, `localstack`, `postgres`, `redis`, `mongodb`, `caddy` |
 | `migrations` | `liquibase`, `impact-assessor-migration`, `load-IA-data` |
 | `e2e` | `journey-tests` (manual; see [journey-testing.md](./journey-testing.md)) |
