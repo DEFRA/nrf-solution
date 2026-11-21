@@ -109,6 +109,41 @@ services:
     networks:
       - cdp-tenant
 
+  sscl-keys:
+    # One-off: generates throwaway SSH and PGP keys for sscl-sftp, fake-sscl
+    # and the backend into compose/sscl-sftp/keys. Tilt runs it when the keys
+    # are missing; without Tilt, run: docker compose run --rm sscl-keys
+    profiles: ['setup']
+    build:
+      context: ./backend
+      target: development
+    user: root
+    command: ['node', 'local/generate-sscl-keys.js', '/keys']
+    volumes:
+      - ./backend/src:/home/node/src:ro
+      - ./backend/local:/home/node/local:ro
+      - ./compose/sscl-sftp/keys:/keys
+
+  sscl-sftp:
+    # Local stand-in for SSCL's MOVEit SFTP server. Keys are throwaway, from
+    # sscl-keys.
+    image: atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372
+    platform: linux/amd64
+    command: CDDEFTNRLOut::::Interfaces/DEF/Local/NRLOut CDDEFTNRLIn::::Interfaces/DEF/Local/NRLIn
+    volumes:
+      - ./compose/sscl-sftp/keys/ssh_host_ed25519_key:/etc/ssh/ssh_host_ed25519_key:ro
+      - ./compose/sscl-sftp/keys/backend.pub:/home/CDDEFTNRLOut/.ssh/keys/backend.pub:ro
+      - ./compose/sscl-sftp/keys/backend.pub:/home/CDDEFTNRLIn/.ssh/keys/backend.pub:ro
+      - ./compose/sscl-sftp/keys/fake-sscl.pub:/home/CDDEFTNRLOut/.ssh/keys/fake-sscl.pub:ro
+      - ./compose/sscl-sftp/keys/fake-sscl.pub:/home/CDDEFTNRLIn/.ssh/keys/fake-sscl.pub:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'nc -z localhost 22']
+      interval: 2s
+      start_period: 5s
+      retries: 10
+    networks:
+      - cdp-tenant
+
   ################################################################################
   # BACKEND SERVICES
   ################################################################################
@@ -200,6 +235,9 @@ services:
         condition: service_healthy
     env_file:
       - 'backend/compose/aws.env'
+      # Keys for the local SSCL stand-ins, from the sscl-keys service
+      - path: 'compose/sscl-sftp/keys/backend.env'
+        required: false
     environment:
       PORT: 3001
       NODE_ENV: development
@@ -220,6 +258,13 @@ services:
       BACKEND_API_KEY: local-dev-backend-key
       IMPACT_ASSESSOR_API_KEY: local-dev-impact-assessor-key
       NOTIFY_SEND_RETRY_ENABLED: 'true'
+      # SSCL file exchange with the local sscl-sftp container. Keys and the
+      # SFTP host come from the sscl-keys env file above.
+      SSCL_SFTP_TEST_ENABLED: 'true'
+      SSCL_SFTP_PUSH_USER: CDDEFTNRLIn
+      SSCL_SFTP_PUSH_FOLDER: /Interfaces/DEF/Local/NRLIn
+      SSCL_SFTP_PULL_USER: CDDEFTNRLOut
+      SSCL_SFTP_PULL_FOLDER: /Interfaces/DEF/Local/NRLOut
     volumes:
       - ./backend/src:/home/node/src
       - ./backend/package.json:/home/node/package.json

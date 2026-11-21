@@ -1,5 +1,10 @@
 load('ext://uibutton', 'cmd_button', 'text_input', 'choice_input')
 
+# Throwaway SSH and PGP keys for the local SSCL stand-ins, generated once
+keys = './compose/sscl-sftp/keys'
+if not (os.path.exists(keys + '/backend.env') and os.path.exists(keys + '/fake-sscl.env')):
+    local('mkdir -p %s && docker compose run --rm sscl-keys' % keys)
+
 compose_files = ['./compose.yml']
 if os.path.exists('./compose.override.yml'):
     compose_files.append('./compose.override.yml')
@@ -14,6 +19,7 @@ dc_resource('cdp-uploader',             labels=['stubs'])
 # Auth defaults to the real Defra ID tenant; the stub only takes effect when
 # DEFRA_ID_* in compose.override.yml point at it.
 dc_resource('defra-id-stub',            labels=['stubs'])
+dc_resource('sscl-sftp',                labels=['stubs'])
 dc_resource('squid',                    labels=['infra'])
 dc_resource('localstack',               labels=['infra'])
 dc_resource('postgres',                 labels=['infra'])
