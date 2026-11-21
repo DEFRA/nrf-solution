@@ -26,6 +26,8 @@ if [ ! -x node_modules/.bin/cucumber-js ]; then
 fi
 
 export BASE_URL="http://localhost:3000"
+# Runs the @local-stack scenarios, which need services only this stack has.
+export LOCAL_STACK=true
 export BROWSER="${BROWSER:-chromium}"
 
 args=()
