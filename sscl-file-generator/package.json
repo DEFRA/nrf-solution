@@ -1,0 +1,15 @@
+{
+  "name": "sscl-file-generator",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "node generate-sample-data.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "joi": "^18.3.0"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
