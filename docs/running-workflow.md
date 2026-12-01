@@ -50,7 +50,7 @@ The Tilt dashboard groups services by label:
 | Label | Services |
 | ------------- | ------------------------------------------------------------------ |
 | `main` | `backend`, `frontend`, `admin-frontend`, `impact-assessor` |
-| `stubs` | `cdp-uploader`, `defra-id-stub`, `sscl-sftp` |
+| `stubs` | `cdp-uploader`, `defra-id-stub`, `sscl-keys`, `sscl-sftp` |
 | `infra` | `squid`, `localstack`, `postgres`, `redis`, `mongodb`, `caddy` |
 | `migrations` | `liquibase`, `impact-assessor-migration`, `load-IA-data` |
 | `e2e` | `journey-tests` (manual; see [journey-testing.md](./journey-testing.md)) |
