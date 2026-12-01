@@ -13,9 +13,9 @@ files will come later, with their own switch (`SSCL_SFTP_ENABLED`).
 | Part | Where | What it does |
 | --- | --- | --- |
 | SSCL client | `backend/src/services/sftp/sscl-client.js` | Encrypts, signs and pushes a file. Pulls, verifies, stores and removes each file. Knows nothing about SFTP, so it can be tested with an in-memory transport |
-| SFTP transport and client | `sftp-transport.js`, `sftp-client.js`, `proxy-tunnel.js` | Logs in as the push user to write and as the pull user to read. Verifies SSCL's host key. Goes through the CDP proxy with a CONNECT tunnel |
+| SFTP transport and client | `backend/src/services/sftp/` (`sftp-transport.js`, `sftp-client.js`, `proxy-tunnel.js`) | Logs in as the push user to write and as the pull user to read. Verifies SSCL's host key. Goes through the CDP proxy with a CONNECT tunnel |
 | PGP, names, errors | `backend/src/common/helpers/sscl/` | Encrypt, sign, decrypt and verify. SSCL's file name. Error codes |
-| Test exchange | `test-exchange.js` and `routes/sftp.js` | Pushes a test file, lists the push folder, pulls everything in the pull folder and discards it |
+| Test exchange | `backend/src/services/sftp/test-exchange.js` and `backend/src/routes/sftp.js` | Pushes a test file, lists the push folder, pulls everything in the pull folder and discards it |
 | Admin page | `admin-frontend/src/server/routes/sscl-file-exchange/` | A button that calls the backend test route and reports each step |
 
 To split SSCL out into its own service, move `backend/src/services/sftp/`,
@@ -90,15 +90,18 @@ would not send them.
 
 `tilt up` starts everything. The first run generates throwaway SSH and PGP keys
 (the `sscl-keys` service, into `compose/sscl-sftp/keys`, which is gitignored).
-Without Tilt, run `docker compose run --rm sscl-keys` once. To make new keys,
-run `tilt down`, empty that folder, then `tilt up`: the running containers
-keep the old keys until they restart.
+Without Tilt, run
+`mkdir -p compose/sscl-sftp/keys && docker compose run --rm sscl-keys` once
+(make the folder first, or on Linux Docker makes it as root). The backend
+won't start until the keys exist. To make new keys, run `tilt down`, empty that
+folder, then `tilt up`.
 
 - `sscl-sftp` is a stand-in for MOVEit.
 - The backend goes through the local `squid` proxy to `sscl-sftp`, as it does
   to MOVEit in CDP.
 
-Open the admin page at `/sscl-file-exchange` and press the button. To see the
+Open the admin page at <http://localhost:3002/sscl-file-exchange> and press the
+button. To see the
 files in the push folder:
 
 ```sh
@@ -111,8 +114,8 @@ docker compose exec sscl-sftp ls /home/CDDEFTNRLIn/Interfaces/DEF/Local/NRLIn
   stand-in for the transport, and the shared fake SSCL rules in
   `src/test-utils/fake-sscl.js`.
 - Integration tests (`sftp.integration.test.js` and the route test) run against
-  a real SFTP server, the `sscl-sftp` container in `compose.test.yml`, with keys
-  made at test time.
+  a real SFTP server, the `sscl-sftp` container in `backend/compose.test.yml`,
+  with keys made at test time.
 - Faults a real server won't produce on demand (a refused delete, an answer that
   never comes, a dropped connection) use `src/test-utils/sftp-fault-server.js`,
   an in-process SFTP server. `tcp-forwarder.js` stalls or cuts a connection to

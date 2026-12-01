@@ -110,9 +110,11 @@ services:
       - cdp-tenant
 
   sscl-keys:
-    # One-off: generates throwaway SSH and PGP keys for sscl-sftp, fake-sscl
-    # and the backend into compose/sscl-sftp/keys. Tilt runs it when the keys
-    # are missing; without Tilt, run: docker compose run --rm sscl-keys
+    # One-off: generates throwaway SSH and PGP keys for sscl-sftp, the fake
+    # SSCL service and the backend into compose/sscl-sftp/keys. Tilt runs it
+    # when the keys are missing. Without Tilt, make the folder first, or Docker
+    # makes it as root on Linux:
+    #   mkdir -p compose/sscl-sftp/keys && docker compose run --rm sscl-keys
     profiles: ['setup']
     build:
       context: ./backend
@@ -126,7 +128,8 @@ services:
 
   sscl-sftp:
     # Local stand-in for SSCL's MOVEit SFTP server. Keys are throwaway, from
-    # sscl-keys.
+    # sscl-keys. Both users accept the backend's key and the key of the fake
+    # SSCL service, which plays SSCL's side.
     image: atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372
     platform: linux/amd64
     command: CDDEFTNRLOut::::Interfaces/DEF/Local/NRLOut CDDEFTNRLIn::::Interfaces/DEF/Local/NRLIn
@@ -137,7 +140,8 @@ services:
       - ./compose/sscl-sftp/keys/fake-sscl.pub:/home/CDDEFTNRLOut/.ssh/keys/fake-sscl.pub:ro
       - ./compose/sscl-sftp/keys/fake-sscl.pub:/home/CDDEFTNRLIn/.ssh/keys/fake-sscl.pub:ro
     healthcheck:
-      test: ['CMD-SHELL', 'nc -z localhost 22']
+      # Looks for the listening port, as backend/compose.test.yml does
+      test: ['CMD-SHELL', "netstat -ltn | grep -q ':22 '"]
       interval: 2s
       start_period: 5s
       retries: 10
@@ -235,7 +239,9 @@ services:
         condition: service_healthy
     env_file:
       - 'backend/compose/aws.env'
-      # Keys for the local SSCL stand-ins, from the sscl-keys service
+      # Keys for the local SSCL stand-ins, from the sscl-keys service. Not
+      # required, so compose commands such as down work without it, but the
+      # backend won't start without it while SSCL_SFTP_TEST_ENABLED is true.
       - path: 'compose/sscl-sftp/keys/backend.env'
         required: false
     environment:
