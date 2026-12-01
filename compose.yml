@@ -265,7 +265,9 @@ services:
       IMPACT_ASSESSOR_API_KEY: local-dev-impact-assessor-key
       NOTIFY_SEND_RETRY_ENABLED: 'true'
       # SSCL file exchange with the local sscl-sftp container. Keys and the
-      # SFTP host come from the sscl-keys env file above.
+      # SFTP host come from the sscl-keys env file above. The test route is
+      # allowed only when ENVIRONMENT is local, dev or test.
+      ENVIRONMENT: local
       SSCL_SFTP_TEST_ENABLED: 'true'
       SSCL_SFTP_PUSH_USER: CDDEFTNRLIn
       SSCL_SFTP_PUSH_FOLDER: /Interfaces/DEF/Local/NRLIn
