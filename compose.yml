@@ -111,10 +111,10 @@ services:
 
   sscl-keys:
     # One-off: generates throwaway SSH and PGP keys for sscl-sftp, the fake
-    # SSCL service and the backend into compose/sscl-sftp/keys. Tilt runs it
-    # when the keys are missing. Without Tilt, make the folder first, or Docker
-    # makes it as root on Linux:
-    #   mkdir -p compose/sscl-sftp/keys && docker compose run --rm sscl-keys
+    # SSCL service and the backend into compose/sscl-sftp/keys, or leaves them
+    # alone if they are up to date. Tilt runs it on every start. Without Tilt,
+    # make the folder first, or Docker makes it as root on Linux:
+    #   mkdir -p compose/sscl-sftp/keys && docker compose run --build --rm sscl-keys
     profiles: ['setup']
     build:
       context: ./backend
@@ -265,11 +265,12 @@ services:
       BACKEND_API_KEY: local-dev-backend-key
       IMPACT_ASSESSOR_API_KEY: local-dev-impact-assessor-key
       NOTIFY_SEND_RETRY_ENABLED: 'true'
-      # SSCL file exchange with the local sscl-sftp container. Keys and the
-      # SFTP host come from the sscl-keys env file above. The test route is
-      # allowed only when ENVIRONMENT is local, dev or test.
+      # SSCL file exchange with the local sscl-sftp container. Keys come from
+      # the sscl-keys env file above. The test route is allowed only when
+      # ENVIRONMENT is local, dev or test.
       ENVIRONMENT: local
       SSCL_SFTP_TEST_ENABLED: 'true'
+      SSCL_SFTP_HOST: sscl-sftp
       SSCL_SFTP_PUSH_USER: CDDEFTNRLIn
       SSCL_SFTP_PUSH_FOLDER: /Interfaces/DEF/Local/NRLIn
       SSCL_SFTP_PULL_USER: CDDEFTNRLOut

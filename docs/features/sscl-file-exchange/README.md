@@ -90,13 +90,18 @@ would not send them.
 
 `tilt up` starts everything. The first run generates throwaway SSH and PGP keys
 (the `sscl-keys` service, into `compose/sscl-sftp/keys`, which is gitignored).
+Later runs keep them, unless the key generator has changed what it writes; then
+it replaces them all. If that happens while the stack is running, run
+`tilt down`, then `tilt up`, so every container gets the new keys.
+
 Without Tilt, run
-`mkdir -p compose/sscl-sftp/keys && docker compose run --rm sscl-keys` once
-(make the folder first, or on Linux Docker makes it as root). With the test
-route on, as it is locally, the backend won't start until the keys exist. To
-make new keys, run `tilt down`, empty that folder (on Linux the SSH host key is
-root's, so use `sudo`), then `tilt up`. The generated env file needs Docker
-Compose 2.24 or later.
+`mkdir -p compose/sscl-sftp/keys && docker compose run --build --rm sscl-keys` once, and
+again after a generator change (make the folder first, or on Linux Docker makes
+it as root). With the test route on, as it is locally, the backend won't start
+until the keys exist.
+
+To make new keys, run `tilt down`, empty that folder, then `tilt up`. The generated
+env file needs Docker Compose 2.24 or later.
 
 - `sscl-sftp` is a stand-in for MOVEit.
 - The backend goes through the local `squid` proxy to `sscl-sftp`, as it does

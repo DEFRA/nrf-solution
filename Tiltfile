@@ -1,10 +1,11 @@
 load('ext://uibutton', 'cmd_button', 'text_input', 'choice_input')
 
-# Throwaway SSH and PGP keys for the local SSCL stand-ins, generated once. A
-# resource rather than a load-time step, so a failure stops only what needs them.
+# Throwaway SSH and PGP keys for the local SSCL stand-ins. The service keeps keys
+# that are up to date. A resource rather than a load-time step, so a failure stops
+# only what needs them.
 local_resource(
     'sscl-keys',
-    cmd='test -f {0}/ssh_host_ed25519_key -a -f {0}/backend.pub -a -f {0}/fake-sscl.pub -a -f {0}/fake-sscl.env -a -f {0}/backend.env || (mkdir -p {0} && docker compose run --rm sscl-keys)'.format('./compose/sscl-sftp/keys'),
+    cmd='mkdir -p compose/sscl-sftp/keys && docker compose run --build --rm sscl-keys',
     labels=['stubs'],
 )
 
