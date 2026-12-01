@@ -174,7 +174,7 @@ services:
       FAKE_SSCL_PUSH_FOLDER: /Interfaces/DEF/Local/NRLIn
       FAKE_SSCL_PULL_USER: CDDEFTNRLOut
       FAKE_SSCL_PULL_FOLDER: /Interfaces/DEF/Local/NRLOut
-      # Optional, one of the faults in the README
+      # Optional, one of the faults in the SSCL file exchange doc
       FAKE_SSCL_FAULT: ${FAKE_SSCL_FAULT:-}
     volumes:
       - ./backend/src:/home/node/src:ro

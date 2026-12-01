@@ -15,6 +15,7 @@
 #                (default: the suite's cucumber.js setting; Tilt defaults to 5)
 #   FEATURE      a single .feature filename to run, or "All"/empty for the whole
 #                suite. The Tilt button builds this list from the feature files.
+#   LOCAL_STACK  false → skip the @local-stack scenarios (default: true)
 set -euo pipefail
 
 cd "$(dirname "$0")/journey-tests"
@@ -27,7 +28,7 @@ fi
 
 export BASE_URL="http://localhost:3000"
 # Runs the @local-stack scenarios, which need services only this stack has.
-export LOCAL_STACK=true
+export LOCAL_STACK="${LOCAL_STACK:-true}"
 export BROWSER="${BROWSER:-chromium}"
 
 args=()
