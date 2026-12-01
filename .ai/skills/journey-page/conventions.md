@@ -110,15 +110,15 @@ Every page with radios or checkboxes defines its items once, in `options.js`, so
 When another repo shows the saved answer (e.g. nrf-admin-frontend playing back the planning type), the items live in `nrf-library` and the page's `options.js` re-exports them, renaming where needed: `export { yesNoOptions as variationOptions } from '@defra/nrf-library'`. A yes/no question always re-exports `yesNoOptions`.
 
 ```js
-export const planningTypeOptions = [
-  { value: 'full-planning-permission', text: 'Full planning permission' },
-  { value: 'other', text: 'Other' }
+export const defraAccountUserTypeOptions = [
+  { value: 'individual', text: 'Yourself, as an individual' },
+  { value: 'organisation', text: 'The business or organisation you work for' }
 ]
 ```
 
-- `get-view-model.js` imports it and returns it in the view model, and `index.njk` passes it to the macro as `items: planningTypeOptions`
-- `form-validation.js` derives the allowed values from it: `.valid(...planningTypeOptions.map((o) => o.value))`
-- `get-next-page.js` may compare against a literal value, as `quote/planning-type/get-next-page.js` does
+- `get-view-model.js` imports it and returns it in the view model, and `index.njk` passes it to the macro as `items: defraAccountUserTypeOptions`
+- `form-validation.js` derives the allowed values from it: `.valid(...defraAccountUserTypeOptions.map((o) => o.value))`
+- `get-next-page.js` may compare against a literal value, as `request-to-use/defra-account-user-type/get-next-page.js` does
 
 ## `get-view-model.js`
 
