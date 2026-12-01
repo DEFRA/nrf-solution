@@ -4,7 +4,7 @@ load('ext://uibutton', 'cmd_button', 'text_input', 'choice_input')
 # resource rather than a load-time step, so a failure stops only what needs them.
 local_resource(
     'sscl-keys',
-    cmd='test -f {0}/backend.env -a -f {0}/fake-sscl.env || (mkdir -p {0} && docker compose run --rm sscl-keys)'.format('./compose/sscl-sftp/keys'),
+    cmd='test -f {0}/ssh_host_ed25519_key -a -f {0}/backend.pub -a -f {0}/fake-sscl.pub -a -f {0}/fake-sscl.env -a -f {0}/backend.env || (mkdir -p {0} && docker compose run --rm sscl-keys)'.format('./compose/sscl-sftp/keys'),
     labels=['stubs'],
 )
 

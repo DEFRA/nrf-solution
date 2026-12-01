@@ -140,11 +140,12 @@ services:
       - ./compose/sscl-sftp/keys/fake-sscl.pub:/home/CDDEFTNRLOut/.ssh/keys/fake-sscl.pub:ro
       - ./compose/sscl-sftp/keys/fake-sscl.pub:/home/CDDEFTNRLIn/.ssh/keys/fake-sscl.pub:ro
     healthcheck:
-      # Looks for the listening port, as backend/compose.test.yml does
+      # Looks for the listening port: sshd rewrites its process title. Slow
+      # to start where amd64 is emulated.
       test: ['CMD-SHELL', "netstat -ltn | grep -q ':22 '"]
       interval: 2s
       start_period: 5s
-      retries: 10
+      retries: 30
     networks:
       - cdp-tenant
 

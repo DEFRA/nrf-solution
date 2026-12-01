@@ -92,17 +92,18 @@ would not send them.
 (the `sscl-keys` service, into `compose/sscl-sftp/keys`, which is gitignored).
 Without Tilt, run
 `mkdir -p compose/sscl-sftp/keys && docker compose run --rm sscl-keys` once
-(make the folder first, or on Linux Docker makes it as root). The backend
-won't start until the keys exist. To make new keys, run `tilt down`, empty that
-folder, then `tilt up`.
+(make the folder first, or on Linux Docker makes it as root). With the test
+route on, as it is locally, the backend won't start until the keys exist. To
+make new keys, run `tilt down`, empty that folder (on Linux the SSH host key is
+root's, so use `sudo`), then `tilt up`. The generated env file needs Docker
+Compose 2.24 or later.
 
 - `sscl-sftp` is a stand-in for MOVEit.
 - The backend goes through the local `squid` proxy to `sscl-sftp`, as it does
   to MOVEit in CDP.
 
 Open the admin page at <http://localhost:3002/sscl-file-exchange> and press the
-button. To see the
-files in the push folder:
+button. To see the files in the push folder:
 
 ```sh
 docker compose exec sscl-sftp ls /home/CDDEFTNRLIn/Interfaces/DEF/Local/NRLIn
@@ -125,7 +126,8 @@ docker compose exec sscl-sftp ls /home/CDDEFTNRLIn/Interfaces/DEF/Local/NRLIn
 
 MOVEit's own behaviour (its limits, how it archives files, its permission rules),
 SSCL's real file names for replies, and CDP's proxy and network rules. These are
-checked first on the test environment.
+checked first on the test environment. Locally, squid lets the backend reach
+`sscl-sftp` as an internal address, so its MOVEit rule is never used.
 
 ## Residual risks
 
