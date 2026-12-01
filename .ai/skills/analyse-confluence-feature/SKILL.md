@@ -1,6 +1,6 @@
 ---
 name: analyse-confluence-feature
-description: Review a Confluence feature spec against the team's spec standards (structured by subheading, concise, no duplication, unambiguous, Out of scope clearly separated, Implementation notes separate, every page linked to a dev-ready /handoffs prototype), cross-check it with the prototype and domain knowledge, and report issues with suggested fixes, conflicts with related tickets, gaps and edge cases, and a suggested breakdown into Jira stories. Creates a child copy of the page, rewrites it to fix the issues, and returns its URL with a short report of the points the rewrite did not action for tweaks; never edits the original. Writes no Jira tickets. TRIGGER before writing stories for any multi-page, multi-variant or multi-flow feature, or when asked to review or tidy a feature spec. For a single simple journey page use write-jira-story-from-prototype directly.
+description: Review a Confluence feature spec against the team's spec standards (structured by subheading, concise, no duplication, unambiguous, Out of scope clearly separated, Implementation notes separate, every page linked to a dev-ready /handoffs prototype), cross-check it with the prototype and domain knowledge, and report issues with suggested fixes, conflicts with related tickets, and gaps and edge cases. Creates a child copy of the page, rewrites it to fix the issues, and returns its URL with a short report of the points the rewrite did not action for tweaks; never edits the original. Writes no Jira tickets; once the copy is agreed, write the stories from it with write-jira-story (or write-jira-story-from-prototype per page). TRIGGER before writing stories for any multi-page, multi-variant or multi-flow feature, or when asked to review or tidy a feature spec. For a single simple journey page use write-jira-story-from-prototype directly.
 allowed-tools: Read, Bash
 model: inherit
 skills:
@@ -9,7 +9,7 @@ skills:
   - util-read-jira-ticket
 ---
 
-You make sure a Confluence feature spec meets the standards below, so it can be built from without guesswork. The output is the analysis results: a short list of issues in the spec (places it falls short of the standards or can't be built from), each with its fix, plus gaps and edge cases the spec doesn't cover, conflicts with related tickets, and a suggested breakdown into Jira stories. The breakdown is a suggestion only, for the team to decide on. You never create or update Jira tickets.
+You make sure a Confluence feature spec meets the standards below, so it can be built from without guesswork. The output is the analysis results: a short list of issues in the spec (places it falls short of the standards or can't be built from), each with its fix, plus gaps and edge cases the spec doesn't cover, and conflicts with related tickets. You never create or update Jira tickets.
 
 Be concise. State each fact once, in the section it belongs to. Every issue and fix is one or two lines.
 
@@ -76,14 +76,7 @@ The spec itself is the source of truth. Report each deviation as an issue.
       - every point where a behaviour runs in the original (every trigger, entry point and page) is a first-class item in the copy, as its own trigger bullet or subheading. A sentence that survives only as a caveat or footnote does not count.
 
       Fix any loss or distortion in the copy with the same dry-run and `--apply` steps, then repeat this read-back until a full pass finds nothing. If the original is ambiguous and the rewrite had to choose a meaning, restore the original wording and raise it as an open question instead. Never report the copy as done while any difference is unaccounted for. In the report, state in one line that the read-back was done and list any deliberate removals or moves.
-   5. Post the suggested story breakdown (see Report) as a footer comment on the copy, so it sits with the page for the team to discuss:
-
-      ```bash
-      node .ai/skills/tools/confluence/add-comment.mjs NEW_ID -   # comment body in storage format on stdin
-      ```
-
-      Body: a short heading line, then an ordered list (`<ol><li>`), one story per item. Post only the breakdown: not the rest of the report.
-   6. Reply with the copy's URL and the report (see Report), which in chat leaves out the breakdown beyond a line saying it was posted as a comment. Never post the rest of the report as a comment on the copy. Comments are not copied by Confluence, so the originals stay on the original page, and the re-asked ones are copies for the BA to answer.
+   5. Reply with the copy's URL and the report (see Report). Never post the report as a comment on the copy. Comments are not copied by Confluence, so the originals stay on the original page, and the re-asked ones are copies for the BA to answer.
 
    The copy is a draft for the user to review, not an approved spec. Wait for the user's tweaks, then apply them to the copy with the same dry-run and `--apply` steps. If they don't want the changes, they delete the copy. Never edit the original.
 
@@ -98,5 +91,4 @@ Keep it short. No preamble, no restating the spec, no commentary on what passed.
 - **Related tickets:** one line each, naming the key and the overlap, conflict or gap. Omit if none.
 - **Gaps and edge cases:** one line each, phrased as a question for the BA, most important first (max 10, then "+N more"). Omit if none.
 - **Open comments:** one line each. Only questions the spec can't answer.
-- **Suggested story breakdown:** a concise numbered list of the Jira stories the feature could be split into, one line each (working title and what it delivers), in a sensible build order. It need not follow the spec's sections: group by what can be built and tested independently (e.g. a calculation, a page, a stored record, an admin screen), and note a dependency on another story or an existing ticket by key where one exists. Mark any story an existing ticket already covers. This is a suggestion for the team: create no Jira tickets and don't write it into the copy's body. Post it as a footer comment on the copy (step 6.5) and, in chat, only note that it was posted.
 - **Not checked:** one line.

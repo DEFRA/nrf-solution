@@ -79,6 +79,7 @@
 ## Concurrency
 
 - Any operation that must happen at most once (token redemption, claiming a record) needs an acceptance test that fires several requests in parallel (`Promise.all`) against a real server and database, and asserts exactly one succeeds. Sequential "second attempt fails" tests do not catch races.
+- A find-or-create that looks a row up by more than one key (e.g. by Defra ID, then by email, then inserts) needs a parallel test for each branch a second request can reach, not only the insert. Under `SELECT ... FOR UPDATE` the waiting request gets the row as the first one left it, so a branch that rejects "already claimed" rows can reject the same caller's own concurrent claim.
 - Mock return values should contain only what the code under test reads. Don't copy driver artefacts into mocks (e.g. `{ '?column?': 1 }` for a `SELECT 1`) — use `[{}]`.
 
 ## Constants vs literals in expectations
@@ -101,5 +102,6 @@
 
 ## Acceptance tests
 
+- Verify what a request saved by sending a request that reads it back (e.g. `GET /quotes/<ref>`), not by querying the database directly. A read-back asserts the contract consumers depend on and exercises the row mapper, so the test survives a column rename and fails on a mapping bug; direct queries only prove a column was written. A GET costs a few milliseconds against the test database, so repeating it is not a reason to avoid it. Query the database directly only for what the API cannot show: the number of rows (e.g. exactly one user for an email), a column the API does not return, or that something was *not* changed in a table the response does not cover.
 - Assert the observable outcome the change delivers, not just the status code. If a change pre-fills an input, assert the input's value; if it shows a message, assert the message. A `200` alone passes when the behaviour is broken.
 - Every page should have a acceptance test file in the same folder, named page.test.js, and a accessibility test, named accessibility.test.js. A page that renders another page's template (e.g. a request to use page reusing a quote page's view) doesn't need its own accessibility test, as the original page's covers the template.
