@@ -117,7 +117,8 @@ env file needs Docker Compose 2.24 or later.
   to MOVEit in CDP.
 
 Open the admin page at <http://localhost:3002/sscl-file-exchange> and press the
-button, or run the smoke test, which needs the stack up:
+button, or run the smoke test, which needs the stack up and `npm ci` run in
+`backend`:
 
 ```sh
 cd backend && npm run test:sscl-local
@@ -125,6 +126,8 @@ cd backend && npm run test:sscl-local
 
 A reply to a push usually arrives within a few seconds, so it is pulled by the
 same exchange or the next one.
+
+After changing the fake SSCL's code, run `docker compose restart fake-sscl`.
 
 To see the files in the push folder, before the fake SSCL takes them:
 
@@ -135,17 +138,17 @@ docker compose exec sscl-sftp ls /home/CDDEFTNRLIn/Interfaces/DEF/Local/NRLIn
 ### What the fake SSCL checks
 
 A pushed file must have the agreed name, must not be a name already received,
-must not be empty, and must be encrypted to SSCL and signed by NRF. Its replies
-are encrypted to NRF and signed by SSCL.
+must not be empty or over 20 MB, and must be encrypted to SSCL and signed by NRF.
+It replies only to files it accepts. Its replies are encrypted to NRF and signed
+by SSCL.
 
 `GET localhost:3020/received` lists each file with whether it was accepted and why
-not. A file whose name has spaces or other unusual characters is left in the push
-folder and not listed.
+not. The list is kept in memory, so it starts empty when the fake SSCL restarts.
 
 ### Faults
 
-Set `FAKE_SSCL_FAULT` on the `fake-sscl` service in `compose.yml`, or change it
-while running with `PUT localhost:3020/fault?fault=<name>` (no `fault` clears it,
+Set `FAKE_SSCL_FAULT` in the shell that starts the stack, or change it while
+running with `PUT localhost:3020/fault?fault=<name>` (no `fault` clears it,
 `GET /fault` shows it):
 
 | Fault | What the fake SSCL does |
@@ -155,7 +158,7 @@ while running with `PUT localhost:3020/fault?fault=<name>` (no `fault` clears it
 | `oversized-reply` | Sends a reply over the size limit |
 | `odd-name-reply` | Sends a good reply under a name with spaces, which NRF refuses to read (`download-failed`, left in place) |
 | `no-reply` | Takes the file and sends no reply |
-| `slow-reply` | Waits 30 seconds before replying |
+| `slow-reply` | Waits 30 seconds before replying, and takes no other pushed file meanwhile |
 
 A faulty reply stays in the pull folder, since NRF never takes it. Clear it with
 `DELETE localhost:3020/pull-folder` after clearing the fault. The smoke test
@@ -170,8 +173,9 @@ refuses to run while a fault is set.
   `sscl-client.integration.test.js`, the route test and the `fake-sscl-service`
   test) run against a real SFTP server, the `sscl-sftp` container in
   `backend/compose.test.yml`, with keys made at test time.
-- The same fake SSCL code runs in all three places, so what a unit test expects
-  of SSCL is what the container does.
+- The unit tests, the integration tests and the `fake-sscl` container share the
+  rules in `fake-sscl.js`, so what a unit test expects of SSCL is what the
+  container does.
 - Faults a real server won't produce on demand (a refused delete, an answer that
   never comes, a dropped connection) use `src/test-utils/sftp-fault-server.js`,
   an in-process SFTP server. `tcp-forwarder.js` stalls or cuts a connection to
