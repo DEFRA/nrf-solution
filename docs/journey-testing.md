@@ -53,7 +53,7 @@ The tests can also be run directly from the repo root with `./run-journey-tests.
 
 ## Scenarios that need the local stack
 
-Scenarios tagged `@local-stack` use services that exist only in the Tilt stack. They run only with `LOCAL_STACK=true`, which `run-journey-tests.sh` sets, and are skipped in CI and against a deployed environment. `@admin` scenarios drive the admin app on `localhost:3002`, which the local stack runs without sign-in. The SSCL file exchange scenario (`test/features/admin/sscl-file-exchange.feature`) presses the admin page's test button and checks the fake SSCL on `localhost:3020` accepted the file. It needs the `backend`, `admin-frontend`, `sscl-sftp` and `fake-sscl` services up, but not the frontend. See [SSCL file exchange](features/sscl-file-exchange/README.md).
+Scenarios tagged `@local-stack` use services that exist only in the Tilt stack. They run only with `LOCAL_STACK=true`, which `run-journey-tests.sh` sets, and with `ENVIRONMENT` unset, and are skipped in CI and against a deployed environment. `@admin` scenarios drive the admin app on `localhost:3002`, which the local stack runs without sign-in. The SSCL file exchange scenario (`test/features/admin/sscl-file-exchange.feature`) clears the fake SSCL's fault and pull folder, presses the admin page's test button and checks the fake SSCL on `localhost:3020` accepted the file. It needs the `backend`, `admin-frontend`, `sscl-sftp` and `fake-sscl` services up, but not the frontend. See [SSCL file exchange](features/sscl-file-exchange/README.md).
 
 ## Adding a page to an existing journey
 
