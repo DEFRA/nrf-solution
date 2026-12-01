@@ -105,7 +105,9 @@ Convert markup matching these patterns to the corresponding macro. For each, fet
 
 ## `options.js`
 
-Every page with radios or checkboxes defines its items once, in `options.js`, so the values are not duplicated across the template, the view model and the validation schema. Export a named array `<fieldName>Options` of macro items (`value`, `text`, plus `hint` etc. where the design needs them). See `quote/planning-type/options.js`.
+Every page with radios or checkboxes defines its items once, in `options.js`, so the values are not duplicated across the template, the view model and the validation schema. Export a named array `<fieldName>Options` of macro items (`value`, `text`, plus `hint` etc. where the design needs them). See `request-to-use/defra-account-user-type/options.js`.
+
+When another repo shows the saved answer (e.g. nrf-admin-frontend playing back the planning type), the items live in `nrf-library` and the page's `options.js` re-exports them, renaming where needed: `export { yesNoOptions as variationOptions } from '@defra/nrf-library'`. A yes/no question always re-exports `yesNoOptions`.
 
 ```js
 export const planningTypeOptions = [
