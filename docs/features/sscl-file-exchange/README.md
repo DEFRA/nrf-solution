@@ -117,8 +117,7 @@ env file needs Docker Compose 2.24 or later.
   to MOVEit in CDP.
 
 Open the admin page at <http://localhost:3002/sscl-file-exchange> and press the
-button, or run the smoke test, which needs the stack up and `npm ci` run in
-`backend`:
+button, or run the smoke test, which needs the stack up:
 
 ```sh
 cd backend && npm run test:sscl-local
@@ -160,6 +159,8 @@ running with `PUT localhost:3020/fault?fault=<name>` (no `fault` clears it,
 | `no-reply` | Takes the file and sends no reply |
 | `slow-reply` | Waits 30 seconds before replying, and takes no other pushed file meanwhile |
 
+A fault set before the stack starts applies to the startup reply too.
+
 A faulty reply stays in the pull folder, since NRF never takes it. Clear it with
 `DELETE localhost:3020/pull-folder` after clearing the fault. The smoke test
 refuses to run while a fault is set.
@@ -167,15 +168,13 @@ refuses to run while a fault is set.
 ## Tests
 
 - Backend unit tests use `src/test-utils/in-memory-sscl.js`, an in-memory
-  stand-in for the transport, and the shared fake SSCL rules in
-  `src/test-utils/fake-sscl.js`.
+  stand-in for the transport, and the fake SSCL rules in
+  `src/test-utils/fake-sscl.js`, which the integration tests and the `fake-sscl`
+  container share. What a unit test expects of SSCL is what the container does.
 - Integration tests (`sftp.integration.test.js`,
   `sscl-client.integration.test.js`, the route test and the `fake-sscl-service`
   test) run against a real SFTP server, the `sscl-sftp` container in
   `backend/compose.test.yml`, with keys made at test time.
-- The unit tests, the integration tests and the `fake-sscl` container share the
-  rules in `fake-sscl.js`, so what a unit test expects of SSCL is what the
-  container does.
 - Faults a real server won't produce on demand (a refused delete, an answer that
   never comes, a dropped connection) use `src/test-utils/sftp-fault-server.js`,
   an in-process SFTP server. `tcp-forwarder.js` stalls or cuts a connection to
