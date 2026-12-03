@@ -48,8 +48,9 @@
 #### Logging
 
 - call `logger.error(error, message)` — always pass the error instance as the first param, message string second. Never call `logger.error(error)` with one argument (the message is lost) or `logger.error('string', {...})` with a string first (the error object is dropped from structured logs)
-- call `logger.info({ ...context }, message)` — always pass a context object as the first param, never a plain string; include relevant identifiers (eg IDs, template names) in the context object
+- call `logger.info({ ...context }, message)` (and `logger.warn` when there is no error instance) — always pass a context object as the first param, never a plain string; include relevant identifiers (eg IDs, template names) in the context object
 - prefer using createLogger in modules rather than passing the request.logger in as a function parameter
+- CDP drops any log field outside its supported ECS schema ([field list](https://github.com/DEFRA/cdp-documentation/blob/main/how-to/logging.md)), so a custom context field such as `{ sscl: { filename } }` never reaches OpenSearch. Put anything needed to diagnose a problem in the message text (e.g. `` `SSCL file ${filename} (${size} bytes) received` ``), and use supported ECS fields such as `event.action`, `event.outcome` and `event.reason` for values to filter on. When reviewing, flag a log whose only useful detail is in a non-ECS field
 
 ### Services pattern
 
