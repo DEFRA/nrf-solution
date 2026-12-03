@@ -1,6 +1,6 @@
 # Step 5: report
 
-Print the full report as your reply in the chat, and write the same report to `docs/ac-test-coverage-results/YYYY-MM-DD-<key>.md` (today's date; the ticket or epic key), creating the folder if missing and overwriting a file of the same name. The folder is gitignored, so the file does not dirty the working tree. Give the file path on the last line of the reply, so the user can open it in a Markdown preview, where the wide matrix is easier to read than in the terminal. Whoever reads it is a developer deciding what test to write next, so put the actions first and keep the matrix scannable.
+Print the full report as your reply in the chat, and write the same report to `docs/ac-test-coverage-results/YYYY-MM-DD-<key>.md` (today's date; the ticket or epic key), creating the folder if missing and overwriting a file of the same name. Then delete any earlier report for the same key in that folder (`*-<key>.md` with an older date), so only the latest run is kept. The folder is gitignored, so the file does not dirty the working tree. Give the file path on the last line of the reply, so the user can open it in a Markdown preview, where the wide matrix is easier to read than in the terminal. Whoever reads it is a developer deciding what test to write next, so put the actions first and keep the matrix scannable.
 
 Use exactly this layout, so reports from different runs compare:
 

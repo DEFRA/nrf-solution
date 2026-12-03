@@ -14,7 +14,7 @@ Decide which it is in Step 1.
 
 The skill runs the tests it cites, not only reads them (Step 4b). A test that reads as covering an AC but is failing, skipped or broken must not count as covered. Running needs Docker or a database for some suites and can take minutes; where the environment cannot run a file, record it as not run and carry on. Journey tests are deliberately never run (they need the full compose stack and a browser, and a run would not show whether an AC is asserted), so judge them by reading only and do not present that as a problem.
 
-This skill never edits tests, code or the ticket. It writes only the report file in Step 5 (to a gitignored folder), and also prints the report in the chat. It also runs tests (Step 4b), with commands set to write no coverage or pytest cache files.
+This skill never edits tests, code or the ticket. It writes only the report file in Step 5 (to a gitignored folder, replacing earlier reports for the same key), and also prints the report in the chat. It also runs tests (Step 4b), with commands set to write no coverage or pytest cache files.
 
 **Scope:** by default, assess only what is on disk now: the currently checked-out branch and working files (including uncommitted changes) in every submodule. Do not fetch, and do not read other branches or remote refs (`git show`, `origin/...`). Only do so if the user names a branch or ref in the args, and then say which ref you used. If the implementation for an AC is missing from the checkout, report its tests as Not covered and note that the work may be on an unchecked-out branch; do not go looking for it.
 
