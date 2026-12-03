@@ -33,7 +33,7 @@ sequenceDiagram
     Ctrl->>DefraID: POST token_endpoint<br/>grant_type=authorization_code<br/>(code, client_id, client_secret, redirect_uri)
     DefraID-->>Ctrl: { access_token, refresh_token, id_token, expires_in }
     Ctrl->>Ctrl: Decode id_token (@hapi/jwt) -> profile
-    Ctrl->>Cache: get previous session; if currentRelationshipId differs, clear request to use address and organisation answers; drop previous session
+    Ctrl->>Cache: get previous session, drop it, and when currentRelationshipId differs clear the request to use address and organisation answers
     Ctrl->>Ctrl: createUserSession() -> { sessionId (uuid),<br/>profile, token, refreshToken, idToken, isAuthenticated }
     Ctrl->>Cache: set(sessionId, userSession)
     Ctrl->>Yar: set sessionId
@@ -43,4 +43,6 @@ sequenceDiagram
     %% First authenticated request after sign-in (defra-identity.js authenticate)
     Browser->>Strategy: GET /request-to-use/enter-address (authenticated)
     Strategy->>Cache: get(sessionId) -> userSession
-    Strategy->>Strategy: Check access token unexpired (no refresh; expired drops the session)
+    Strategy->>Strategy: Check access token unexpired (no refresh, an expired one drops the session)
+    %% The enter address page asks first when the Defra ID email differs from the quote's
+    Strategy-->>Browser: 302 to /request-to-use/check-email (email differs from the quote's, not yet continued)

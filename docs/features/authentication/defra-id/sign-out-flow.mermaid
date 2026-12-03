@@ -5,7 +5,13 @@ sequenceDiagram
     participant Yar as Yar Session Cookie
     participant Cache as Session Cache<br/>(server.app.sessionCache)
 
-    %% User clicks the "Sign out" link in the service navigation
+    %% The "Sign out" link in the service navigation, or "Sign in again with a
+    %% different email address" on the check email page
+    opt Sign in again chosen (GET /auth/sign-in-again)
+        Browser->>Ctrl: GET /auth/sign-in-again?redirectTo=/request-to-use/enter-address
+        Ctrl->>Yar: set redirectTo, set signInAgain
+        Ctrl-->>Browser: 302 to /auth/sign-out
+    end
     Browser->>Ctrl: GET /auth/sign-out  (auth: defra-session, set directly)
     alt not authenticated
         Ctrl-->>Browser: 302 to start page
@@ -28,5 +34,10 @@ sequenceDiagram
             Ctrl->>Cache: drop(sessionId)
             Ctrl->>Yar: clear sessionId
         end
-        Ctrl-->>Browser: 302 to start page
+        Ctrl->>Yar: get + clear signInAgain
+        alt sign in again was asked for
+            Ctrl-->>Browser: 302 to /auth/sign-in
+        else
+            Ctrl-->>Browser: 302 to start page
+        end
     end
