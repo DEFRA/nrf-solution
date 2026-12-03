@@ -41,8 +41,15 @@ sequenceDiagram
     Ctrl-->>Browser: 302 to getSafeRedirect(redirectTo or start page)
 
     %% First authenticated request after sign-in (defra-identity.js authenticate)
-    Browser->>Strategy: GET /request-to-use/enter-address (authenticated)
+    participant Page as Enter address page<br/>(route prerequisite)
+    Browser->>Page: GET /request-to-use/enter-address
+    Page->>Strategy: authenticate (defra-session)
     Strategy->>Cache: get(sessionId) -> userSession
     Strategy->>Strategy: Check access token unexpired (no refresh, an expired one drops the session)
-    %% The enter address page asks first when the Defra ID email differs from the quote's
-    Strategy-->>Browser: 302 to /request-to-use/check-email (email differs from the quote's, not yet continued)
+    Strategy-->>Page: authenticated
+    %% The page's prerequisite asks first when the Defra ID email differs from the quote's
+    alt Defra ID email differs from the quote's and not yet continued
+        Page-->>Browser: 302 to /request-to-use/check-email
+    else
+        Page-->>Browser: 200 enter address page
+    end

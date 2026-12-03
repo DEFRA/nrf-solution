@@ -50,6 +50,7 @@ Routes currently protected with `rules: { requireAuth: true }` (each page's `rou
 - `GET`/`POST /request-to-use/check-your-answers`
 - `GET /request-to-use/confirmation`
 - `GET`/`POST /request-to-use/change/enter-address`
+- `GET`/`POST /request-to-use/check-email`
 
 The `defra-session` scheme reports unauthenticated **without** an error, so Hapi passes
 signed-out requests through to the handler lifecycle with empty credentials
@@ -114,9 +115,10 @@ out locally only, not from Defra ID.
 `/login/signed-out` finds `signInAgain` it clears it and redirects to `/auth/sign-in` instead of the
 start page; that sign-in returns the user to the enter address page, which sends them back to the
 check email page if the new account's email address still differs from the quote's. The intent is
-not tied to the sign-out `state`, because the Defra ID stub does not echo it. If Defra ID never
-calls `/login/signed-out`, the flag stays until the Yar session ends and is consumed by the next
-sign-out callback.
+not tied to the sign-out `state`, because the Defra ID stub does not echo it. The sign-out handler
+clears it again when it falls back to the start page because it could not build the Defra ID
+sign-out URL. If Defra ID never calls `/login/signed-out`, the flag stays until the Yar session
+ends and is consumed by the next sign-out callback.
 
 **Why a redirect, not a form POST:** B2C's sign-out bounces through several origins
 (`*.b2clogin.com`, external IdPs) before returning. The CSP `form-action` directive is
