@@ -73,7 +73,7 @@ are captured, and the `/auth/*` routes are excluded so a signed-out request for 
 
 | Route                     | Auth            | Purpose                                                                    |
 | ------------------------- | --------------- | -------------------------------------------------------------------------- |
-| `GET /auth/sign-in`       | `false`         | Build authorization URL, store CSRF `state` in Yar, 302 to Defra ID        |
+| `GET /auth/sign-in`       | `false`         | Clear any sign in again left by a sign-out the user turned back from, build authorization URL, store CSRF `state` in Yar, 302 to Defra ID |
 | `GET /login/return`       | `false`         | OAuth callback: verify `state`, exchange `code` for tokens, create session. Failures render `auth/sign-in-error.njk` with a 400 (OAuth error, bad state, missing code) or 500 (token exchange failed) |
 | `GET /auth/change-organisation` | `false`   | Store the safe `redirectTo` query value in Yar, 302 to `/auth/sign-in?change-organisation=true`. Sign-in then adds `forceReselection=true` so Defra ID shows the organisation picker again |
 | `GET /auth/sign-in-again` | `try` (default)   | Store the safe `redirectTo` query value and the sign in again intent in Yar, 302 to `/auth/sign-out`. A signed-out visitor goes to the start page |
@@ -117,8 +117,9 @@ start page; that sign-in returns the user to the enter address page, which sends
 check email page if the new account's email address still differs from the quote's. The intent is
 not tied to the sign-out `state`, because the Defra ID stub does not echo it. The sign-out handler
 clears it again when it falls back to the start page because it could not build the Defra ID
-sign-out URL. If Defra ID never calls `/login/signed-out`, the flag stays until the Yar session
-ends and is consumed by the next sign-out callback.
+sign-out URL. If Defra ID never calls `/login/signed-out` (the user turns back, or the return
+address is not registered with Defra Customer Identity), the flag stays until any sign-in
+starts: `/auth/sign-in` clears it, so it cannot fire on a later, unrelated sign-out.
 
 **Why a redirect, not a form POST:** B2C's sign-out bounces through several origins
 (`*.b2clogin.com`, external IdPs) before returning. The CSP `form-action` directive is
