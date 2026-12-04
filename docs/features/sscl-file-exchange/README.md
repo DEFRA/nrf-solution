@@ -1,0 +1,159 @@
+# SSCL file exchange
+
+NRF exchanges PGP encrypted and signed files with SSCL over SFTP (SSCL's MOVEit
+server) (NRF2-1360). NRF pushes invoice and customer files; SSCL puts replies and
+its own files in a pull folder, which NRF pulls, decrypts, verifies and stores.
+
+Today only the connectivity test exists: `POST /sftp/test-file` on the backend,
+and the admin-frontend page that calls it. The scheduled jobs that send real
+files will come later, with their own switch (`SSCL_SFTP_ENABLED`).
+
+## How it fits together
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| SSCL client | `backend/src/services/sftp/sscl-client.js` | Encrypts, signs and pushes a file. Pulls, verifies, stores and removes each file. Knows nothing about SFTP, so it can be tested with an in-memory transport |
+| SFTP transport and client | `backend/src/services/sftp/` (`sftp-transport.js`, `sftp-client.js`, `proxy-tunnel.js`) | Logs in as the push user to write and as the pull user to read. Verifies SSCL's host key. Goes through the CDP proxy with a CONNECT tunnel |
+| PGP, names, errors | `backend/src/common/helpers/sscl/` | Encrypt, sign, decrypt and verify. SSCL's file name. Error codes |
+| Test exchange | `backend/src/services/sftp/test-exchange.js` and `backend/src/routes/sftp.js` | Pushes a test file, lists the push folder, pulls everything in the pull folder and discards it |
+| Admin page | `admin-frontend/src/server/routes/sscl-file-exchange/` | A button that calls the backend test route and reports each step |
+
+To split SSCL out into its own service, move `backend/src/services/sftp/`,
+`backend/src/common/helpers/sscl/` and the route, and give it the `SSCL_*`
+settings.
+
+## Rules we follow
+
+- A pushed file is named `rainv_<NRLINV|NRLCUST>_<UTC yyyymmddhhmiss>.dat.pgp`.
+- An empty file is never pushed (agreed with SSCL on 18 Nov 2026).
+- A file is never overwritten: an upload goes to a partial name unique to that
+  upload (`<name>.<random>.part`) and is renamed. The server refuses a rename
+  onto an existing file, so of two uploads of one name only one gets it; the
+  other fails with `fileExists`. A push that fails with `fileExists` after an
+  earlier attempt failed part way may mean the earlier attempt got through.
+- A file is not pushed if it is over `SSCL_MAX_FILE_BYTES` once encrypted, until
+  SSCL's own limit is known, and a name ending `.part` is refused.
+- A pulled file must be encrypted to NRF and signed by SSCL. It may be binary
+  or ASCII-armoured. It is stored, then removed from the pull folder. A file
+  that fails any step stays there.
+- SSCL's signatures may use SHA-1: see
+  [Accepting SHA-1 signatures from SSCL](./sha1-signatures.md).
+- Pull limits: files over `SSCL_MAX_FILE_BYTES` (20 MB) are left unread, at most
+  `SSCL_MAX_FILES_PER_RUN` (50) are pulled per run, and one pull runs at a time.
+  The store callback has 30 seconds per file, after which the file counts as
+  `not-stored` and the pull carries on (the callback may still finish, so it
+  must be idempotent).
+- One bad file does not stop the pull. An SFTP status code from the server (no
+  such file, permission denied, failure) is about that file, so the pull moves
+  on. No status code, a socket error or a timeout means the connection is lost,
+  and the pull stops, leaving the rest for later.
+- Files that failed on an earlier pull are tried after new ones, so a file that
+  always fails cannot take every slot. A replaced file (new size or time) counts
+  as new. This is kept in memory and starts again when the backend restarts.
+- A file ending in `.part` is skipped, and a file that is gone when it is
+  downloaded counts as `gone`, not as a failure. A file that grew past the size
+  limit after it was listed counts as `changed`. SSCL copies files in, so a
+  half-written file is unlikely.
+- Time limits: `SSCL_SFTP_TIMEOUT_MS` covers connecting and each operation;
+  uploads and downloads get one more second per 100 KB. An operation that times
+  out closes the connection, so it cannot finish after NRF gave up on it, and a
+  disconnect never waits more than 5 seconds. A partial upload cut off this way
+  is removed from a new connection. The test exchange's 60 second pull limit is
+  soft: it starts no new file after 60 seconds, but one already started can
+  run on. The longer limits are for the scheduled jobs; the test files are tiny.
+- With the test route on, startup fails if the host key, the SSH private key or
+  a PGP key cannot be read, or if an SSCL PGP key is NRF's own. The error names
+  the setting, never its value. Base64 settings may be wrapped over lines.
+- The test route never runs in prod: the backend refuses to start there with
+  `SSCL_SFTP_TEST_ENABLED=true`. This relies on `ENVIRONMENT` being set, as the
+  rest of the service does; test and prod MOVEit share a host name, so the host
+  cannot be a second check.
+- Log messages name the files pushed, listed and pulled, with their sizes (up
+  to 20 per listing), and a host key mismatch logs the fingerprint the server
+  offered. The detail is in the message because CDP drops log fields outside
+  its ECS schema. Search the logs for `SSCL` or `SFTP`.
+
+## Settings
+
+All are read in `backend/src/config.js`, which documents each one.
+
+| Setting | Purpose |
+| --- | --- |
+| `SSCL_SFTP_TEST_ENABLED` | Turns on `POST /sftp/test-file` |
+| `SSCL_SFTP_HOST`, `_PORT`, `_TIMEOUT_MS` | MOVEit server |
+| `SSCL_SFTP_HOST_KEY` | SSCL's host key (an OpenSSH public key line, an RFC 4716 block or a `SHA256:` fingerprint), base64. The connection is refused if it doesn't match |
+| `SSCL_SFTP_PRIVATE_KEY`, `SSCL_SFTP_PUBLIC_KEY` | NRF's SSH key pair, base64 |
+| `SSCL_SFTP_PUSH_USER`, `_PUSH_FOLDER`, `_PULL_USER`, `_PULL_FOLDER` | The two MOVEit users and their folders |
+| `SSCL_PGP_NRF_PRIVATE_KEY`, `_PASSPHRASE`, `_PUBLIC_KEY` | NRF's PGP key |
+| `SSCL_PGP_SSCL_ENCRYPTION_PUBLIC_KEY`, `SSCL_PGP_SSCL_SIGNING_PUBLIC_KEY` | SSCL's PGP keys |
+| `SSCL_MAX_FILE_BYTES`, `SSCL_MAX_FILES_PER_RUN` | Pull limits |
+
+CDP outbound traffic goes through a proxy, so the proxy must allow SSH (port 22)
+to MOVEit. A proxy URL with credentials is refused, since the CONNECT request
+would not send them.
+
+## Running it locally
+
+`tilt up` starts everything. The first run generates throwaway SSH and PGP keys
+(the `sscl-keys` service, into `compose/sscl-sftp/keys`, which is gitignored).
+Later runs keep them, unless the key generator has changed what it writes; then
+it replaces them all. If that happens while the stack is running, run
+`tilt down`, then `tilt up`, so every container gets the new keys.
+
+Without Tilt, run
+`mkdir -p compose/sscl-sftp/keys && docker compose run --build --rm sscl-keys` once, and
+again after a generator change (make the folder first, or on Linux Docker makes
+it as root). With the test route on, as it is locally, the backend won't start
+until the keys exist.
+
+To make new keys, run `tilt down`, empty that folder, then `tilt up`. The generated
+env file needs Docker Compose 2.24 or later.
+
+- `sscl-sftp` is a stand-in for MOVEit.
+- The backend goes through the local `squid` proxy to `sscl-sftp`, as it does
+  to MOVEit in CDP.
+
+Open the admin page at <http://localhost:3002/sscl-file-exchange> and press the
+button. To see the files in the push folder:
+
+```sh
+docker compose exec sscl-sftp ls /home/CDDEFTNRLIn/Interfaces/DEF/Local/NRLIn
+```
+
+## Tests
+
+- Backend unit tests use `src/test-utils/in-memory-sscl.js`, an in-memory
+  stand-in for the transport, and the shared fake SSCL rules in
+  `src/test-utils/fake-sscl.js`.
+- Integration tests (`sftp.integration.test.js`, `sscl-client.integration.test.js`
+  and the route test) run against
+  a real SFTP server, the `sscl-sftp` container in `backend/compose.test.yml`,
+  with keys made at test time.
+- Faults a real server won't produce on demand (a refused delete, an answer that
+  never comes, a dropped connection) use `src/test-utils/sftp-fault-server.js`,
+  an in-process SFTP server. `tcp-forwarder.js` stalls or cuts a connection to
+  the real test container.
+
+## Not covered locally
+
+MOVEit's own behaviour (its limits, how it archives files, its permission rules),
+SSCL's real file names for replies, and CDP's proxy and network rules. These are
+checked first on the test environment. Locally, squid lets the backend reach
+`sscl-sftp` as an internal address, so its MOVEit rule is never used.
+
+## Residual risks
+
+- Between checking a pulled file is unchanged and removing it there is a short
+  gap. If SSCL replaced the file in that gap with one of the same size within
+  the same second (the server's times are to the second), the replacement would
+  be removed unread. SSCL copying files in with new names makes this unlikely.
+- A file that keeps failing is retried on every pull; there is no quarantine.
+
+## Open questions for SSCL
+
+- What are SSCL's reply and file names? NRF does not filter on them.
+- How does MOVEit archive files, and what are its size limits and permissions?
+- Does an SFTP rename onto an existing file fail on MOVEit? NRF's guarantee that
+  two uploads of one name never overwrite each other relies on it.
+- Does SSCL ever reuse a file name? The unchanged check relies on it not doing
+  so within a second.
