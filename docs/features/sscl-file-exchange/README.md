@@ -139,7 +139,8 @@ docker compose exec sscl-sftp ls /home/CDDEFTNRLIn/Interfaces/DEF/Local/NRLIn
 A pushed file must have the agreed name, must not be a name already received,
 must not be empty or over 20 MB, and must be encrypted to SSCL and signed by NRF.
 It replies only to files it accepts. Its replies are encrypted to NRF and signed
-by SSCL.
+by SSCL. Unlike SSCL, it signs with SHA-512, not SHA-1, so local runs don't
+exercise the backend's SHA-1 exception.
 
 `GET localhost:3020/received` lists each file with whether it was accepted and why
 not. The list is kept in memory, so it starts empty when the fake SSCL restarts.
