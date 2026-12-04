@@ -149,6 +149,45 @@ services:
     networks:
       - cdp-tenant
 
+  fake-sscl:
+    # Plays SSCL's side of the file exchange over sscl-sftp: checks what the
+    # backend pushes, takes it out of the push folder and replies in the pull
+    # folder. See docs/features/sscl-file-exchange/README.md.
+    build:
+      context: ./backend
+      target: development
+    command: ['node', 'local/fake-sscl.js']
+    ports:
+      # Its control API can clear the pull folder, so only this machine
+      - '127.0.0.1:3020:3020'
+    depends_on:
+      sscl-sftp:
+        condition: service_healthy
+    env_file:
+      # Keys from the sscl-keys service. Not required, so compose commands such
+      # as down work without it, but fake-sscl won't start without it.
+      - path: 'compose/sscl-sftp/keys/fake-sscl.env'
+        required: false
+    environment:
+      FAKE_SSCL_SFTP_HOST: sscl-sftp
+      FAKE_SSCL_PUSH_USER: CDDEFTNRLIn
+      FAKE_SSCL_PUSH_FOLDER: /Interfaces/DEF/Local/NRLIn
+      FAKE_SSCL_PULL_USER: CDDEFTNRLOut
+      FAKE_SSCL_PULL_FOLDER: /Interfaces/DEF/Local/NRLOut
+      # Optional, one of the faults in the SSCL file exchange doc
+      FAKE_SSCL_FAULT: ${FAKE_SSCL_FAULT:-}
+    volumes:
+      - ./backend/src:/home/node/src:ro
+      - ./backend/local:/home/node/local:ro
+    healthcheck:
+      # The development image has no curl
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:3020/fault').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      start_period: 5s
+      retries: 5
+    networks:
+      - cdp-tenant
+
   ################################################################################
   # BACKEND SERVICES
   ################################################################################

@@ -24,6 +24,7 @@ dc_resource('cdp-uploader',             labels=['stubs'])
 # DEFRA_ID_* in compose.override.yml point at it.
 dc_resource('defra-id-stub',            labels=['stubs'])
 dc_resource('sscl-sftp',                labels=['stubs'], resource_deps=['sscl-keys'])
+dc_resource('fake-sscl',                labels=['stubs'], resource_deps=['sscl-keys'])
 dc_resource('squid',                    labels=['infra'])
 dc_resource('localstack',               labels=['infra'])
 dc_resource('postgres',                 labels=['infra'])

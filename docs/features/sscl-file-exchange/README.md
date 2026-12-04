@@ -110,25 +110,72 @@ To make new keys, run `tilt down`, empty that folder, then `tilt up`. The genera
 env file needs Docker Compose 2.24 or later.
 
 - `sscl-sftp` is a stand-in for MOVEit.
+- `fake-sscl` plays SSCL's side: it takes what NRF pushes, checks it as SSCL
+  would, and puts a reply in the pull folder. It also sends one reply when it
+  starts, so the first test press receives a file.
 - The backend goes through the local `squid` proxy to `sscl-sftp`, as it does
   to MOVEit in CDP.
 
 Open the admin page at <http://localhost:3002/sscl-file-exchange> and press the
-button. To see the files in the push folder:
+button, or run the smoke test, which needs the stack up:
+
+```sh
+cd backend && npm run test:sscl-local
+```
+
+A reply to a push usually arrives within a few seconds, so it is pulled by the
+same exchange or the next one.
+
+After changing the fake SSCL's code, run `docker compose restart fake-sscl`.
+
+To see the files in the push folder, before the fake SSCL takes them:
 
 ```sh
 docker compose exec sscl-sftp ls /home/CDDEFTNRLIn/Interfaces/DEF/Local/NRLIn
 ```
 
+### What the fake SSCL checks
+
+A pushed file must have the agreed name, must not be a name already received,
+must not be empty or over 20 MB, and must be encrypted to SSCL and signed by NRF.
+It replies only to files it accepts. Its replies are encrypted to NRF and signed
+by SSCL. Unlike SSCL, it signs with SHA-512, not SHA-1, so local runs don't
+exercise the backend's SHA-1 exception.
+
+`GET localhost:3020/received` lists each file with whether it was accepted and why
+not. The list is kept in memory, so it starts empty when the fake SSCL restarts.
+
+### Faults
+
+Set `FAKE_SSCL_FAULT` in the shell that starts the stack, or change it while
+running with `PUT localhost:3020/fault?fault=<name>` (no `fault` clears it,
+`GET /fault` shows it):
+
+| Fault | What the fake SSCL does |
+| --- | --- |
+| `unsigned-reply` | Sends a reply that is not signed |
+| `wrong-key-reply` | Sends a reply signed with a key NRF doesn't trust |
+| `oversized-reply` | Sends a reply over the size limit |
+| `odd-name-reply` | Sends a good reply under a name with spaces, which NRF refuses to read (`download-failed`, left in place) |
+| `no-reply` | Takes the file and sends no reply |
+| `slow-reply` | Waits 30 seconds before replying, and takes no other pushed file meanwhile |
+
+A fault set before the stack starts applies to the startup reply too.
+
+A faulty reply stays in the pull folder, since NRF never takes it. Clear it with
+`DELETE localhost:3020/pull-folder` after clearing the fault. The smoke test
+refuses to run while a fault is set.
+
 ## Tests
 
 - Backend unit tests use `src/test-utils/in-memory-sscl.js`, an in-memory
-  stand-in for the transport, and the shared fake SSCL rules in
-  `src/test-utils/fake-sscl.js`.
-- Integration tests (`sftp.integration.test.js`, `sscl-client.integration.test.js`
-  and the route test) run against
-  a real SFTP server, the `sscl-sftp` container in `backend/compose.test.yml`,
-  with keys made at test time.
+  stand-in for the transport, and the fake SSCL rules in
+  `src/test-utils/fake-sscl.js`, which the integration tests and the `fake-sscl`
+  container share. What a unit test expects of SSCL is what the container does.
+- Integration tests (`sftp.integration.test.js`,
+  `sscl-client.integration.test.js`, the route test and the `fake-sscl-service`
+  test) run against a real SFTP server, the `sscl-sftp` container in
+  `backend/compose.test.yml`, with keys made at test time.
 - Faults a real server won't produce on demand (a refused delete, an answer that
   never comes, a dropped connection) use `src/test-utils/sftp-fault-server.js`,
   an in-process SFTP server. `tcp-forwarder.js` stalls or cuts a connection to
@@ -140,6 +187,9 @@ MOVEit's own behaviour (its limits, how it archives files, its permission rules)
 SSCL's real file names for replies, and CDP's proxy and network rules. These are
 checked first on the test environment. Locally, squid lets the backend reach
 `sscl-sftp` as an internal address, so its MOVEit rule is never used.
+
+The fake SSCL removes every file it takes, including ones it rejects, and refuses
+a second file with a name it has already received. Real SSCL may do neither.
 
 ## Residual risks
 
