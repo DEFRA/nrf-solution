@@ -116,6 +116,8 @@ Re-check every changed test file against this list before committing. Each line 
 ## Test performance
 
 - Favour fast tests over extending test timeouts. If a test is slow because it repeats an operation many times to reach a threshold (e.g. firing 60+ requests to trip a rate limit), lower that threshold in the test environment via config (e.g. `default: isTest ? 5 : 60`) rather than raising the test's timeout. Extending the timeout hides slowness and makes the suite drag; reducing the work keeps the test fast and still proves the behaviour.
+- Generate throwaway keys or hashes in tests at the lowest work factor the library allows (e.g. openpgp `config: { s2kIterationCountByte: 0 }`), and generate them once per file (`beforeAll`) rather than per test unless a test needs fresh keys. Default work factors cost tens of milliseconds every time a key is created or unlocked.
+- A test file that runs in sequence against shared container state (SFTP folders, a queue) sets the suite's wall time on its own. When it grows past a few seconds, give a group of its tests their own folders or resources in a separate file so the files run in parallel. Set fixed delays in test containers (e.g. `MOCK_VIRUS_RESULT_DELAY`) to 0 in `compose.test.yml`.
 
 ## Acceptance tests
 
