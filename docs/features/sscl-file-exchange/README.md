@@ -36,6 +36,8 @@ settings.
 - A pulled file must be encrypted to NRF and signed by SSCL. It may be binary
   or ASCII-armoured. It is stored, then removed from the pull folder. A file
   that fails any step stays there.
+- SSCL's signatures may use SHA-1: see
+  [Accepting SHA-1 signatures from SSCL](./sha1-signatures.md).
 - Pull limits: files over `SSCL_MAX_FILE_BYTES` (20 MB) are left unread, at most
   `SSCL_MAX_FILES_PER_RUN` (50) are pulled per run, and one pull runs at a time.
   The store callback has 30 seconds per file, after which the file counts as
@@ -66,6 +68,10 @@ settings.
   `SSCL_SFTP_TEST_ENABLED=true`. This relies on `ENVIRONMENT` being set, as the
   rest of the service does; test and prod MOVEit share a host name, so the host
   cannot be a second check.
+- Log messages name the files pushed, listed and pulled, with their sizes (up
+  to 20 per listing), and a host key mismatch logs the fingerprint the server
+  offered. The detail is in the message because CDP drops log fields outside
+  its ECS schema. Search the logs for `SSCL` or `SFTP`.
 
 ## Settings
 
@@ -75,7 +81,7 @@ All are read in `backend/src/config.js`, which documents each one.
 | --- | --- |
 | `SSCL_SFTP_TEST_ENABLED` | Turns on `POST /sftp/test-file` |
 | `SSCL_SFTP_HOST`, `_PORT`, `_TIMEOUT_MS` | MOVEit server |
-| `SSCL_SFTP_HOST_KEY` | SSCL's public host key, base64. The connection is refused if it doesn't match |
+| `SSCL_SFTP_HOST_KEY` | SSCL's host key (an OpenSSH public key line, an RFC 4716 block or a `SHA256:` fingerprint), base64. The connection is refused if it doesn't match |
 | `SSCL_SFTP_PRIVATE_KEY`, `SSCL_SFTP_PUBLIC_KEY` | NRF's SSH key pair, base64 |
 | `SSCL_SFTP_PUSH_USER`, `_PUSH_FOLDER`, `_PULL_USER`, `_PULL_FOLDER` | The two MOVEit users and their folders |
 | `SSCL_PGP_NRF_PRIVATE_KEY`, `_PASSPHRASE`, `_PUBLIC_KEY` | NRF's PGP key |
@@ -119,7 +125,8 @@ docker compose exec sscl-sftp ls /home/CDDEFTNRLIn/Interfaces/DEF/Local/NRLIn
 - Backend unit tests use `src/test-utils/in-memory-sscl.js`, an in-memory
   stand-in for the transport, and the shared fake SSCL rules in
   `src/test-utils/fake-sscl.js`.
-- Integration tests (`sftp.integration.test.js` and the route test) run against
+- Integration tests (`sftp.integration.test.js`, `sscl-client.integration.test.js`
+  and the route test) run against
   a real SFTP server, the `sscl-sftp` container in `backend/compose.test.yml`,
   with keys made at test time.
 - Faults a real server won't produce on demand (a refused delete, an answer that
