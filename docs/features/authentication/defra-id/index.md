@@ -18,7 +18,7 @@ browser only holds an opaque session id.
 | `frontend/src/server/plugins/defra-identity.js`     | Registers the `defra-session` custom yar scheme; validates the access token on each request (tokens are never refreshed — an expired token drops the session); `createUserSession()` |
 | `frontend/src/server/auth/auth-urls.js`             | Auth path constants (`/auth/sign-in`, `/login/return`, ...), the `defra-session` strategy name and the change-organisation query param |
 | `frontend/src/server/auth/change-organisation.js`   | `GET /auth/change-organisation`: stores `redirectTo`, then starts a sign-in that forces the Defra ID organisation picker |
-| `frontend/src/server/auth/sign-in-again.js`         | `GET /auth/sign-in-again`: stores `redirectTo` and the sign in again intent, then continues to the sign-out |
+| `frontend/src/server/auth/sign-in-again.js`         | `GET /auth/sign-in-again`: stores `redirectTo`, then starts a sign-in that asks Defra ID to show its sign-in screen again |
 | `frontend/src/server/auth/get-organisation-from-auth-token.js` | Derives the organisation (id, name) and relationship type (`Employee`, `Agent` or `Citizen`) from the token's `currentRelationshipId` / `relationships` claims |
 | `frontend/src/server/auth/get-defra-account-url.js` | Builds the absolute URL of the user's Defra ID account page on `defraId.baseUrl`                                          |
 | `frontend/src/server/auth/get-oidc-config.js`       | Fetches OIDC discovery doc from `defraId.baseUrl` + `defraId.wellKnownPath`, memoised in-process (fetched once per process on first use, not per sign-in) |
@@ -73,10 +73,10 @@ are captured, and the `/auth/*` routes are excluded so a signed-out request for 
 
 | Route                     | Auth            | Purpose                                                                    |
 | ------------------------- | --------------- | -------------------------------------------------------------------------- |
-| `GET /auth/sign-in`       | `false`         | Clear any sign in again left by a sign-out the user turned back from, build authorization URL, store CSRF `state` in Yar, 302 to Defra ID |
+| `GET /auth/sign-in`       | `false`         | Build authorization URL (with `forceReselection=true` or `prompt=login` when asked), store CSRF `state` in Yar, 302 to Defra ID |
 | `GET /login/return`       | `false`         | OAuth callback: verify `state`, exchange `code` for tokens, create session. Failures render `auth/sign-in-error.njk` with a 400 (OAuth error, bad state, missing code) or 500 (token exchange failed) |
 | `GET /auth/change-organisation` | `false`   | Store the safe `redirectTo` query value in Yar, 302 to `/auth/sign-in?change-organisation=true`. Sign-in then adds `forceReselection=true` so Defra ID shows the organisation picker again |
-| `GET /auth/sign-in-again` | `try` (default)   | Store the safe `redirectTo` query value and the sign in again intent in Yar, 302 to `/auth/sign-out`. A signed-out visitor goes to the start page |
+| `GET /auth/sign-in-again` | `false`   | Store the safe `redirectTo` query value in Yar, 302 to `/auth/sign-in?sign-in-again=true`. Sign-in then adds `prompt=login` so Defra ID shows its sign-in screen again |
 | `GET /auth/sign-out`      | `defra-session` (set directly) | Drop session from cache, clear Yar, 302 to Defra ID `end_session_endpoint` with `id_token_hint` |
 | `GET /login/signed-out`   | `false`         | Defra ID post-logout callback: verify `state`, failsafe session clear, 302 home |
 
@@ -108,19 +108,6 @@ If the `end_session_endpoint` URL can't be built (for example the discovery docu
 unavailable), the handler logs the error and redirects to the start page. The user is then signed
 out locally only, not from Defra ID.
 
-**Signing in again.** *You have updated your email address* (`/request-to-use/check-email`) offers
-*Sign in again with a different email address*. It sends the browser to
-`GET /auth/sign-in-again?redirectTo=/request-to-use/enter-address`, which stores `redirectTo` and
-`signInAgain` in Yar and continues to `/auth/sign-out`, the same sign-out as the header link. When
-`/login/signed-out` finds `signInAgain` it clears it and redirects to `/auth/sign-in` instead of the
-start page; that sign-in returns the user to the enter address page, which sends them back to the
-check email page if the new account's email address still differs from the quote's. The intent is
-not tied to the sign-out `state`, because the Defra ID stub does not echo it. The sign-out handler
-clears it again when it falls back to the start page because it could not build the Defra ID
-sign-out URL. If Defra ID never calls `/login/signed-out` (the user turns back, or the return
-address is not registered with Defra Customer Identity), the flag stays until any sign-in
-starts: `/auth/sign-in` clears it, so it cannot fire on a later, unrelated sign-out.
-
 **Why a redirect, not a form POST:** B2C's sign-out bounces through several origins
 (`*.b2clogin.com`, external IdPs) before returning. The CSP `form-action` directive is
 enforced on *every* hop of a form submission, so a `<form>` POST to the `end_session_endpoint`
@@ -135,7 +122,7 @@ id token is small enough to fit comfortably).
   `idToken` is the raw OIDC ID token, kept so it can be sent as the `id_token_hint` when signing out.
   `profile.organisation` is derived from the token by `getOrganisationFromToken`.
 - **Yar cookie:** server-side backed (`maxCookieSize: 0`), `httpOnly`, `SameSite=Lax`. Stores only
-  `sessionId`, plus transient `oauth_state`, `signout_state`, `signInAgain` and `redirectTo`. Default 2h TTL
+  `sessionId`, plus transient `oauth_state`, `signout_state` and `redirectTo`. Default 2h TTL
   (`session.cookie.ttl`, env `SESSION_COOKIE_TTL`). The yar server-side store (`session.cache.ttl`,
   env `SESSION_CACHE_TTL`) also defaults to 2h.
 - **Token expiry:** on every request that carries a session (the scheme runs on all routes in `try`
@@ -159,6 +146,24 @@ is still cached) or from the relationship the address was entered under (`signin
 outlives the cached session). Choosing the same account clears nothing. The previous session is dropped
 from the cache either way. This applies to every sign-in over an existing browser session, including the
 return after a token has expired, not only to the organisation picker.
+
+## Signing in again
+
+*You have updated your email address* (`/request-to-use/check-email`) offers *Sign in again with a
+different email address*. It sends the browser to `GET /auth/sign-in-again?redirectTo=/request-to-use/enter-address`,
+which stores `redirectTo` and redirects to `/auth/sign-in?sign-in-again=true`: the same two steps as
+switching organisation, with one parameter different. That sign-in adds `prompt=login`, so Defra ID
+shows its sign-in screen again whatever account is signed in there, and another can be picked.
+
+The user is not signed out of the service, so turning back from Defra ID leaves them signed in as
+before. The sign-in callback clears the account's answers when the account changes, as for any
+sign-in (see [Switching organisation](#switching-organisation)), then returns the user to the enter
+address page. That page asks again when the new account's email address still differs from the
+quote's, and when the same account signs in again: choosing to sign in again is not the same as
+choosing to continue.
+
+The Defra ID stub has to accept `prompt`. Images of `defradigital/cdp-defra-id-stub` built before
+[DEFRA/cdp-defra-id-stub#43](https://github.com/DEFRA/cdp-defra-id-stub/pull/43) answer it with a 400.
 
 ## Flow diagrams
 

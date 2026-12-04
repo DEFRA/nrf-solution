@@ -12,15 +12,18 @@ sequenceDiagram
     Ctrl->>Yar: set redirectTo = /request-to-use/enter-address
     Ctrl-->>Browser: 302 to /auth/sign-in
 
+    %% Signing in again: GET /auth/sign-in-again?redirectTo=... stores redirectTo, then sends
+    %% the browser to /auth/sign-in?sign-in-again=true
+
     %% Start OAuth (hand-rolled authorize redirect)
     Browser->>Ctrl: GET /auth/sign-in
-    Ctrl->>Yar: clear signInAgain (one still stored belongs to a sign-out the user turned back from)
     Ctrl->>OIDC: Fetch discovery doc (baseUrl + wellKnownPath, memoised)
     OIDC-->>Ctrl: authorization_endpoint, token_endpoint
     Ctrl->>Ctrl: Generate CSRF state (crypto)
     Ctrl->>Yar: set oauth_state
     Ctrl-->>Browser: 302 to authorization_endpoint<br/>?client_id&response_type=code&redirect_uri<br/>&scope(openid offline_access)&serviceId&state
     Browser->>DefraID: GET authorization_endpoint
+    Note over Ctrl,DefraID: sign-in-again=true adds prompt=login, so Defra ID shows its sign-in form even while a session is active
 
     %% External authentication
     DefraID->>Browser: Show login form

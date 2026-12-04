@@ -5,47 +5,28 @@ sequenceDiagram
     participant Yar as Yar Session Cookie
     participant Cache as Session Cache<br/>(server.app.sessionCache)
 
-    %% The "Sign out" link in the service navigation, or "Sign in again with a
-    %% different email address" on the check email page
-    opt Sign in again chosen (GET /auth/sign-in-again)
-        alt signed in
-            Ctrl->>Yar: set redirectTo, set signInAgain
-            Ctrl-->>Browser: 302 to /auth/sign-out
-        else signed out
-            Ctrl-->>Browser: 302 to start page (nothing is stored)
-        end
-    end
+    %% User clicks the "Sign out" link in the service navigation
     Browser->>Ctrl: GET /auth/sign-out  (auth: defra-session, set directly)
     alt not authenticated
         Ctrl-->>Browser: 302 to start page
     else authenticated
         Ctrl->>Cache: drop(sessionId)
         Ctrl->>Yar: clear sessionId
-        alt end_session_endpoint URL can be built
-            Ctrl->>Yar: set signout_state (CSRF)
-            Ctrl-->>Browser: 302 to end_session_endpoint<br/>(id_token_hint, post_logout_redirect_uri=/login/signed-out, state)
-            Browser->>DefraId: GET end_session_endpoint
-            DefraId->>DefraId: Sign out of B2C and any upstream IdPs<br/>(may redirect via *.b2clogin.com etc.)
-            DefraId-->>Browser: 302 to post_logout_redirect_uri (/login/signed-out?state)
+        Ctrl->>Yar: set signout_state (CSRF)
+        Ctrl-->>Browser: 302 to end_session_endpoint<br/>(id_token_hint, post_logout_redirect_uri=/login/signed-out, state)
+        Browser->>DefraId: GET end_session_endpoint
+        DefraId->>DefraId: Sign out of B2C and any upstream IdPs<br/>(may redirect via *.b2clogin.com etc.)
+        DefraId-->>Browser: 302 to post_logout_redirect_uri (/login/signed-out?state)
 
-            Browser->>Ctrl: GET /login/signed-out  (auth: false)
-            Ctrl->>Yar: get + clear signout_state
-            opt state mismatch
-                Ctrl->>Ctrl: log warning (does not block)
-            end
-            Ctrl->>Yar: get sessionId (failsafe)
-            opt sessionId present
-                Ctrl->>Cache: drop(sessionId)
-                Ctrl->>Yar: clear sessionId
-            end
-            Ctrl->>Yar: get + clear signInAgain
-            alt sign in again was asked for
-                Ctrl-->>Browser: 302 to /auth/sign-in
-            else
-                Ctrl-->>Browser: 302 to start page
-            end
-        else the URL cannot be built
-            Ctrl->>Yar: clear signInAgain
-            Ctrl-->>Browser: 302 to start page
+        Browser->>Ctrl: GET /login/signed-out  (auth: false)
+        Ctrl->>Yar: get + clear signout_state
+        opt state mismatch
+            Ctrl->>Ctrl: log warning (does not block)
         end
+        Ctrl->>Yar: get sessionId (failsafe)
+        opt sessionId present
+            Ctrl->>Cache: drop(sessionId)
+            Ctrl->>Yar: clear sessionId
+        end
+        Ctrl-->>Browser: 302 to start page
     end
