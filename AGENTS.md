@@ -5,6 +5,8 @@ Guidance for AI coding agents working in this meta-repo. Keep this file **distil
 ## Always
 
 - Before making code changes, read [.ai/rules/index.md](./.ai/rules/index.md) for coding standards.
+- Before committing, re-check every changed file against the Checklist at the top of `.ai/rules/javascript.md` and `.ai/rules/tests.md`, and run `npm run lint` and `node .ai/skills/tools/check-fixture-literals.mjs <repo-dir>`.
+- Before reporting code work as done, run the `review-nrf-code` skill in a fresh subagent (Agent tool), never inline in the session that wrote the code. It reviews every file changed on the branch, including uncommitted work carried over from earlier.
 - Before working on an area (reading, reviewing, editing, or debugging), scan the available skills and load any whose trigger matches — skills only auto-load when a user types `/name`, so it's on you to pick them up. This applies to reviews too, not just edits.
 - Run `nvm use` before any npm/node commands (Node >=24). There is no `.nvmrc` at the meta-repo root — each npm submodule has its own, so run it inside the submodule you are working in.
 - **Never read `.env*`, `compose.override.yml`, or secrets files.** Secrets are managed outside version control; read config via `convict` or environment variables at runtime.

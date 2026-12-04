@@ -1,5 +1,27 @@
 # Javascript coding guidelines
 
+## Checklist
+
+Re-check every changed file against this list before committing. Each line is a rule from the sections below, where the detail and reasons are.
+
+- [ ] No function over ~20 lines without a named helper; controllers only orchestrate. (Functions)
+- [ ] Two or more params → one object param. (Functions)
+- [ ] JSDoc on every function taking a structured param, describing what callers really pass. (Functions)
+- [ ] No `{object}` in `@param`, `@returns` or `@property`, except a params container whose fields are documented as `params.x`; reuse or add a `@typedef`. Enforced by the `local/no-object-jsdoc-type` lint rule. (Functions)
+- [ ] Every returned property is typed as optional when its source is optional, or the function guarantees it. (Functions)
+- [ ] No comment that restates the code, names a Jira ticket or a file path. (Comments)
+- [ ] `logger.error(error, message)` and `logger.info({ context }, message)`, in that order. (Logging)
+- [ ] Outbound HTTP only through a service module, with the tracing header and a config base URL. (Services pattern)
+- [ ] A migration updates the DB diagram, and every list of the table's columns (inserts, selects, mappers, comparators, schemas, OpenAPI, fixtures). (Database changes)
+- [ ] SQL values are `$n` parameters, never interpolated. (SQL injection)
+- [ ] Every POST has a Joi payload schema; free text is sanitised; limits match the column. (Security, Validation)
+- [ ] A Joi fragment that exists in `nrf-library` or a sibling schema is reused, not rewritten. (Validation)
+- [ ] `statusCodes.<name>` in source, never a literal number. (HTTP status codes)
+- [ ] Page paths come from the target's `route-path.js`, never hard-coded or from `routes.js`. (Route paths)
+- [ ] Every redirect from a POST has `.code(statusCodes.redirectAfterPost)`. (PRG)
+- [ ] `routes.js` holds no handler or helper bodies. (Keep routes.js skinny)
+- [ ] Session reads use optional chaining. (Session)
+
 ## Functions
 
 - Use short, single-purpose functions. Any over 75 lines will be failed by SonarQube, but aim to make them shorter. When a handler or function grows beyond ~20 lines, look for a named helper to extract — especially for logic that can be tested independently (rate limiting, cache reads, transformations). Keep controllers thin: they should orchestrate calls to helpers, not contain the logic themselves.
@@ -9,6 +31,7 @@
 - For any JSDoc on functions or constants you write or touch, check whether a fragment (e.g. a shared param shape, a return shape) or the whole signature could be extracted as a reusable JSDoc `@typedef` within the same repo, and reuse an existing typedef before writing a new inline one. Don't share typedefs across repos (e.g. via `nrf-library`) for now. When reviewing, flag identical or near-identical inline JSDoc shapes repeated across functions.
 - Never use `object` as a JSDoc type unless unavoidable; list every field (`{ reference: string, levy: LevyCalculation }`) so callers get type inference. When the shape is a structured object that several functions pass around, define it once as a `@typedef` with a `@property` per field and reference that instead (e.g. `import('./nrf-impact-assessor.js').LevyCalculation`). When reviewing, flag `object` params or returns whose fields can be worked out from where the value is produced.
 - When a change alters what a function returns or accepts (e.g. it no longer returns `null`), update its JSDoc `@returns`/`@param` and description in the same change; a stale type or "or null when..." sentence misleads callers.
+- The `@returns` type must match what the function produces on every path, not just the happy one. When a returned property comes from an optional input (`organisation?.organisationId`, `quote?.planningType`), either type it as possibly undefined (`defraId?: string`, `string | undefined`) or make the function guarantee it (validate, throw or return early). When reviewing, check each returned property against whether its source is optional in the param type.
 - All functions should be named, not anonymous, to improve readability in stack traces. An arrow function assigned to a `const` or named export (`export const getQuote = async ({ db }) => { ... }`) counts as named. Avoid anonymous default exports and non-trivial inline callbacks (extract those to a named function); short one-liners like `.map((x) => x.id)` are fine
 - Prefer named exports (`export const`, `export function`) over default exports. Default exports are acceptable for page-level single-purpose files where the file name already conveys the identity (e.g. `get-view-model.js`, `form-validation.js`) — but always name the function even then: `export default function getViewModel() { ... }` not `export default function () { ... }`
 
