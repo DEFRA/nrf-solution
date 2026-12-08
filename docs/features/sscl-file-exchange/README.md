@@ -64,10 +64,10 @@ settings.
 - With the test route on, startup fails if the host key, the SSH private key or
   a PGP key cannot be read, or if an SSCL PGP key is NRF's own. The error names
   the setting, never its value. Base64 settings may be wrapped over lines.
-- The test route never runs in prod: the backend refuses to start there with
-  `SSCL_SFTP_TEST_ENABLED=true`. This relies on `ENVIRONMENT` being set, as the
-  rest of the service does; test and prod MOVEit share a host name, so the host
-  cannot be a second check.
+- `SSCL_SFTP_TEST_ENABLED` alone decides where the test route runs, prod
+  included. The route takes every file out of the pull folder, so switch it off
+  in prod before live invoices are sent; until then the backend logs a warning
+  at startup when it is on in prod.
 - Log messages name the files pushed, listed and pulled, with their sizes (up
   to 20 per listing), and a host key mismatch logs the fingerprint the server
   offered. The detail is in the message because CDP drops log fields outside
