@@ -117,10 +117,10 @@ env file needs Docker Compose 2.24 or later.
   to MOVEit in CDP.
 
 Open the admin page at <http://localhost:3002/sscl-file-exchange> and press the
-button, or run the smoke test, which needs the stack up:
+button, or run its journey scenario, which needs the stack up:
 
 ```sh
-cd backend && npm run test:sscl-local
+FEATURE=admin/sscl-file-exchange.feature ./run-journey-tests.sh
 ```
 
 A reply to a push usually arrives within a few seconds, so it is pulled by the
@@ -163,8 +163,8 @@ running with `PUT localhost:3020/fault?fault=<name>` (no `fault` clears it,
 A fault set before the stack starts applies to the startup reply too.
 
 A faulty reply stays in the pull folder, since NRF never takes it. Clear it with
-`DELETE localhost:3020/pull-folder` after clearing the fault. The smoke test
-refuses to run while a fault is set.
+`DELETE localhost:3020/pull-folder` after clearing the fault. The journey
+scenario does both before it starts.
 
 ## Tests
 
@@ -180,6 +180,10 @@ refuses to run while a fault is set.
   never comes, a dropped connection) use `src/test-utils/sftp-fault-server.js`,
   an in-process SFTP server. `tcp-forwarder.js` stalls or cuts a connection to
   the real test container.
+- The journey scenario (`admin/sscl-file-exchange.feature`, tagged
+  `@local-stack`) runs against the local stack: it sends two test files from the
+  admin page, and checks the fake SSCL accepted the first and replied, and that
+  NRF received and verified a reply.
 
 ## Not covered locally
 
