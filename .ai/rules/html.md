@@ -58,6 +58,8 @@ Use macros to render GOV.UK design system components, rather than raw HTML, so t
 | Panel         | `govuk-panel`         | https://design-system.service.gov.uk/components/panel/#panel-example-nunjucks                 |
 | Table         | `govuk-table`         | https://design-system.service.gov.uk/components/table/#table-example-nunjucks                 |
 
+HTML held in a JS string and rendered with `| safe` (e.g. a shared wording template) follows the same rules as a template: components (tables, buttons) use the macro or at least its full markup, tables have a caption, and links carry `govuk-link`. A custom `<button>` with its own class instead of `govukButton` (or a link styled as a button) is a finding.
+
 ### Tables
 
 Every `govukTable` call must include a `caption` and `captionClasses` parameter. Without a caption the table has no programmatic label — screen reader users navigating by table list cannot distinguish one table from another, which fails WCAG 2.1 SC 1.3.1 (Level A).
