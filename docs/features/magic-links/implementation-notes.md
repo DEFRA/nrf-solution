@@ -139,27 +139,29 @@ CDP config does not override them.
 
 ## Notify templates
 
-Neither template holds any copy. Each has the subject line `((subject))` and the
-body `((content))`, and the backend sends the whole email as Notify Markdown.
+None of the templates holds any copy. Each has the subject line `((subject))`
+and the body `((content))`, and the backend sends the whole email as Notify
+Markdown.
 
 The copy lives in the backend as one string per email, written in the notation
 of the Notify template it replaced — the same Markdown and the same
 `((placeholders))` — so it can be compared line for line with a Notify template
 or the prototype. `fillEmailTemplate` fills the placeholders, and
-`buildQuoteEmailContent` and `buildRetrieveQuoteEmailContent` supply the values.
-Template and code therefore deploy together: change the copy in the template
-string and its test, never in the Notify console. The console preview shows
-nothing for a pass-through template; to see the email, send one from a running
-backend, or render it with `get-template.mjs` (`.ai/skills/tools/notify/`).
+`buildQuoteEmailContent`, `buildRetrieveQuoteEmailContent` and
+`buildCommitmentCertificateEmailContent` supply the values. Template and code
+therefore deploy together: change the copy in the template string and its test,
+never in the Notify console. The console preview shows nothing for a
+pass-through template; to see the email, send one from a running backend, or
+render it with `get-template.mjs` (`.ai/skills/tools/notify/`).
 
-No environment sets `NOTIFY_TEMPLATE_ID_QUOTE` or
-`NOTIFY_TEMPLATE_ID_RETRIEVE_QUOTE`: every environment uses the `config.js`
+No environment sets a template ID: every environment uses the `config.js`
 defaults.
 
-| Email               | Template config                     | Content built by                 |
-| ------------------- | ----------------------------------- | -------------------------------- |
-| Retrieve your quote | `NOTIFY_TEMPLATE_ID_RETRIEVE_QUOTE` | `buildRetrieveQuoteEmailContent` |
-| Original quote      | `NOTIFY_TEMPLATE_ID_QUOTE`          | `buildQuoteEmailContent`         |
+| Email                       | Template config                             | Content built by                         |
+| --------------------------- | ------------------------------------------- | ---------------------------------------- |
+| Retrieve your quote         | `NOTIFY_TEMPLATE_ID_RETRIEVE_QUOTE`         | `buildRetrieveQuoteEmailContent`         |
+| Original quote              | `NOTIFY_TEMPLATE_ID_QUOTE`                  | `buildQuoteEmailContent`                 |
+| Request to use confirmation | `NOTIFY_TEMPLATE_ID_COMMITMENT_CERTIFICATE` | `buildCommitmentCertificateEmailContent` |
 
 ## Original quote email
 
@@ -170,6 +172,17 @@ quote email. It links to
 `buildQuoteEmailContent`. The retry job re-sends it the same way. Resending
 reuses the `retrieve_quote_link` email type; the `resend_quote_link` type stays
 unused in the database constraint.
+
+## Request to use confirmation email
+
+The request to use confirmation email (`commitment_certificate_link`) goes to
+the quote's email address when the request to use is submitted. Like the other
+two, it is retried by the failed email retry job when Notify reports a
+`temporary-failure` or `technical-failure`, never on a `permanent-failure`. A
+retry rebuilds the email from the levy its request to use committed to, which
+the quote's current calculation rows hold, with the Notify reference
+`{reference}-retry-{n}`. Like the retrieve email, it stays out of the quote's
+headline email status.
 
 ## Deferred
 
