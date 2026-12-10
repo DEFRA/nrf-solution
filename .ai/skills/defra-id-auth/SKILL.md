@@ -31,6 +31,10 @@ and sequence diagrams (sign-in, token refresh, sign-out) — lives here:
 
 - **[docs/features/authentication/defra-id/index.md](../../../docs/features/authentication/defra-id/index.md)** — read it in full before changing auth code.
 
+Defra Customer Identity's own documents are in the same directory (PDFs, so open them only when the page above doesn't answer the question; sign-out is on pages 22-23 of the onboarding guide):
+- [Technical onboarding guide for core service - Overview](../../../docs/features/authentication/defra-id/Technical%20onboarding%20guide%20for%20core%20service%20-%20Overview.pdf)
+- [Frequently Asked Questions](../../../docs/features/authentication/defra-id/Frequently%20Asked%20Questions.pdf)
+
 Diagrams it links (same directory):
 - `docs/features/authentication/defra-id/sign-in-flow.mermaid`
 - `docs/features/authentication/defra-id/token-refresh-flow.mermaid`
