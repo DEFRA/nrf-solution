@@ -109,6 +109,46 @@ services:
     networks:
       - cdp-tenant
 
+  sscl-keys:
+    # One-off: generates throwaway SSH and PGP keys for sscl-sftp, the fake
+    # SSCL service and the backend into compose/sscl-sftp/keys, or leaves them
+    # alone if they are up to date. Tilt runs it on every start. Without Tilt,
+    # make the folder first, or Docker makes it as root on Linux:
+    #   mkdir -p compose/sscl-sftp/keys && docker compose run --build --rm sscl-keys
+    profiles: ['setup']
+    build:
+      context: ./backend
+      target: development
+    user: root
+    command: ['node', 'local/generate-sscl-keys.js', '/keys']
+    volumes:
+      - ./backend/src:/home/node/src:ro
+      - ./backend/local:/home/node/local:ro
+      - ./compose/sscl-sftp/keys:/keys
+
+  sscl-sftp:
+    # Local stand-in for SSCL's MOVEit SFTP server. Keys are throwaway, from
+    # sscl-keys. Both users accept the backend's key and the key of the fake
+    # SSCL service, which plays SSCL's side.
+    image: atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372
+    platform: linux/amd64
+    command: CDDEFTNRLOut::::Interfaces/DEF/Local/NRLOut CDDEFTNRLIn::::Interfaces/DEF/Local/NRLIn
+    volumes:
+      - ./compose/sscl-sftp/keys/ssh_host_ed25519_key:/etc/ssh/ssh_host_ed25519_key:ro
+      - ./compose/sscl-sftp/keys/backend.pub:/home/CDDEFTNRLOut/.ssh/keys/backend.pub:ro
+      - ./compose/sscl-sftp/keys/backend.pub:/home/CDDEFTNRLIn/.ssh/keys/backend.pub:ro
+      - ./compose/sscl-sftp/keys/fake-sscl.pub:/home/CDDEFTNRLOut/.ssh/keys/fake-sscl.pub:ro
+      - ./compose/sscl-sftp/keys/fake-sscl.pub:/home/CDDEFTNRLIn/.ssh/keys/fake-sscl.pub:ro
+    healthcheck:
+      # Looks for the listening port: sshd rewrites its process title. Slow
+      # to start where amd64 is emulated.
+      test: ['CMD-SHELL', "netstat -ltn | grep -q ':22 '"]
+      interval: 2s
+      start_period: 5s
+      retries: 30
+    networks:
+      - cdp-tenant
+
   ################################################################################
   # BACKEND SERVICES
   ################################################################################
@@ -200,6 +240,11 @@ services:
         condition: service_healthy
     env_file:
       - 'backend/compose/aws.env'
+      # Keys for the local SSCL stand-ins, from the sscl-keys service. Not
+      # required, so compose commands such as down work without it, but the
+      # backend won't start without it while SSCL_SFTP_TEST_ENABLED is true.
+      - path: 'compose/sscl-sftp/keys/backend.env'
+        required: false
     environment:
       PORT: 3001
       NODE_ENV: development
@@ -220,6 +265,16 @@ services:
       BACKEND_API_KEY: local-dev-backend-key
       IMPACT_ASSESSOR_API_KEY: local-dev-impact-assessor-key
       NOTIFY_SEND_RETRY_ENABLED: 'true'
+      # SSCL file exchange with the local sscl-sftp container. Keys come from
+      # the sscl-keys env file above. The test route is allowed only when
+      # ENVIRONMENT is local, dev or test.
+      ENVIRONMENT: local
+      SSCL_SFTP_TEST_ENABLED: 'true'
+      SSCL_SFTP_HOST: sscl-sftp
+      SSCL_SFTP_PUSH_USER: CDDEFTNRLIn
+      SSCL_SFTP_PUSH_FOLDER: /Interfaces/DEF/Local/NRLIn
+      SSCL_SFTP_PULL_USER: CDDEFTNRLOut
+      SSCL_SFTP_PULL_FOLDER: /Interfaces/DEF/Local/NRLOut
     volumes:
       - ./backend/src:/home/node/src
       - ./backend/package.json:/home/node/package.json

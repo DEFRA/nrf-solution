@@ -29,6 +29,12 @@ GOV.UK Frontend components that require JavaScript (e.g. `NotificationBanner`, `
 - A notification banner on a success/confirmation page that is not initialised will not receive `tabindex="-1"` from the JS module, so focus will not move to it after a PRG redirect — keyboard-only and screen-reader users will not know the action succeeded.
 - When reviewing: confirm that any page using a GOV.UK Frontend JS-dependent component calls `initAll()` (or the targeted constructor) in its client-side script.
 
+### Page titles, forms and legends
+
+- Every page `<title>` must be unique across the service (WCAG 2.4.2). A page that shares its `<h1>` with another page (e.g. a request to use page that reuses a quote page's heading) needs its own title wording, set in its view model. When adding a page, grep the repo for its title.
+- A form's validation failure redirect must end in `#` (`redirectToFormWithValidationErrors` does this). A fragment from the skip link (`#main-content`) survives the POST and redirect, and the browser's scroll-to-fragment then takes focus from the error summary. The server can't see the fragment, so the empty one is added every time. Any new failure redirect back to a form needs it too; forms need no `action`.
+- A visually hidden `legend` must not repeat the page `<h1>` (screen readers announce the same text twice). Use the wording of the visible section heading above the field, and pass that text from the view model once so the heading and legend can't drift apart.
+
 ### Asynchronously loaded content
 
 Any content that loads or updates asynchronously after the initial page render must be announced to screen-reader users. Use one of these patterns:
@@ -51,6 +57,8 @@ Use macros to render GOV.UK design system components, rather than raw HTML, so t
 | Checkboxes    | `govuk-checkboxes`    | https://design-system.service.gov.uk/components/checkboxes/#checkboxes-example-nunjucks       |
 | Panel         | `govuk-panel`         | https://design-system.service.gov.uk/components/panel/#panel-example-nunjucks                 |
 | Table         | `govuk-table`         | https://design-system.service.gov.uk/components/table/#table-example-nunjucks                 |
+
+HTML held in a JS string and rendered with `| safe` (e.g. a shared wording template) follows the same rules as a template: components (tables, buttons) use the macro or at least its full markup, tables have a caption, and links carry `govuk-link`. A custom `<button>` with its own class instead of `govukButton` (or a link styled as a button) is a finding.
 
 ### Tables
 

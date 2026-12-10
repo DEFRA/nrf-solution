@@ -1,5 +1,21 @@
 # Tests
 
+## Checklist
+
+Re-check every changed test file against this list before committing. Each line is a rule from the sections below, where the detail and reasons are.
+
+- [ ] Every new module that holds logic has its own `<name>.test.js`, including its failure paths. (Location)
+- [ ] Mock only the boundary: MSW for HTTP, never an internal helper or session utility. (Mocking)
+- [ ] No fixture, helper or large object defined inline; helpers go in `src/test-utils/`, data in `src/test-utils/fixtures/`. (Test readability)
+- [ ] No literal that a fixture already holds, in inputs or expected values; switch existing copies to the import in the same change. Run `.ai/skills/tools/check-fixture-literals.mjs`. (Test readability, Constants vs literals)
+- [ ] No local helper that another test file already defines; move it to `src/test-utils/` on the second copy. (Test readability)
+- [ ] Before copying a neighbouring test's setup, check `src/test-utils/` for a helper that builds it. (Test readability)
+- [ ] 3+ tests differing only in data → `it.each`; a literal used 3+ times → a `const`. (Test readability)
+- [ ] Status codes and route paths asserted as literals; never import `routePath` or the code under test to build an expectation. (Constants vs literals)
+- [ ] Any at-most-once or find-or-create operation has a parallel (`Promise.all`) test for every branch a second request can reach. (Concurrency)
+- [ ] Acceptance tests read back through the API, not the database, and assert the visible outcome, not just the status. (Acceptance tests)
+- [ ] DOM queries by role, label or text, through `loadPage`; no `JSDOM` in a test. (Testing DOM / HTML)
+
 ## Types of test
 
 - **Unit** - the lowest level, prefer this for edge cases, there should be many more of these than acceptance tests as they're faster and easier to debug.
@@ -86,6 +102,7 @@
 
 - Don't take an *expected output* from the same constant the code under test reads — if the constant's value changes, code and test change together and the test still passes. Assert a literal when the value is a contract that outlives the code: something persisted (session values like the `whatWouldYouLikeToDo` journey), sent to another service, or shown to the user.
 - Using a constant as *test input* (fixtures, setup) is fine either way: a stale literal input makes the test fail loudly, not pass falsely.
+- These rules are about constants the code under test reads (config, route paths, option values), not fixtures. When an expected value is test input passed through the code unchanged (e.g. the mock Defra ID user's id and email, signed in with and expected in the payload sent to the backend), import it from the fixture as the Test readability section says. Retyping it as a literal only duplicates the fixture.
 - **Never import `routePath` (or any route constant) into a test**, including for the page under test, its redirect targets, and lists of guarded paths. Declare the literal path once as a local `const` at the top of the test file (e.g. `const pagePath = '/request-to-use/defra-account-individual'`) so a wrong change to the route fails the test.
 - In an acceptance test (`page.test.js`), never import the page's own `getViewModel` (or any code under test) to compute the expected heading, title or link. Assert the literal text the user sees; otherwise a wrong change to the view model passes silently.
 - Assert literal HTTP status codes and route paths, not constants: `expect(response.statusCode).toBe(302)` and `expect(response.headers.location).toBe('/manage/start-page')`, not `statusCodes.found` or an imported `routePath`. A constant shared with the code under test lets a wrong change pass silently (false positive). Do not flag literal status codes or paths in test expectations in review.
@@ -99,6 +116,8 @@
 ## Test performance
 
 - Favour fast tests over extending test timeouts. If a test is slow because it repeats an operation many times to reach a threshold (e.g. firing 60+ requests to trip a rate limit), lower that threshold in the test environment via config (e.g. `default: isTest ? 5 : 60`) rather than raising the test's timeout. Extending the timeout hides slowness and makes the suite drag; reducing the work keeps the test fast and still proves the behaviour.
+- Generate throwaway keys or hashes in tests at the lowest work factor the library allows (e.g. openpgp `config: { s2kIterationCountByte: 0 }`), and generate them once per file (`beforeAll`) rather than per test unless a test needs fresh keys. Default work factors cost tens of milliseconds every time a key is created or unlocked.
+- A test file that runs in sequence against shared container state (SFTP folders, a queue) sets the suite's wall time on its own. When it grows past a few seconds, give a group of its tests their own folders or resources in a separate file so the files run in parallel. Set fixed delays in test containers (e.g. `MOCK_VIRUS_RESULT_DELAY`) to 0 in `compose.test.yml`.
 
 ## Acceptance tests
 
