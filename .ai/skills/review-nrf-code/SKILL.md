@@ -31,7 +31,7 @@ The agent that wrote the code must not run these steps itself: its context is lo
    - For each string, number or date literal in a test file that a test could share (names, IDs, texts, times, expected messages), grep every test file in the repo and `src/test-utils/fixtures/` for the same value. A value typed in two or more test files, or already held by a fixture, is a Blocker under the fixture rule in `tests.md`; name every file and line.
    - For each inline JSDoc type (`{{ ... }}`, `Awaited<ReturnType<...>>`, `import(...)` shapes) and each new `@typedef`, grep the repo for the same or an equivalent shape. A shape that already has a typedef, or that is written out in two or more places, is a Blocker under the typedef rule in `javascript.md`.
    - For each new exported option, enum value or fault in a test helper, check that a test in the files under review uses it. Report an unused one as a Suggestion: coverage tools do not measure `src/test-utils/`.
-7. Output a structured report grouped by file. Within each file, group findings by severity:
+7. Output a structured report grouped by file (format below). Within each file, group findings by severity:
    - **Blocker** — violates a project rule and must be fixed before merge
    - **Suggestion** — improvement that would be good to address but is not a rule violation
 
@@ -44,30 +44,7 @@ The agent that wrote the code must not run these steps itself: its context is lo
 
 ## Output format
 
-For each file with findings:
-
-```
-### path/to/file.js
-
-**Blockers**
-- Line 42: `logger.error('message')` — first param must be an error instance, not a string
-
-**Suggestions**
-- Line 10: function `doThing` has 4 primitive params — consider using an object param
-```
-
-If a file has no findings, omit it from the report.
-
-After the per-file findings, if any rules were updated in step 8, add a section:
-
-```
-### Rule updates
-- .ai/rules/javascript.md: added "<short rule summary>" (prevents: <finding>)
-```
-
-If no rule changes were warranted, omit this section.
-
-End with a one-line summary: total files reviewed, total blockers, total suggestions, total rules updated.
+Read [output-format.md](references/output-format.md) for the report layout before writing the report.
 
 ## Fixing findings
 
@@ -75,9 +52,7 @@ When fixing a finding, from this review or from a reviewer on the PR, fix the pa
 
 ## Posting to GitHub
 
-If a GitHub PR URL was provided, after outputting the report ask the user whether they want to post it as a comment on the PR. If they confirm, post the report using `gh pr comment <url> --body "<report>"`.
-
-> **Note:** `gh` may only be used for `gh pr diff` (reading the PR diff) and `gh pr comment` (posting the report). Do not use any other `gh` subcommands (e.g. `gh pr create`, `gh pr merge`, `gh issue`).
+Only if a GitHub PR URL was provided: after the report, ask the user whether to post it on the PR. If they confirm, read [posting-to-github.md](references/posting-to-github.md) and follow it. Never use `gh` subcommands other than those it lists.
 
 ## Subagent behaviour
 

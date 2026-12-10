@@ -1,0 +1,65 @@
+# Rules for every story (backend, calculation and admin stories)
+
+Apply these while drafting every ticket. Writers apply them while drafting; `review-jira-story` checks them.
+
+## Triggers and observability
+- Every AC names a trigger that exists and is built by this story or a linked one: a specific page's Continue, a named endpoint call, a scheduled job. If the trigger isn't built here, don't write the AC here: move it to the owning story, or ask the user which ticket owns it.
+- Every AC names where a tester sees the result and the concrete value: a page and its content, an endpoint response field, a stored database record and its columns, or an admin page.
+- Where the spec has a calculation or rule table, give each example concrete inputs and expected outputs, and reference the example in the matching AC. Examples must use the same method as the ACs (for example per-year values if the ACs say per-year, not one combined factor).
+- Every rule stated in Context, Notes or Examples (timing, defaults such as a factor of 1.0000, exclusions such as VAT, which values are returned, which date decides a lookup) has an AC, or is removed from the ticket.
+- Where an AC needs a prior state, say how a tester reaches it, naming the story that creates the data (e.g. "an inflation index has been added through NRF2-XXXX").
+
+## One behaviour, clear wording
+- Never join two triggers, pages or outcomes with "or" in one AC. Write one AC per case.
+- No slashes in place of a word, no ambiguous "it" (repeat the noun), no duplicated clauses, no unclosed brackets, no stray attributions ("as quoted by …"), no stray notes inside examples, no capitalised emphasis ("NOT").
+- An AC's bold prefix matches its sentence and the trigger named in Context. If Context says a behaviour holds "even if the values are unchanged", write an AC for it.
+- Don't write two ACs that differ only by a case another AC already covers; merge them or add a distinguishing condition. Don't repeat an AC that another ticket owns; link to that ticket instead.
+- The user-need statement must match what is observable in scope. If display changes are out of scope, don't say the user "sees" the value; say what the service does.
+
+## Terminology
+- Define each domain term once, in a terminology note, and use it identically everywhere in the ticket and in sibling tickets in the same feature. Check Context bullets, ACs, examples and Out of scope for older or alternative names, and make them match the note.
+
+## Cross-ticket consistency
+- Before drafting, read the linked, referenced and sibling tickets (`util-read-jira-ticket`; siblings via `node .ai/skills/tools/jira/get-epic-issues.mjs <PARENT_KEY>`). Check for the same condition with a different outcome, duplicated ACs, and two tickets owning the same table, page or behaviour. Resolve each: say which ticket owns it, and add a Context line where two tickets use similar words for different things (e.g. "history of quote answers" versus "history of levy calculations").
+- Every ticket key mentioned anywhere in the description is a Jira link on the ticket, added once only (no duplicates). Strip tracking parameters from Jira and Confluence URLs.
+- Each out-of-scope item that another ticket owns names that ticket's key. A key in the description must refer to a different ticket from the one being written.
+- When a ticket reuses another's endpoint, calculation or table, name it with its key and link it in Context.
+- When a story creates or changes stored data, an AC covers the storage, who made the change where users edit data (audit trail), and either an AC or an explicit linked ticket covers the data catalogue update (see the `data-catalogue` skill). If stored data should be viewable for testing, say which ticket provides the view.
+
+## Pages and prototypes
+- Any story where a user or admin does something in a UI names the page, its route and a dev-ready prototype link (path begins with `/handoffs`) in Page URLs. If the spec lacks one, stop and ask rather than writing "I add an X" with no location.
+- Validation or error ACs link a prototype error state, and say what counts as a valid value (type, range, format) instead of "valid".
+- Prototype links that redirect (302 when fetched) probably need a sign-in; say they couldn't be checked rather than assuming they load.
+- Every page URL listed is named in an AC; every page an AC names has a URL.
+
+## Metadata
+- Fill in labels where the project uses them, and the parent. Fill every NFR bullet with its guidance-page link; the NFR section is never empty or a bare `?`. Security applies wherever there is user or admin input.
+- Include the Testing notes section where it applies (see Step 3).
+
+
+## Content strings and prototype links
+
+Never copy content strings from a prototype into the ticket description — link to the prototype instead, which is the single source of truth for all wording. This covers hint text, button labels, error messages, and any body copy.
+
+Exceptions:
+- A page name may appear in an AC as a navigational reference, in italics (e.g. "_Enter your NRL reference_ page") — never in quotes, never as a route or URL.
+- Page names captured in Step 2 are used verbatim as the bullet labels in the Page URLs section — these come from the prototype, not the spec.
+
+For an error-state AC, link directly to the prototype error state (e.g. `?preview=1&error=format`) rather than quoting the error text.
+
+## Acceptance criteria
+
+Use Jira wiki markup, not Markdown: `# *<Prefix>:* <sentence>.` — one numbered item per scenario, numbered items only for ACs (NFRs stay as bullets).
+
+- The bold prefix succinctly names the scenario; the sentence doesn't repeat it.
+- Name the trigger (a user action, a specific endpoint call, a scheduled job, a named ticket's behaviour) and the observable outcome with a concrete value: a page and its content, an endpoint response field, a stored record and its columns, an admin page. "Is recalculated", "is held", "is refused" and "is stored" are not enough — name the output and give an expected value, using a worked example where there's a calculation or rule.
+- One behaviour per AC: no "or" joining two triggers, pages or outcomes; no slashes in place of a word ("calculated/recalculated"); no ambiguous "it" — repeat the noun.
+- Refer to pages by title, in italics, exactly as the h1 appears in the prototype — never by route. Routes live in the Page URLs section only.
+- Validation or error ACs name the validation in brackets (e.g. `*Form validation (missing value):*`) and link the prototype error state, instead of saying "valid".
+- Don't write an AC for behaviour another ticket owns — link to that ticket's key instead.
+- Don't write two ACs that differ only by a case another AC already covers; merge them or add a distinguishing condition.
+- See [ac-testability.md](../../../docs/ai/ac-testability.md) for the full testability and distinctness checklist.
+
+## Page URLs section
+
+Only when an AC names a page. `h2. Page URLs`, a two-column table (page title, route): one row per page named in an AC, using the exact h1 captured in Step 2. Every row is named in an AC; every page an AC names has a row.

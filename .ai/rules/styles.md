@@ -14,6 +14,8 @@ This keeps bespoke UI (e.g. panels rendered inside third-party components like t
 - Always use the GOV.UK SASS spacing helpers (`govuk-spacing($n)`, or the `govuk-!-margin-*`/`govuk-!-padding-*` override classes — see https://design-system.service.gov.uk/styles/spacing/) instead of hard-coded pixel values for margin and padding.
 - Always use GOV.UK colours (`govuk-colour("...")`, or the design tokens/CSS custom properties GOV.UK Frontend exposes) instead of hard-coded hex values, so colours stay in sync with the design system's palette.
 
+- The colour rule covers template markup too: an inline SVG `fill`/`stroke` attribute or a `style` attribute with a hex value (`#d4351c`) is a finding. Give the element a class and set the colour in SCSS with `govuk-colour("red")`. Spacing offsets such as `padding-left: 25px` are also pixel values: use `govuk-spacing()`. When reviewing, grep changed `.njk` and `.scss` files for `#[0-9a-f]{3,6}` and `\d+px`.
+
 ## Use GOV.UK breakpoint mixins
 
 Always use the GOV.UK Frontend SASS breakpoint mixins for responsive styles rather than hard-coded pixel values:
