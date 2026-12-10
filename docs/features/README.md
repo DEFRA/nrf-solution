@@ -5,6 +5,7 @@ Specs and logic flows for features.
 - [Boundary file upload](./boundary-upload/index.md)
 - [Cookies and analytics gating](./cookies/index.md)
 - [Session data](./session-data/README.md)
+- [SSCL file exchange](./sscl-file-exchange/README.md)
 
 Authentication
 - [Magic links](./magic-links/README.md)
