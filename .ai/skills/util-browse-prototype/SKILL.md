@@ -12,34 +12,7 @@ allowed-tools: Bash, Read, playwright_browser_navigate, playwright_browser_navig
 
 Produces a JSON array in the same format as `.ai/skills/tools/figma/extract-journey.js` — one object per page extracted. Hold the result in memory for downstream use. Do not write it to a file unless the user asks.
 
-```json
-[{
-  "metadata": {
-    "urlPath": "/path/to/page",
-    "title": "Page title",
-    "pageType": "form | content | confirmation"
-  },
-  "content": [
-    { "style": "Headings", "level": 1, "text": "..." },
-    { "style": "Paragraphs", "text": "..." },
-    { "style": "Links", "text": "..." },
-    { "component": "Panel", "nunjucksMacro": "govukPanel", "titleText": "...", "text": "..." },
-    { "component": "Button", "nunjucksMacro": "govukButton", "text": "..." },
-    { "component": "Radios", "nunjucksMacro": "govukRadios", "name": "...", "fieldset": { "legend": { "text": "..." } }, "hint": { "text": "..." }, "items": [{ "value": "...", "text": "..." }] },
-    { "component": "Checkboxes", "nunjucksMacro": "govukCheckboxes", "name": "...", "fieldset": { "legend": { "text": "..." } }, "hint": { "text": "..." }, "items": [{ "value": "...", "text": "..." }] },
-    { "component": "Text input", "nunjucksMacro": "govukInput", "id": "...", "name": "...", "label": { "text": "..." }, "hint": { "text": "..." } },
-    { "component": "Textarea", "nunjucksMacro": "govukTextarea", "id": "...", "name": "...", "label": { "text": "..." }, "hint": { "text": "..." } },
-    { "component": "Select", "nunjucksMacro": "govukSelect", "id": "...", "name": "...", "label": { "text": "..." }, "hint": { "text": "..." } },
-    { "component": "Date input", "nunjucksMacro": "govukDateInput", "id": "...", "namePrefix": "...", "fieldset": { "legend": { "text": "..." } }, "hint": { "text": "..." } },
-    { "component": "File upload", "nunjucksMacro": "govukFileUpload", "id": "...", "name": "...", "label": { "text": "..." }, "hint": { "text": "..." } }
-  ],
-  "nextSteps": [
-    { "action": "Continue", "goToPage": "/next/page/path" }
-  ]
-}]
-```
-
-The `hint` property is omitted when no hint text is present. `nextSteps` is empty when the page has no outgoing navigation (e.g. a confirmation page) or when this skill was only asked to extract a single page — flag this to the user so they can wire navigation manually if needed.
+The JSON schema, with every component shape, is in [output-schema.md](references/output-schema.md); read it when you need to produce or consume the format.
 
 ## Step 1: Navigate to the prototype
 
@@ -78,16 +51,6 @@ The error link text in `govukErrorSummary` is the single source of truth for err
 - Summarise what was extracted: page title, page type, number of content blocks, any components that appear in the snapshot but are absent from the JSON (e.g. summary lists, tables, inset text, warning text — these are not extracted by the script and must be added manually).
 - Note any `nextSteps` destinations so the user knows what wiring remains.
 
-## Notes on content not extracted by the script
+## Content not extracted by the script
 
-The extraction script covers the main GOV.UK Design System form and content components. The following patterns are **not** extracted and must be handled manually after running the skill:
-
-| Pattern | What it looks like | How to represent it |
-| --- | --- | --- |
-| Summary list | `govuk-summary-list` — key/value pairs | Use the `Paragraphs` multi-line `Label: value` shape from the Figma mapping table |
-| Inset text | `govuk-inset-text` | Use `{ style: "Paragraphs", text: "..." }` |
-| Warning text | `govuk-warning-text` | Use `{ style: "Paragraphs", text: "..." }` |
-| Table | `govuk-table` | Not representable in the JSON format — flag to user for manual handling |
-| Details / accordion | `govuk-details`, `govuk-accordion` | Not extracted — flag to user |
-| Notification banner | `govuk-notification-banner` | Use `{ style: "Paragraphs", text: "..." }` |
-| Lists (`<ul>`, `<ol>`) | Bullet or numbered lists | Each list item as a separate `{ style: "Paragraphs", text: "..." }` block |
+The script doesn't extract summary lists, inset or warning text, tables, details/accordions, notification banners or lists. If the snapshot shows any of these, read [not-extracted.md](references/not-extracted.md) for how to represent each, and flag the ones that can't be represented.
