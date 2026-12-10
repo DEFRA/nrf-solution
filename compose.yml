@@ -130,7 +130,10 @@ services:
       update
 
   cdp-uploader:
-    image: defradigital/cdp-uploader:${CDP_UPLOADER_VERSION:-latest}
+    # Pinned by default at the last release that keeps its sessions in Redis.
+    # 1.33.0 needs a DynamoDB session table this compose does not provide, so
+    # with it starting an upload fails and the upload page shows no form.
+    image: defradigital/cdp-uploader:${CDP_UPLOADER_VERSION:-1.32.0}
     platform: linux/amd64
     ports:
       - '7337:7337'
