@@ -30,7 +30,7 @@ services:
     environment:
       DEBUG: ${DEBUG:-0}
       LS_LOG: WARN
-      SERVICES: s3,sqs,sns,firehose
+      SERVICES: s3,sqs,sns,firehose,dynamodb
       # Use the Docker service name so generated S3/SQS URLs are resolvable from other containers
       LOCALSTACK_HOST: localstack
       # Path-style SQS URLs (http://localstack:4566/000000000000/queue-name) — no DNS subdomains needed
@@ -193,6 +193,7 @@ services:
       MOCK_VIRUS_RESULT_DELAY: 3
       SQS_ENDPOINT: http://localstack:4566
       S3_ENDPOINT: http://localstack:4566
+      DYNAMODB_ENDPOINT: http://localstack:4566
       CONSUMER_BUCKETS: ${CDP_UPLOADER_BUCKET:-boundaries}
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://localhost:7337/health']
