@@ -74,8 +74,8 @@ are captured, and the `/auth/*` routes are excluded so a signed-out request for 
 | `GET /auth/sign-in`       | `false`         | Build authorization URL, store CSRF `state` in Yar, 302 to Defra ID        |
 | `GET /login/return`       | `false`         | OAuth callback: verify `state`, exchange `code` for tokens, create session. Failures render `auth/sign-in-error.njk` with a 400 (OAuth error, bad state, missing code) or 500 (token exchange failed) |
 | `GET /auth/change-organisation` | `false`   | Store the safe `redirectTo` query value in Yar, 302 to `/auth/sign-in?change-organisation=true`. Sign-in then adds `forceReselection=true` so Defra ID shows the organisation picker again |
-| `GET /auth/sign-out`      | `defra-session` (set directly) | Drop session from cache, clear Yar, 302 to Defra ID `end_session_endpoint` with `id_token_hint` |
-| `GET /login/signed-out`   | `false`         | Defra ID post-logout callback: verify `state`, failsafe session clear, 302 home |
+| `GET /auth/sign-out`      | `defra-session` (set directly) | Drop session from cache, clear Yar, store the safe `redirectTo` query value as `signedOutRedirectTo`, 302 to Defra ID `end_session_endpoint` with `id_token_hint` |
+| `GET /login/signed-out`   | `false`         | Defra ID post-logout callback: verify `state`, failsafe session clear, 302 to `signedOutRedirectTo` (start page when none) |
 
 `/auth/sign-out` sets `options: { auth: 'defra-session' }` directly rather than `rules.requireAuth`
 — the "never set `auth` directly" guidance above is for journey pages.
@@ -98,8 +98,23 @@ parameters:
 Defra ID signs the user out of B2C and any upstream IdPs, then redirects (GET) to
 `post_logout_redirect_uri`, landing on `GET /login/signed-out` (`signOutOidcController`),
 which verifies the echoed `state` against `signout_state` (a mismatch is logged but never
-blocks), clears any residual session, and redirects home. See
-[sign-out-flow.mermaid](./sign-out-flow.mermaid).
+blocks), clears any residual session, and redirects to the page the sign-out was asked to
+return to, or home. See [sign-out-flow.mermaid](./sign-out-flow.mermaid).
+
+`GET /auth/sign-out?redirectTo=<path>` keeps that path (validated with `getSafeRedirect`) in Yar as
+`signedOutRedirectTo`, because `post_logout_redirect_uri` is pre-registered and cannot carry it. It is a
+separate key from the sign-in's `redirectTo`, so a sign-out the user turns back from at Defra ID cannot send
+their next sign-in to that page. The "You have updated your email address" page uses this to sign a user out
+and return them to `/request-to-use/enter-address`; that page needs a sign-in, so `redirectToSignIn` then sends
+them to Defra ID to sign in again. This has only been run against the stub: whether a real sign-out also ends a GOV.UK One Login session, so that the user is offered a different account, has not been checked.
+
+The Defra Customer Identity onboarding guide ([pages 22-23](./Technical%20onboarding%20guide%20for%20core%20service%20-%20Overview.pdf))
+says `post_logout_redirect_uri` must match, exactly, a sign-out URL registered with Defra Customer Identity, separately from the
+sign-in redirect URI, and that `state` is required with it. If it is missing or does not match, or the `id_token_hint` is invalid,
+Defra ID shows its list of Defra services instead of returning to the service. When tried against the pre-prod Defra ID, from
+`localhost:3000` and from the test environment, the service sent all three parameters with a valid, fresh id token, a POST gave the
+same result as the GET, and Defra ID still showed that page. So the sign-out URLs for those hosts were most likely not registered.
+Until they are, a user who signs out is left on Defra ID's "You have signed out" page and has to go back to the service themselves.
 
 If the `end_session_endpoint` URL can't be built (for example the discovery document is
 unavailable), the handler logs the error and redirects to the start page. The user is then signed
@@ -143,6 +158,13 @@ is still cached) or from the relationship the address was entered under (`signin
 outlives the cached session). Choosing the same account clears nothing. The previous session is dropped
 from the cache either way. This applies to every sign-in over an existing browser session, including the
 return after a token has expired, not only to the organisation picker.
+
+## Reference documents
+
+Defra Customer Identity's own documents, kept here for when this page and the code do not answer a question:
+
+- [Technical onboarding guide for core service - Overview](./Technical%20onboarding%20guide%20for%20core%20service%20-%20Overview.pdf): registration, the `/authorize` and `/token` parameters, token contents, and sign-out (pages 22-23).
+- [Frequently Asked Questions](./Frequently%20Asked%20Questions.pdf): sessions and single sign-on, delegation, and where the user returns to after signing out of account management (question 8).
 
 ## Flow diagrams
 

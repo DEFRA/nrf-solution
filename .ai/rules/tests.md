@@ -78,7 +78,7 @@ Re-check every changed test file against this list before committing. Each line 
 
 ## Test readability
 
-- Test titles should be in readable English and avoid implementation details.
+- Test titles should be in readable English and avoid implementation details. A title must say what the assertions check: re-read it against the `expect` lines after any change to the value under test (a title saying "no controls" over an assertion of `data-map-controls` `zoom` is a finding).
 - Do not define fixtures, helper functions, or large data objects inline in test files. Extract them to `src/test-utils/` (helpers) or `src/test-utils/fixtures/` (data). This keeps test files focused on assertions and makes fixtures reusable across tests.
 - Re-use fixture data across test files rather than duplicating it — this makes it easier to maintain data contracts, especially without TypeScript. Before writing a literal test value (NRL reference, email, ID, etc.), check `src/test-utils/fixtures/` for it and import it rather than retyping it. This includes a fixture added earlier in the same PR. When you add or find one, grep every test file for its literal values and switch those copies to the import in the same change; a fixture alongside a hand-typed copy is still duplication.
 - Extract a `beforeEach` mock or setup block (e.g. mocking the Notify client) into `src/test-utils/` as soon as a second test file needs it, with the "why" comment moving into the helper. Before copying a neighbouring test's setup, check `src/test-utils/` for an existing helper.
