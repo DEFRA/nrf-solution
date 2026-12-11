@@ -111,10 +111,9 @@ them to Defra ID to sign in again. This has only been run against the stub: whet
 The Defra Customer Identity onboarding guide ([pages 22-23](./Technical%20onboarding%20guide%20for%20core%20service%20-%20Overview.pdf))
 says `post_logout_redirect_uri` must match, exactly, a sign-out URL registered with Defra Customer Identity, separately from the
 sign-in redirect URI, and that `state` is required with it. If it is missing or does not match, or the `id_token_hint` is invalid,
-Defra ID shows its list of Defra services instead of returning to the service. When tried against the pre-prod Defra ID, from
-`localhost:3000` and from the test environment, the service sent all three parameters with a valid, fresh id token, a POST gave the
-same result as the GET, and Defra ID still showed that page. So the sign-out URLs for those hosts were most likely not registered.
-Until they are, a user who signs out is left on Defra ID's "You have signed out" page and has to go back to the service themselves.
+Defra ID shows its list of Defra services instead of returning to the service. Each host the service runs on, `localhost:3000`
+included, needs `<frontend base URL>/login/signed-out` registered; before that was done for the pre-prod Defra ID, the service sent
+all three parameters with a valid, fresh id token and the user was left on Defra ID's "You have signed out" page.
 
 If the `end_session_endpoint` URL can't be built (for example the discovery document is
 unavailable), the handler logs the error and redirects to the start page. The user is then signed
