@@ -9,6 +9,7 @@ Re-check every changed file against this list before committing. Each line is a 
 - [ ] JSDoc on every function taking a structured param, describing what callers really pass. (Functions)
 - [ ] No `{object}` in `@param`, `@returns` or `@property`, except a params container whose fields are documented as `params.x`; reuse or add a `@typedef`. Enforced by the `local/no-object-jsdoc-type` lint rule. (Functions)
 - [ ] Every returned property is typed as optional when its source is optional, or the function guarantees it. (Functions)
+- [ ] Functional patterns, not classes, unless there's a strong reason. (Functional / classes)
 - [ ] No comment that restates the code, names a Jira ticket or a file path. (Comments)
 - [ ] `logger.error(error, message)` and `logger.info({ context }, message)`, in that order. (Logging)
 - [ ] Outbound HTTP only through a service module, with the tracing header and a config base URL. (Services pattern)
@@ -45,7 +46,7 @@ Re-check every changed file against this list before committing. Each line is a 
 
 ## Functional / classes
 
-- Favour functional approach over instantiable classes
+- Favour functional patterns over classes in all JavaScript (server and client): write plain functions, closures and object literals, and pass state in as params. Use a class only where there's a strong reason, such as extending a built-in (`Error`) or a library that requires one, and say why in a one-line comment. When reviewing, flag a new `class` with no such reason
 
 ## Native methods
 
