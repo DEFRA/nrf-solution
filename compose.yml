@@ -157,6 +157,9 @@ services:
       context: ./backend
       target: development
     command: ['node', 'local/fake-sscl.js']
+    # Node as PID 1 ignores SIGTERM, so without an init restart and down wait
+    # 10 seconds before killing it
+    init: true
     ports:
       # Its control API can clear the pull folder, so only this machine
       - '127.0.0.1:3020:3020'
