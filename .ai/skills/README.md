@@ -15,4 +15,4 @@ Rules:
 - A rule lives in one place. If two skills need it, move it to `references/` and link it from both. Shared references in `docs/ai/` (`ac-testability.md`, `jira-story-structure.md`, `non-functional-requirements.md`, `atlassian-credentials.md`) are also read by agents and humans; leave them there.
 - If a step is deterministic (a query, a version lookup, a branch name), make it a script in `tools/` instead of prose.
 - Links are relative: `../references/x.md` from a `SKILL.md`, `../../references/x.md` from a skill's `references/`, and `../../../docs/ai/x.md` / `../../../../docs/ai/x.md` for `docs/ai`.
-- Run `node .ai/skills/tools/check-skill-links.mjs` after changing anything here. It fails on broken links and unlinked reference files, and warns when a `SKILL.md` goes over 120 lines.
+- Run `node .ai/skills/tools/check-skill-links.mjs` after changing anything here. It fails on broken links and unlinked reference files, and warns when a `SKILL.md` goes over 120 lines. It skips links into submodules, so it works without `--recurse-submodules`. This repo has no CI or shared hook for it, so run it by hand (AGENTS.md says when).

@@ -4,6 +4,7 @@
 //  - every relative markdown link in a skill file resolves (anchors are ignored)
 //  - every file under <skill>/references/ and skills/references/ is linked from some skill file
 //  - SKILL.md files stay within the line budget (warning only)
+// Links into a git submodule (paths listed in .gitmodules) are skipped, so it works without --recurse-submodules.
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs'
 import { dirname, join, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,6 +18,12 @@ const walk = (dir) =>
     return e.isDirectory() ? walk(p) : [p]
   })
 
+const repoRoot = resolve(root, '../..')
+const submodulePaths = existsSync(join(repoRoot, '.gitmodules'))
+  ? [...readFileSync(join(repoRoot, '.gitmodules'), 'utf8').matchAll(/^\s*path\s*=\s*(\S+)/gm)].map((m) => resolve(repoRoot, m[1]))
+  : []
+const inSubmodule = (target) => submodulePaths.some((p) => target === p || target.startsWith(`${p}/`))
+
 const files = walk(root).filter((f) => f.endsWith('.md'))
 const linked = new Set()
 const errors = []
@@ -28,6 +35,7 @@ for (const f of files) {
   for (const [, href] of text.matchAll(link)) {
     if (/^(https?:|mailto:|#)/.test(href) || !/\.(md|mjs|js|py|sh)(#.*)?$/.test(href)) continue
     const target = resolve(dirname(f), href.split('#')[0])
+    if (inSubmodule(target)) continue
     if (!existsSync(target)) errors.push(`${relative(root, f)}: broken link ${href}`)
     else if (statSync(target).isFile()) linked.add(target)
   }

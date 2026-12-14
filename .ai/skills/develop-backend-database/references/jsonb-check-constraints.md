@@ -53,4 +53,3 @@ filter that matches nothing accepts everything, and that failure is silent.
 Validation at the API boundary (a joi schema) is not a substitute: it does not
 reach the ERD or the catalogue, and it does not cover writes that arrive any other
 way.
-

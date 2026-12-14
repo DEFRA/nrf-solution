@@ -5,14 +5,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 if ! docker compose ps postgres --format '{{.Health}}' 2>/dev/null | grep -q healthy; then
-  docker compose up -d --wait postgres liquibase impact-assessor-migration || true
+  up_code=0
+  docker compose up -d --wait postgres liquibase impact-assessor-migration || up_code=$?
+  # A migration service that exits 0 can make --wait return non-zero, so keep going and let the checks below decide.
+  [ "$up_code" -eq 0 ] || echo "docker compose up exited $up_code" >&2
 fi
-docker compose ps postgres --format '{{.Health}}' | grep -q healthy || { echo "postgres is not healthy" >&2; exit 1; }
+if ! docker compose ps postgres --format '{{.Health}}' | grep -q healthy; then
+  echo "postgres is not healthy; last log lines:" >&2
+  docker compose logs --tail 20 postgres >&2 || true
+  exit 1
+fi
 for svc in liquibase impact-assessor-migration; do
   code=$(docker compose ps -a "$svc" --format '{{.ExitCode}}' | head -1)
   state=$(docker compose ps -a "$svc" --format '{{.State}}' | head -1)
   if [ "$state" != "exited" ] || [ "$code" != "0" ]; then
-    echo "$svc: state=$state exit=$code (schema may be half-applied)" >&2; exit 1
+    echo "$svc: state=$state exit=$code (schema may be half-applied); last log lines:" >&2
+    docker compose logs --tail 20 "$svc" >&2 || true
+    exit 1
   fi
 done
 echo "ready: postgres healthy, liquibase and impact-assessor-migration exited 0"

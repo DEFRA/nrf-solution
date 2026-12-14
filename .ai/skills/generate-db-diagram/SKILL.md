@@ -42,4 +42,5 @@ Overwrite an existing file, unless the user asks to keep history (then suffix th
 
 - Re-read each written file.
 - Every table named in a relationship line has a `{ }` block; no type token contains a space, comma or `(`; every `FK` column has a relationship line.
+- Validate each Mermaid block with `mermaid.parse`, as AGENTS.md requires for every Mermaid diagram: GitHub fails the whole block silently.
 - Report the paths written and, per database, the table and relationship counts.
