@@ -101,7 +101,11 @@ The POST reads the saved NRL reference from the `retrieveQuote` session and call
    and `not_found` render the page not found page (404).
 4. On `valid` the quote is read with the plain `GET`, the session is reset and
    seeded (below), and the user is redirected (302) to
-   `/request-to-use/review-quote-details`. The token is not in the redirect URL.
+   `/request-to-use/review-quote-details`. If the quote has been committed to
+   since the link was sent (`commitmentCertificateCreatedAt` is set), the quote
+   is not seeded: `startAlreadyCommittedSession` saves only the NRL reference
+   and the user is redirected (302) to `/request-to-use/already-committed`. The
+   token is not in the redirect URL.
 
 ### Requesting a new link (link expired page)
 

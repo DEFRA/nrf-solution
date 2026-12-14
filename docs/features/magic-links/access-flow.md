@@ -40,7 +40,10 @@ flowchart TD
   status -- "expired - already used, over 24 hours old or superseded" --> expired(["Link expired page (offers a resend)"])
   status -- valid --> read["GET /quotes/REF"]
 
-  read --> seed["Reset the session, select the request to use journey and seed quote and requestToUse"]
+  read --> committed{"commitmentCertificateCreatedAt set?"}
+  committed -- yes --> dropout["Reset the session, select the request to use journey and save only retrieveQuote.nrlReference"]
+  dropout --> alreadycommitted(["Already committed page"])
+  committed -- no --> seed["Reset the session, select the request to use journey and seed quote and requestToUse"]
   seed --> review(["Review and amend your quote details page"])
 ```
 
