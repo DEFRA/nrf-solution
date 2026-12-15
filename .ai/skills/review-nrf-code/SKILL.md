@@ -75,7 +75,7 @@ When fixing a finding, from this review or from a reviewer on the PR, fix the pa
 
 ## Posting to GitHub
 
-If a GitHub PR URL was provided, after outputting the report ask the user whether they want to post it on the PR. Post only if they confirm, or if the caller explicitly asked to post (for example a `post` argument). A PR URL alone is not consent to publish. Post each finding as an inline review comment on the line(s) it refers to, not as one summary comment. If there are no findings, post nothing:
+If a GitHub PR URL was provided, post the findings on the PR automatically after producing the report, without asking. Post each finding as an inline review comment on the line(s) it refers to, not as one summary comment. If there are no findings, post nothing:
 
 1. Get the head commit: `gh pr view <url> --json headRefOid -q .headRefOid`.
 2. Work out each finding's line numbers in the **new** version of the file (the `+` side of `gh pr diff <url>`): take the hunk's `+start` and count down through context and `+` lines, skipping `-` lines. Re-check each number against the diff before posting. Anchor a multi-line finding with `start_line` and `line`; use `"side": "RIGHT"`.
@@ -86,4 +86,4 @@ If a GitHub PR URL was provided, after outputting the report ask the user whethe
 
 ## Subagent behaviour
 
-If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Rule updates" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
+If a GitHub PR URL was provided, post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Return only the structured findings report, the "Rule updates" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
