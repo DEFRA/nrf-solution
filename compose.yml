@@ -266,7 +266,7 @@ services:
         GIT_HASH: ${GIT_HASH:-unknown}
     ports:
       - '3001:3001'
-      - '9229:9229'
+      - '127.0.0.1:9229:9229'
     depends_on:
       squid:
         condition: service_healthy
@@ -384,7 +384,7 @@ services:
       target: development
     ports:
       - '3000:3000'
-      - '9230:9230'
+      - '127.0.0.1:9230:9230'
     depends_on:
       squid:
         condition: service_healthy
@@ -446,7 +446,7 @@ services:
       target: development
     ports:
       - '3002:3000'
-      - '9231:9231'
+      - '127.0.0.1:9231:9229'
     depends_on:
       squid:
         condition: service_healthy
