@@ -39,7 +39,9 @@ flowchart TD
   status -- "invalid - token unknown or for another quote<br/>not_found - unknown reference" --> notfound
   status -- "valid<br/>expired - already used, over 24 hours old or superseded" --> read["GET /quotes/REF"]
 
-  read --> committed{"commitmentCertificateCreatedAt set?"}
+  read -- "fails, valid link" --> readerror(["Standard error page"])
+  read -- "fails, expired link" --> expired
+  read -- succeeds --> committed{"commitmentCertificateCreatedAt set?"}
   committed -- yes --> dropout["Reset the session, select the request to use journey and save only retrieveQuote.nrlReference"]
   dropout --> alreadycommitted(["Already committed page"])
   committed -- no --> live{"accessStatus?"}
@@ -56,7 +58,8 @@ flowchart TD
 > so a second use of a link, a link older than 24 hours and a link replaced by a
 > newer one all end at the link expired page, which offers a resend. If the
 > quote has been committed to, they all end at the already committed page
-> instead, because a new link would be of no use. A bad or mismatched token, or
+> instead, because a new link would be of no use, unless the quote cannot be
+> read, when they end at the link expired page. A bad or mismatched token, or
 > an unknown reference, renders the page not found page.
 >
 > **Latest link wins.** Issuing a token expires any live token for the quote, so

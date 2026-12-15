@@ -104,7 +104,9 @@ The POST reads the saved NRL reference from the `retrieveQuote` session and call
 4. On `valid` or `expired` the quote is read with the plain `GET`. If it has
    been committed to since the link was sent (`commitmentCertificateCreatedAt`
    is set), `startAlreadyCommittedSession` saves only the NRL reference and the
-   user is redirected (302) to `/request-to-use/already-committed`.
+   user is redirected (302) to `/request-to-use/already-committed`. If the read
+   fails, an `expired` link carries on to step 5, because the link expired page
+   does not need the quote; a `valid` link shows the standard error page.
 5. Otherwise `expired` redirects to `/request-to-use/link-expired`, which offers
    a resend (below). On `valid` the session is reset and seeded (below), and the
    user is redirected (302) to `/request-to-use/review-quote-details`. The token
