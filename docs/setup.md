@@ -23,7 +23,7 @@ If you cloned without `--recurse-submodules`, initialise the submodules first, t
 git submodule update --init --recursive
 ```
 
-The submodule commits recorded in this repo are only a starting point and are not kept up to date. Each submodule tracks `main` (set in `.gitmodules`), and `./update-submodules.sh` moves every submodule to the latest `main`.
+The submodule commits recorded in this repo are only a starting point and are not kept up to date. Each submodule tracks `main` (set in `.gitmodules`), and `./update-submodules.sh` moves every submodule to the latest `main`. `.gitmodules` also sets `ignore = all`, so git doesn't show submodule commit changes in `git status` or `git diff`, and they don't get committed by accident.
 
 ### Tilt
 

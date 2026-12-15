@@ -2,23 +2,29 @@
 	path = frontend
 	url = git@github.com:DEFRA/nrf-frontend.git
 	branch = main
+	ignore = all
 [submodule "backend"]
 	path = backend
 	url = git@github.com:DEFRA/nrf-backend.git
 	branch = main
+	ignore = all
 [submodule "impact-assessor"]
 	path = impact-assessor
 	url = git@github.com:DEFRA/nrf-impact-assessor.git
 	branch = main
+	ignore = all
 [submodule "journey-tests"]
 	path = journey-tests
 	url = git@github.com:DEFRA/nrf-journey-tests.git
 	branch = main
+	ignore = all
 [submodule "admin-frontend"]
 	path = admin-frontend
 	url = git@github.com:DEFRA/nrf-admin-frontend.git
 	branch = main
+	ignore = all
 [submodule "performance-tests"]
 	path = performance-tests
 	url = git@github.com:DEFRA/nrf-performance-tests.git
 	branch = main
+	ignore = all
