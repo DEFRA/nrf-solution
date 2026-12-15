@@ -4,8 +4,9 @@ NRF exchanges PGP encrypted and signed files with SSCL over SFTP (SSCL's MOVEit
 server) (NRF2-1360). NRF pushes invoice and customer files; SSCL puts replies and
 its own files in a pull folder, which NRF pulls, decrypts, verifies and stores.
 
-Today only the connectivity test exists: `POST /sftp/test-file` on the backend,
-and the admin-frontend page that calls it. The scheduled jobs that send real
+Today only the connectivity test exists: `POST /sftp/test-file` and
+`POST /sftp/test-pull` on the backend, and the admin-frontend page that calls
+them. The scheduled jobs that send real
 files will come later, with their own switch (`SSCL_SFTP_ENABLED`).
 
 ## How it fits together
@@ -15,8 +16,8 @@ files will come later, with their own switch (`SSCL_SFTP_ENABLED`).
 | SSCL client | `backend/src/services/sftp/sscl-client.js` | Encrypts, signs and pushes a file. Pulls, verifies, stores and removes each file. Knows nothing about SFTP, so it can be tested with an in-memory transport |
 | SFTP transport and client | `backend/src/services/sftp/` (`sftp-transport.js`, `sftp-client.js`, `proxy-tunnel.js`) | Logs in as the push user to write and as the pull user to read. Verifies SSCL's host key. Goes through the CDP proxy with a CONNECT tunnel |
 | PGP, names, errors | `backend/src/common/helpers/sscl/` | Encrypt, sign, decrypt and verify. SSCL's file name. Error codes |
-| Test exchange | `backend/src/services/sftp/test-exchange.js` and `backend/src/routes/sftp.js` | Pushes a test file, lists the push folder, pulls everything in the pull folder and discards it |
-| Admin page | `admin-frontend/src/server/routes/sscl-file-exchange/` | A button that calls the backend test route and reports each step |
+| Test exchange | `backend/src/services/sftp/test-exchange.js` and `backend/src/routes/sftp.js` | `test-file` pushes a test file, lists the push folder and pulls everything in the pull folder. `test-pull` only pulls, so SSCL's files can be collected without sending one (NRF2-1567) |
+| Admin page | `admin-frontend/src/server/routes/sscl-file-exchange/` | One button sends a test file (and pulls); the other only collects SSCL's files. Each reports what happened and shows the files received |
 
 To split SSCL out into its own service, move `backend/src/services/sftp/`,
 `backend/src/common/helpers/sscl/` and the route, and give it the `SSCL_*`
@@ -64,8 +65,8 @@ settings.
 - With the test route on, startup fails if the host key, the SSH private key or
   a PGP key cannot be read, or if an SSCL PGP key is NRF's own. The error names
   the setting, never its value. Base64 settings may be wrapped over lines.
-- `SSCL_SFTP_TEST_ENABLED` alone decides where the test route runs, prod
-  included. The route takes every file out of the pull folder, so switch it off
+- `SSCL_SFTP_TEST_ENABLED` alone decides where the test routes run, prod
+  included. Both take every file out of the pull folder, so switch it off
   in prod before live invoices are sent; until then the backend logs a warning
   at startup when it is on in prod.
 - Log messages name the files pushed, listed and pulled, with their sizes (up
@@ -79,7 +80,7 @@ All are read in `backend/src/config.js`, which documents each one.
 
 | Setting | Purpose |
 | --- | --- |
-| `SSCL_SFTP_TEST_ENABLED` | Turns on `POST /sftp/test-file` |
+| `SSCL_SFTP_TEST_ENABLED` | Turns on `POST /sftp/test-file` and `POST /sftp/test-pull` |
 | `SSCL_SFTP_HOST`, `_PORT`, `_TIMEOUT_MS` | MOVEit server |
 | `SSCL_SFTP_HOST_KEY` | SSCL's host key (an OpenSSH public key line, an RFC 4716 block or a `SHA256:` fingerprint), base64. The connection is refused if it doesn't match |
 | `SSCL_SFTP_PRIVATE_KEY`, `SSCL_SFTP_PUBLIC_KEY` | NRF's SSH key pair, base64 |
@@ -116,9 +117,11 @@ env file needs Docker Compose 2.24 or later.
 - The backend goes through the local `squid` proxy to `sscl-sftp`, as it does
   to MOVEit in CDP.
 
-Open the admin page at <http://localhost:3002/sscl-file-exchange> and press the
-button. `GET localhost:3020/received` then shows whether the fake SSCL accepted
-the file.
+Open the admin page at <http://localhost:3002/sscl-file-exchange> and press
+"Send SSCL test file". `GET localhost:3020/received` then shows whether the fake
+SSCL accepted the file. "Collect files from SSCL" pulls whatever is waiting
+without sending anything: press it after starting the stack to collect the fake
+SSCL's startup reply.
 
 A reply to a push usually arrives within a few seconds, so it is pulled by the
 same exchange or the next one.
