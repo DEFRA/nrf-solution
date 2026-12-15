@@ -12,6 +12,7 @@ Re-check every changed file against this list before committing. Each line is a 
 - [ ] Functional patterns, not classes, unless there's a strong reason. (Functional / classes)
 - [ ] No comment that restates the code, names a Jira ticket or a file path. (Comments)
 - [ ] `logger.error(error, message)` and `logger.info({ context }, message)`, in that order. (Logging)
+- [ ] Prod-only behaviour branches on `config.get('cdpEnvironment')`, never `NODE_ENV`. (Config)
 - [ ] Outbound HTTP only through a service module, with the tracing header and a config base URL. (Services pattern)
 - [ ] A migration updates the DB diagram, and every list of the table's columns (inserts, selects, mappers, comparators, schemas, OpenAPI, fixtures). (Database changes)
 - [ ] SQL values are `$n` parameters, never interpolated. (SQL injection)
@@ -66,6 +67,7 @@ Re-check every changed file against this list before committing. Each line is a 
 - Set non-secret env vars in `compose.yml` (committed)
 - Set secret env vars in the nrf-solution `compose.override.yml` (git-ignored) locally, and in the CDP portal for deployed services — never commit them
 - When you add a new `env:` key to `config.js`, note in the PR that it needs wiring into `compose.yml` (non-secret) or `compose.override.yml` (secret), plus any deployment config. For a secret, also add the var name — but not its value — to `compose.override.template.yml`, which is committed as a record of the secrets needed to run the apps locally
+- To make behaviour differ between deployed environments (eg only in prod), branch on `config.get('cdpEnvironment')` (`local`, `dev`, `test`, `perf-test`, `ext-test`, `prod`, …), never on `NODE_ENV`. Every CDP environment runs with `NODE_ENV=production`, so `NODE_ENV` cannot tell prod from test. For an example in code, see `isProd` in admin-frontend `src/server/routes/quote/get-quote.js`; for a config value that must be set in prod only, see the `naturalEnglandOperationsEmailAddress` format check in backend `src/config.js`
 - Read config inside functions, not at module scope — module-level reads are cached on first import, so the value is frozen for the lifetime of the process. This makes it impossible to test different config values without `vi.resetModules()` and dynamic imports, which adds significant test complexity
 
 ### Observability
