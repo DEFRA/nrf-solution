@@ -1,18 +1,24 @@
 [submodule "frontend"]
 	path = frontend
 	url = git@github.com:DEFRA/nrf-frontend.git
+	branch = main
 [submodule "backend"]
 	path = backend
 	url = git@github.com:DEFRA/nrf-backend.git
+	branch = main
 [submodule "impact-assessor"]
 	path = impact-assessor
 	url = git@github.com:DEFRA/nrf-impact-assessor.git
+	branch = main
 [submodule "journey-tests"]
 	path = journey-tests
 	url = git@github.com:DEFRA/nrf-journey-tests.git
+	branch = main
 [submodule "admin-frontend"]
 	path = admin-frontend
 	url = git@github.com:DEFRA/nrf-admin-frontend.git
+	branch = main
 [submodule "performance-tests"]
 	path = performance-tests
 	url = git@github.com:DEFRA/nrf-performance-tests.git
+	branch = main
