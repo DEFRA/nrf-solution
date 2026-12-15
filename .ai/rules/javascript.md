@@ -16,7 +16,7 @@ Re-check every changed file against this list before committing. Each line is a 
 - [ ] A migration updates the DB diagram, and every list of the table's columns (inserts, selects, mappers, comparators, schemas, OpenAPI, fixtures). (Database changes)
 - [ ] SQL values are `$n` parameters, never interpolated. (SQL injection)
 - [ ] Every POST has a Joi payload schema; free text is sanitised; limits match the column. (Security, Validation)
-- [ ] Before writing a Joi chain, limit constant or allowlist, grep `node_modules/@defra/nrf-library/src` for the rules, the number or the values; if it is there, import it, and bump the library when the newest tag or branch already has it. A Joi fragment that exists in `nrf-library` or a sibling schema is reused, not rewritten. A payload schema, allowlist or limit that two repos both need (one sends it, one validates it) is exported from `nrf-library` in the same change, never copied. (Validation)
+- [ ] Before writing a Joi chain, limit constant or allowlist, grep `node_modules/@defra/nrf-library/src` for the rules, the number or the values; if it is there, import it, and bump the library when the newest released tag already has it. A Joi fragment that exists in `nrf-library` or a sibling schema is reused, not rewritten. A payload schema, allowlist or limit that two repos both need (one sends it, one validates it) is exported from `nrf-library` in the same change, never copied. (Validation)
 - [ ] `statusCodes.<name>` in source, never a literal number. (HTTP status codes)
 - [ ] Page paths come from the target's `route-path.js`, never hard-coded or from `routes.js`. (Route paths)
 - [ ] Every redirect from a POST has `.code(statusCodes.redirectAfterPost)`. (PRG)
