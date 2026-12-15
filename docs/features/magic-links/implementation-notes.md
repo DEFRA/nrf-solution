@@ -176,13 +176,17 @@ unused in the database constraint.
 ## Request to use confirmation email
 
 The request to use confirmation email (`commitment_certificate_link`) goes to
-the quote's email address when the request to use is submitted. Like the other
-two, it is retried by the failed email retry job when Notify reports a
-`temporary-failure` or `technical-failure`, never on a `permanent-failure`. A
-retry rebuilds the email from the levy its request to use committed to, which
-the quote's current calculation rows hold, with the Notify reference
-`{reference}-retry-{n}`. Like the retrieve email, it stays out of the quote's
-headline email status.
+the email address of the Defra ID account that completed the request to use,
+not to the quote's, when the request to use is submitted. That is the address
+Check your answers showed, and the only account that can open the
+certificate. Like the other two, it is retried by the failed email retry job
+when Notify reports a `temporary-failure` or `technical-failure`, never on a
+`permanent-failure`. A retry rebuilds the email from the levy its request to
+use committed to, which the quote's current calculation rows hold, and sends
+it to the same account's address as it is stored then, with the Notify
+reference `{reference}-retry-{n}`. A quote committed before request to use
+details were recorded has no such account, so its email is not re-sent. Like
+the retrieve email, it stays out of the quote's headline email status.
 
 ## Deferred
 
