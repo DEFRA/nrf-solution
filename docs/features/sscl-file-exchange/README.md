@@ -16,8 +16,8 @@ files will come later, with their own switch (`SSCL_SFTP_ENABLED`).
 | SSCL client | `backend/src/services/sftp/sscl-client.js` | Encrypts, signs and pushes a file. Pulls, verifies, stores and removes each file. Knows nothing about SFTP, so it can be tested with an in-memory transport |
 | SFTP transport and client | `backend/src/services/sftp/` (`sftp-transport.js`, `sftp-client.js`, `proxy-tunnel.js`) | Logs in as the push user to write and as the pull user to read. Verifies SSCL's host key. Goes through the CDP proxy with a CONNECT tunnel |
 | PGP, names, errors | `backend/src/common/helpers/sscl/` | Encrypt, sign, decrypt and verify. SSCL's file name. Error codes |
-| Test exchange | `backend/src/services/sftp/test-exchange.js` and `backend/src/routes/sftp.js` | Pushes a test invoice or customer file (uploaded content, or a dummy file), lists the push folder, pulls everything in the pull folder and returns the start of each file's content |
-| Admin page | `admin-frontend/src/server/routes/sscl-file-exchange/` | A form to choose the file type and upload a test file. Calls the backend test route, reports each step and shows the content of the files received |
+| Test exchange | `backend/src/services/sftp/test-exchange.js` and `backend/src/routes/sftp.js` | `test-file` pushes a test invoice or customer file (uploaded content, or a dummy file), lists the push folder, pulls everything in the pull folder and returns the start of each file's content. `test-pull` only pulls, so SSCL's files can be collected without sending one (NRF2-1567) |
+| Admin page | `admin-frontend/src/server/routes/sscl-file-exchange/` | A form to choose the file type and upload a test file, which calls `test-file`, and a button that only collects SSCL's files, which calls `test-pull`. Each reports what happened and shows the content of the files received |
 
 To split SSCL out into its own service, move `backend/src/services/sftp/`,
 `backend/src/common/helpers/sscl/` and the route, and give it the `SSCL_*`
@@ -65,22 +65,22 @@ settings.
 - With the test route on, startup fails if the host key, the SSH private key or
   a PGP key cannot be read, or if an SSCL PGP key is NRF's own. The error names
   the setting, never its value. Base64 settings may be wrapped over lines.
-- `SSCL_SFTP_TEST_ENABLED` alone decides where the test route runs, prod
-  included. The route takes every file out of the pull folder and shows its
-  content, so switch it off in prod before live invoices are sent; until then
-  the backend logs a warning at startup when it is on in prod.
-- The test route takes an optional JSON body, `{ fileType, content }`:
+- `SSCL_SFTP_TEST_ENABLED` alone decides where the test routes run, prod
+  included. Both take every file out of the pull folder and show its content,
+  so switch it off in prod before live invoices are sent; until then the
+  backend logs a warning at startup when it is on in prod.
+- The test-file route takes an optional JSON body, `{ fileType, content }`:
   `fileType` is `NRLINV` or `NRLCUST` (`NRLINV` with no body), and `content`
   is the file to push, base64, up to 1 MB. With no content, or empty content,
   it pushes a dummy file that says what it is. The admin page has the same 1 MB
-  limit.
-- The test route returns up to the first 32 KB of each file received, as UTF-8
+  limit. The test-pull route takes no body.
+- The test routes return up to the first 32 KB of each file received, as UTF-8
   text, so SSCL's test files can be checked on the admin page. The content is
   never logged.
 - The admin frontend keeps that content in the user's session (Redis) until
   the page has shown it once, or the session expires. That short-lived copy is
-  accepted for SIT, where the files are test data. Revisit it before the route
-  is used with files that could hold personal data.
+  accepted for SIT, where the files are test data. Revisit it before the routes
+  are used with files that could hold personal data.
 - Log messages name the files pushed, listed and pulled, with their sizes (up
   to 20 per listing), and a host key mismatch logs the fingerprint the server
   offered. The detail is in the message because CDP drops log fields outside
