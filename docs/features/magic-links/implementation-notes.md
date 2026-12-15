@@ -39,9 +39,12 @@ Requiring both the reference and the email limits enumeration, but
 to a different page.
 
 `redeem-token` reports `not_found` for an unknown reference and `invalid` for a
-real reference with a wrong token. The frontend only sends `expired` to the link
-expired page (which offers a resend); `invalid` and `not_found` render the page
-not found page, so a wrong token is indistinguishable from a nonexistent quote.
+real reference with a wrong token. The frontend sends `expired` to the link
+expired page (which offers a resend), or to the already committed page when the
+quote has been committed to; `invalid` and `not_found` render the page not found
+page, so a wrong token is indistinguishable from a nonexistent quote. `expired`
+is only returned for a token issued for that quote, so the already committed
+page does not reveal a commitment to anyone who was not sent a link.
 The backend is only reachable from the frontend and admin frontend
 with an API key.
 
@@ -96,12 +99,18 @@ The POST reads the saved NRL reference from the `retrieveQuote` session and call
 2. A link previewer or scanner (`isPrefetchRequest`, matched on User-Agent) gets
    an empty 200 and the token is not spent. Safari sends no `Sec-Fetch-*`
    headers, so the check uses a list of known bots rather than their absence.
-3. The token is redeemed with `redeemEmailQuoteLinkToken`. `expired` redirects
-   to `/request-to-use/link-expired`, which offers a resend (below). `invalid`
-   and `not_found` render the page not found page (404).
-4. On `valid` the quote is read with the plain `GET`, the session is reset and
-   seeded (below), and the user is redirected (302) to
-   `/request-to-use/review-quote-details`. The token is not in the redirect URL.
+3. The token is redeemed with `redeemEmailQuoteLinkToken`. `invalid` and
+   `not_found` render the page not found page (404).
+4. On `valid` or `expired` the quote is read with the plain `GET`. If it has
+   been committed to since the link was sent (`commitmentCertificateCreatedAt`
+   is set), `startAlreadyCommittedSession` saves only the NRL reference and the
+   user is redirected (302) to `/request-to-use/already-committed`. If the read
+   fails, an `expired` link carries on to step 5, because the link expired page
+   does not need the quote; a `valid` link shows the standard error page.
+5. Otherwise `expired` redirects to `/request-to-use/link-expired`, which offers
+   a resend (below). On `valid` the session is reset and seeded (below), and the
+   user is redirected (302) to `/request-to-use/review-quote-details`. The token
+   is not in any redirect URL.
 
 ### Requesting a new link (link expired page)
 
