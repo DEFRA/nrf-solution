@@ -1,4 +1,4 @@
-load('ext://uibutton', 'cmd_button', 'text_input', 'choice_input')
+load('ext://uibutton', 'cmd_button', 'text_input', 'choice_input', 'bool_input')
 
 # Throwaway SSH and PGP keys for the local SSCL stand-ins. The service keeps keys
 # that are up to date. A resource rather than a load-time step, so a failure stops
@@ -76,7 +76,7 @@ cmd_button(
 # Tilt frontend at localhost:3000. The browser must run on the host so it hits
 # the same localhost origins a real user does — including the cdp-uploader form
 # action on localhost:7337 — so the upload journey works with no extra wiring.
-# Manual trigger; toggle E2E_HEADFUL=true to watch the browser drive the journey.
+# Manual trigger; runs headless unless HEADED is ticked in the button's options.
 #
 # NOTIFY_API_KEY is read from compose.override.yml (the backend's own copy of
 # the secret) rather than journey-tests/.env.local, so the key only needs to
@@ -123,8 +123,9 @@ _feature_choices = ['Run all features'] + _feature_files
 
 cmd_button(
     'journey-tests:run',
-    # Always headed, in Playwright's bundled Chromium (real GPU, fast map load).
-    argv=['bash', '-c', '%s NOTIFY_API_KEY=%s E2E_HEADFUL=true FEATURE="$FEATURE" PARALLEL="$PARALLEL" ./run-journey-tests.sh' % (
+    # Headless by default: a headed browser steals focus and runs slower. Tick
+    # HEADED to watch it, in Playwright's bundled Chromium (real GPU, fast map load).
+    argv=['bash', '-c', '%s NOTIFY_API_KEY=%s E2E_HEADFUL="$HEADED" FEATURE="$FEATURE" PARALLEL="$PARALLEL" ./run-journey-tests.sh' % (
         ' '.join(['%s=%s' % (k, shlex.quote(v)) for k, v in _defra_id_env.items()]),
         _notify_api_key,
     )],
@@ -134,6 +135,7 @@ cmd_button(
     inputs=[
         choice_input('FEATURE', choices=_feature_choices, label=''),
         text_input('PARALLEL', default='5', label='Tests running in parallel (1 = sequential)'),
+        bool_input('HEADED', label='Show the browser (headed)', default=False, true_string='true', false_string='false'),
     ],
 )
 
