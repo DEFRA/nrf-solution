@@ -17,13 +17,8 @@ sequenceDiagram
         Ctrl->>Yar: clear every journey's answers (Sign out)<br/>or the account answers (sign in again)
         Ctrl->>Yar: set signOutState (the session's signOutState)
         Ctrl->>Yar: set signedOutRedirectTo (safe redirectTo, else start page)
-        alt defraId.signOutWithPost (default)
-            Ctrl-->>Browser: 307 to end_session_endpoint, clearing the CSRF cookie
-            Browser->>DefraId: POST end_session_endpoint (the same form body)
-        else Defra ID stub
-            Ctrl-->>Browser: 303 to end_session_endpoint with the fields in the query
-            Browser->>DefraId: GET end_session_endpoint
-        end
+        Ctrl-->>Browser: 307 to end_session_endpoint, clearing the CSRF cookie
+        Browser->>DefraId: POST end_session_endpoint (the same form body)
         DefraId->>DefraId: Sign out of B2C and any upstream IdPs<br/>(may redirect via *.b2clogin.com etc.)
         DefraId-->>Browser: 302 to post_logout_redirect_uri (/login/signed-out?state)
 

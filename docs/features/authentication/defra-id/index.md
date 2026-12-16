@@ -76,7 +76,7 @@ are captured, and the `/auth/*` routes are excluded so a signed-out request for 
 | `GET /auth/sign-in`       | `false`         | Build authorization URL, store CSRF `state` in Yar, 302 to Defra ID        |
 | `GET /login/return`       | `false`         | OAuth callback: verify `state`, exchange `code` for tokens, create session. Failures render `auth/sign-in-error.njk` with a 400 (OAuth error, bad state, missing code) or 500 (token exchange failed) |
 | `GET /auth/change-organisation` | `false`   | Store the safe `redirectTo` query value in Yar, 302 to `/auth/sign-in?change-organisation=true`. Sign-in then adds `forceReselection=true` so Defra ID shows the organisation picker again |
-| `POST /auth/sign-out`     | `defra-session`, `try` mode (set directly) | Drop session from cache, clear Yar and every journey's answers (`clearAllSessionData`), store the safe `redirectTo` query value as `signedOutRedirectTo`, 307 to Defra ID `end_session_endpoint` so the browser posts the form's fields there (303 with the fields in the query when `defraId.signOutWithPost` is off). A POST whose session has ended clears every journey's answers and gets a 303 to the start page |
+| `POST /auth/sign-out`     | `defra-session`, `try` mode (set directly) | Drop session from cache, clear Yar and every journey's answers (`clearAllSessionData`), store the safe `redirectTo` query value as `signedOutRedirectTo`, 307 to Defra ID `end_session_endpoint` so the browser posts the form's fields there. A POST whose session has ended clears every journey's answers and gets a 303 to the start page |
 | `GET /login/signed-out`   | `false`         | Defra ID post-logout callback: verify `state`, failsafe session clear, 302 to `signedOutRedirectTo` (start page when none) |
 
 `/auth/sign-out` sets `options: { auth: { strategy: 'defra-session', mode: 'try' } }` directly rather than
@@ -123,9 +123,9 @@ open sends the id token of the session it was rendered in.
 The CSP `form-action` directive is enforced on every redirect after a form submission, so every host in Defra ID's
 sign-out chain must be listed in it: `defraId.baseUrl` plus `defraId.cspRedirectHosts` (`DEFRA_ID_REDIRECT_HOSTS`).
 
-The Defra ID stub's end session endpoint only takes a GET. Setting `defraId.signOutWithPost` false
-(`DEFRA_ID_SIGN_OUT_WITH_POST=false`, as `journey-tests/compose.yml` does) makes the service redirect with a 303 and
-the fields in the query instead.
+The Defra ID stub's end session endpoint takes a POST too, as real Defra ID's does, from the stub release with
+[cdp-defra-id-stub#45](https://github.com/DEFRA/cdp-defra-id-stub/pull/45). An older stub image only takes a GET, so
+signing out against it gets a 404.
 
 Defra ID signs the user out of B2C and any upstream IdPs, then redirects (GET) to
 `post_logout_redirect_uri`, landing on `GET /login/signed-out` (`signOutOidcController`),
