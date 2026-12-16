@@ -41,6 +41,7 @@ services:
 #      DEFRA_ID_WELL_KNOWN_PATH: /cdp-defra-id-stub/.well-known/openid-configuration
 #      DEFRA_ID_SCOPES: openid,offline_access
 #      DEFRA_ID_REDIRECT_HOSTS: http://defra-id-stub.localhost:3200
+#      DEFRA_ID_SIGN_OUT_WITH_POST: 'false'
 
       # ================== END OF DEFRA ID ============================
 

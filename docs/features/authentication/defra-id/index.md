@@ -13,6 +13,8 @@ browser only holds an opaque session id.
 | File                                                | Responsibility                                                                                                           |
 |-----------------------------------------------------| ------------------------------------------------------------------------------------------------------------------------ |
 | `frontend/src/server/auth/controller.js`            | All route handlers: sign-in redirect, callback (and sign-in error page), sign-out, sign-out callback                       |
+| `frontend/src/server/auth/sign-out.js`              | `signOutThroughDefraId()`: ends the service session, then redirects a posted sign-out form to Defra ID's end session endpoint |
+| `frontend/src/server/auth/sign-out-form.js`         | The hidden fields a sign-out form carries for Defra ID (`id_token_hint`, `post_logout_redirect_uri`, `state`) and their Joi keys |
 | `frontend/src/server/auth/index.js`                 | Registers the auth routes                                                                                                 |
 | `frontend/src/server/auth/auth-rules.js`            | `registerAuthRules()`: the `rules: { requireAuth: true }` route setting that protects a route with `defra-session`      |
 | `frontend/src/server/plugins/defra-identity.js`     | Registers the `defra-session` custom yar scheme; validates the access token on each request (tokens are never refreshed — an expired token drops the session); `createUserSession()` |
@@ -74,66 +76,91 @@ are captured, and the `/auth/*` routes are excluded so a signed-out request for 
 | `GET /auth/sign-in`       | `false`         | Build authorization URL, store CSRF `state` in Yar, 302 to Defra ID        |
 | `GET /login/return`       | `false`         | OAuth callback: verify `state`, exchange `code` for tokens, create session. Failures render `auth/sign-in-error.njk` with a 400 (OAuth error, bad state, missing code) or 500 (token exchange failed) |
 | `GET /auth/change-organisation` | `false`   | Store the safe `redirectTo` query value in Yar, 302 to `/auth/sign-in?change-organisation=true`. Sign-in then adds `forceReselection=true` so Defra ID shows the organisation picker again |
-| `GET /auth/sign-out`      | `defra-session` (set directly) | Drop session from cache, clear Yar, store the safe `redirectTo` query value as `signedOutRedirectTo`, 302 to Defra ID `end_session_endpoint` with `id_token_hint` |
+| `POST /auth/sign-out`     | `defra-session`, `try` mode (set directly) | Drop session from cache, clear Yar and every journey's answers (`clearAllSessionData`), store the safe `redirectTo` query value as `signedOutRedirectTo`, 307 to Defra ID `end_session_endpoint` so the browser posts the form's fields there (303 with the fields in the query when `defraId.signOutWithPost` is off). A POST whose session has ended clears every journey's answers and gets a 303 to the start page |
 | `GET /login/signed-out`   | `false`         | Defra ID post-logout callback: verify `state`, failsafe session clear, 302 to `signedOutRedirectTo` (start page when none) |
 
-`/auth/sign-out` sets `options: { auth: 'defra-session' }` directly rather than `rules.requireAuth`
-— the "never set `auth` directly" guidance above is for journey pages.
+`/auth/sign-out` sets `options: { auth: { strategy: 'defra-session', mode: 'try' } }` directly rather than
+`rules.requireAuth`, so a signed-out POST reaches the handler instead of being sent to sign in — the "never set `auth`
+directly" guidance above is for journey pages.
 
 ## Signing out
 
-Signing out fully logs the user out of Defra ID (B2C), not just the local session. The
-"Sign out" link (in the service navigation when signed in) is a plain link to `GET /auth/sign-out`. That handler
-(`signOutController`) drops the session from the cache, clears Yar, then **302-redirects the
-browser to the OIDC `end_session_endpoint`** (from the discovery document) with three query
-parameters:
+Signing out fully logs the user out of Defra ID (B2C), not just the local session. Defra ID's end session
+endpoint takes three parameters:
 
 - `id_token_hint` — the raw `idToken` from the session (needed for the provider to honour
   `post_logout_redirect_uri`).
 - `post_logout_redirect_uri` — `<frontendBaseUrl>/login/signed-out`. Must be pre-registered
   with Defra Customer Identity against this app's client, otherwise the Defra IdP Hub ignores
   it and the user lands on the generic Defra sign-out page instead of returning to the app.
-- `state` — a random CSRF value also stored in Yar as `signout_state`.
+- `state` — the session's `signOutState`, a random value made at sign-in.
+
+**They are sent in a form POST, not a URL.** The onboarding guide ([page 22](./Technical%20onboarding%20guide%20for%20core%20service%20-%20Overview.pdf))
+recommends a POST whenever `id_token_hint` is sent, because the id token can make a URL too long. On CDP it did:
+a user with several organisation links has a large id token, and the SSL sidecar in front of the frontend reset the
+connection on the redirect carrying it, so the browser got a 502.
+
+The service doesn't use JavaScript to submit the form, as the guide's example does. Instead, each form that signs
+the user out carries the three fields as hidden inputs (`partials/sign-out-fields.njk`, filled from the
+`signOutFormFields` template context) and posts to the service:
+
+- the **Sign out** button in the service navigation (a form in the `navigationEnd` slot), shown when signed in on the
+  enter address page, the pages after it and the commitment certificate page. It posts to `POST /auth/sign-out`.
+- the **You have updated your email address** page (`/request-to-use/check-email`). Choosing to sign in again posts
+  the page's own form, with the fields, and signs the user out returning to `/request-to-use/enter-address`.
+
+Both call `signOutThroughDefraId()`, which drops the session from the cache and clears Yar. The Sign out button clears every
+journey's answers (`clearAllSessionData`, as the start page does); signing in again clears only the account answers, so
+the user carries on with their request. It then stores `signedOutRedirectTo` and `signOutState`, and
+**redirects with a 307** to the `end_session_endpoint` (from the
+discovery document). A 307 makes the browser send the same POST, body and all, to Defra ID. So Defra ID also
+receives any other fields the form has (`checkEmail` and `csrfToken` on the check email page). The 307 clears the
+`csrfToken` cookie, so a token passed on is no longer valid and the next page makes a new one. `POST /auth/sign-out`
+skips the CSRF check so the header form has no token to pass on; the session cookie is `SameSite=Lax`, so a
+cross-site post arrives signed out and does nothing. The sign-out fields are rendered with the page, so a page left
+open sends the id token of the session it was rendered in.
+
+The CSP `form-action` directive is enforced on every redirect after a form submission, so every host in Defra ID's
+sign-out chain must be listed in it: `defraId.baseUrl` plus `defraId.cspRedirectHosts` (`DEFRA_ID_REDIRECT_HOSTS`).
+
+The Defra ID stub's end session endpoint only takes a GET. Setting `defraId.signOutWithPost` false
+(`DEFRA_ID_SIGN_OUT_WITH_POST=false`, as `journey-tests/compose.yml` does) makes the service redirect with a 303 and
+the fields in the query instead.
 
 Defra ID signs the user out of B2C and any upstream IdPs, then redirects (GET) to
 `post_logout_redirect_uri`, landing on `GET /login/signed-out` (`signOutOidcController`),
-which verifies the echoed `state` against `signout_state` (a mismatch is logged but never
+which verifies the echoed `state` against `signOutState` (a mismatch is logged but never
 blocks), clears any residual session, and redirects to the page the sign-out was asked to
 return to, or home. See [sign-out-flow.mermaid](./sign-out-flow.mermaid).
 
-`GET /auth/sign-out?redirectTo=<path>` keeps that path (validated with `getSafeRedirect`) in Yar as
+`POST /auth/sign-out?redirectTo=<path>` keeps that path (validated with `getSafeRedirect`) in Yar as
 `signedOutRedirectTo`, because `post_logout_redirect_uri` is pre-registered and cannot carry it. It is a
 separate key from the sign-in's `redirectTo`, so a sign-out the user turns back from at Defra ID cannot send
-their next sign-in to that page. The "You have updated your email address" page uses this to sign a user out
-and return them to `/request-to-use/enter-address`; that page needs a sign-in, so `redirectToSignIn` then sends
-them to Defra ID to sign in again. This has only been run against the stub: whether a real sign-out also ends a GOV.UK One Login session, so that the user is offered a different account, has not been checked.
+their next sign-in to that page. The check email page returns the user to `/request-to-use/enter-address` this way;
+that page needs a sign-in, so `redirectToSignIn` then sends them to Defra ID to sign in again. This has only been run
+against the stub: whether a real sign-out also ends a GOV.UK One Login session, so that the user is offered a different
+account, has not been checked.
 
-The Defra Customer Identity onboarding guide ([pages 22-23](./Technical%20onboarding%20guide%20for%20core%20service%20-%20Overview.pdf))
+The onboarding guide ([pages 22-23](./Technical%20onboarding%20guide%20for%20core%20service%20-%20Overview.pdf))
 says `post_logout_redirect_uri` must match, exactly, a sign-out URL registered with Defra Customer Identity, separately from the
-sign-in redirect URI, and that `state` is required with it. If it is missing or does not match, or the `id_token_hint` is invalid,
+sign-in redirect URI, and that `id_token_hint` is required with it. If it is missing or does not match, or the `id_token_hint` is invalid,
 Defra ID shows its list of Defra services instead of returning to the service. Each host the service runs on, `localhost:3000`
 included, needs `<frontend base URL>/login/signed-out` registered; before that was done for the pre-prod Defra ID, the service sent
 all three parameters with a valid, fresh id token and the user was left on Defra ID's "You have signed out" page.
 
-If the `end_session_endpoint` URL can't be built (for example the discovery document is
+If the `end_session_endpoint` can't be found (for example the discovery document is
 unavailable), the handler logs the error and redirects to the start page. The user is then signed
 out locally only, not from Defra ID.
-
-**Why a redirect, not a form POST:** B2C's sign-out bounces through several origins
-(`*.b2clogin.com`, external IdPs) before returning. The CSP `form-action` directive is
-enforced on *every* hop of a form submission, so a `<form>` POST to the `end_session_endpoint`
-is blocked mid-chain. A top-level redirect is not a form submission, so `form-action` does not
-apply. The trade-off is that `id_token_hint` rides in the URL (B2C supports GET sign-out; the
-id token is small enough to fit comfortably).
 
 ## Sessions, tokens & cookies
 
 - **Session store:** `server.app.sessionCache` (Catbox, segment `sessions`, 2h TTL — `AUTH_SESSION_TTL_HOURS` in `server.js`). Holds the
-  full `userSession`: `{ sessionId (uuid), isAuthenticated, profile, token, refreshToken, idToken, role, scope }`.
-  `idToken` is the raw OIDC ID token, kept so it can be sent as the `id_token_hint` when signing out.
+  full `userSession`: `{ sessionId (uuid), isAuthenticated, profile, token, refreshToken, idToken, signOutState, role, scope }`.
+  `idToken` is the raw OIDC ID token, kept so it can be sent as the `id_token_hint` when signing out; `signOutState`
+  is the `state` the sign-out forms send (unset in sessions made before it was added).
   `profile.organisation` is derived from the token by `getOrganisationFromToken`.
 - **Yar cookie:** server-side backed (`maxCookieSize: 0`), `httpOnly`, `SameSite=Lax`. Stores only
-  `sessionId`, plus transient `oauth_state`, `signout_state` and `redirectTo`. Default 2h TTL
+  `sessionId`, plus transient `oauth_state`, `signOutState` and `redirectTo`. Default 2h TTL
   (`session.cookie.ttl`, env `SESSION_COOKIE_TTL`). The yar server-side store (`session.cache.ttl`,
   env `SESSION_CACHE_TTL`) also defaults to 2h.
 - **Token expiry:** on every request that carries a session (the scheme runs on all routes in `try`
