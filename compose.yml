@@ -132,6 +132,14 @@ services:
     # SSCL service, which plays SSCL's side.
     image: atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372
     platform: linux/amd64
+    # The image's SFTP server closes every file descriptor up to this limit
+    # before it serves a request. Without a limit, it can reach 2 billion with
+    # Docker 28, so on such a host each login takes about 14 minutes of a core
+    # and the fake SSCL's polling soon has every core busy.
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 524288
     command: CDDEFTNRLOut::::Interfaces/DEF/Local/NRLOut CDDEFTNRLIn::::Interfaces/DEF/Local/NRLIn
     volumes:
       - ./compose/sscl-sftp/keys/ssh_host_ed25519_key:/etc/ssh/ssh_host_ed25519_key:ro
