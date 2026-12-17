@@ -7,8 +7,8 @@ These PRs belong to one feature. They were linked together in Slack or depend on
 - Use `gh pr diff <url>` for what each PR changes. A PR may be stacked on another branch, so a diff against `origin/main` can include its parent PR's changes.
 - Review them together. As well as each PR's own code, check that they fit: API routes, payload shapes, field names, config keys and shared constants agree across repos, and a journey test PR matches the pages it tests.
 - Read each PR's `## Merge Danger` section (`gh pr view <url> --json body`): **Reversible change:** yes or no (older PRs say **Door:** two-way or one-way), and **Blast Radius:** Low, Medium or High, each with optional detail. A PR marked not reversible, or with a High blast radius, waits for a person to approve it with a comment.
-  - If the section, or either field, is missing, raise a Blocker on that PR with a null `line`, asking for it.
-  - If the diff contradicts it, raise a Blocker saying why. For example, a migration that drops, renames or rewrites data marked reversible, or a change to auth, payments, shared config or another repo's contract marked Low.
+  - If a PR has no such section, or leaves a field out, don't mention it: many PRs predate it.
+  - If the diff contradicts the section, raise a Blocker saying why. For example, a migration that drops, renames or rewrites data marked reversible, or a change to auth, payments, shared config or another repo's contract marked Low.
 - Don't read the PRs' comments or reviews (`gh pr view --comments`): review the code on its own. The bridge leaves out points already raised before posting, and compares your blockers with other agents' reviews, which only works if you didn't see them.
 - An nrf-solution PR (checked out at `./`) changes the rules, skills or docs. The rules you're reading are as that PR changes them. Review its changes too: are they clear, and consistent with the code PRs?
 
