@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto'
  * @property {import('./merge-danger.js').MergeDanger} [mergeDanger] - Its description's Merge Danger section, if it has one
  * @property {JobStatus} status - Where it's got to
  * @property {string} [createdAt] - When the link was seen (ISO)
+ * @property {string} [openedAt] - When the PR was opened on GitHub (ISO)
  * @property {string} [startedAt] - When the review started (ISO)
  * @property {string} [finishedAt] - When it finished, was skipped or expired (ISO)
  * @property {string} [headSha] - Commit reviewed

@@ -346,3 +346,26 @@ export const errorLoggingComment = 'Pass the error object to logger.error'
 
 /** A person's approval with a short comment. */
 export const approvalComment = 'Looks good'
+
+/**
+ * A review whose findings are a numbered list in its summary, with no inline
+ * comments: three top-level findings, one with a numbered step under it.
+ */
+export const findingsSummaryBody = [
+  'No blocking findings.',
+  '',
+  '**Major**',
+  '',
+  '1. **The levy is priced from an unverified id** (`app/orchestrator.py:340`)',
+  '   1. Check it against the boundary first',
+  '2. **One bad id breaks boundary checks** (`app/boundary/router.py:401`)',
+  '',
+  '**Minor**',
+  '',
+  '3. **Docs**',
+  '',
+  '- Deploy this first.'
+].join('\n')
+
+/** When a PR was opened on GitHub. */
+export const prOpenedAt = '2026-12-14T09:30:00Z'
