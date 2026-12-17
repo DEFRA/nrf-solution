@@ -123,9 +123,9 @@ open sends the id token of the session it was rendered in.
 The CSP `form-action` directive is enforced on every redirect after a form submission, so every host in Defra ID's
 sign-out chain must be listed in it: `defraId.baseUrl` plus `defraId.cspRedirectHosts` (`DEFRA_ID_REDIRECT_HOSTS`).
 
-The Defra ID stub's end session endpoint takes a POST too, as real Defra ID's does, from the stub release with
-[cdp-defra-id-stub#46](https://github.com/DEFRA/cdp-defra-id-stub/pull/46). An older stub image only takes a GET, so
-signing out against it gets a 404.
+The Defra ID stub's end session endpoint takes a POST too, as real Defra ID's does, from stub version 0.39.0
+([cdp-defra-id-stub#46](https://github.com/DEFRA/cdp-defra-id-stub/pull/46)), which `compose.yml` pins. An older stub
+image only takes a GET, so signing out against it gets a 404.
 
 Defra ID signs the user out of B2C and any upstream IdPs, then redirects (GET) to
 `post_logout_redirect_uri`, landing on `GET /login/signed-out` (`signOutOidcController`),
