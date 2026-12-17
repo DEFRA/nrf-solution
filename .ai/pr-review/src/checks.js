@@ -50,8 +50,31 @@ const PASSED_CONCLUSIONS = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL'])
 /** Commit status states still waiting for a result. */
 const PENDING_STATES = new Set(['PENDING', 'EXPECTED'])
 
-/** "[2 New issues](…)" in SonarCloud's check run summary. */
+/** "[2 New issues](…)": all the new issues, when the quality gate passes. */
 const NEW_ISSUES = /\[(\d+) New issues?\]/i
+
+/**
+ * "[1 New Major Issues](…)": the new issues of one severity, which is how a
+ * failed quality gate lists them, one condition per severity.
+ */
+const NEW_ISSUES_BY_SEVERITY = /\[(\d+) New [a-z]+ issues?\]/gi
+
+/**
+ * How many new issues SonarCloud's check run summary lists: the total when
+ * it gives one, else the sum of the counts it gives per severity.
+ * @param {string} summary - The check run's summary
+ * @returns {number | null} How many, or null if the summary has neither
+ */
+function newIssueCount(summary) {
+  const total = NEW_ISSUES.exec(summary)
+  if (total) {
+    return Number(total[1])
+  }
+  const bySeverity = [...summary.matchAll(NEW_ISSUES_BY_SEVERITY)]
+  return bySeverity.length > 0
+    ? bySeverity.reduce((sum, [, count]) => sum + Number(count), 0)
+    : null
+}
 
 /** The project and PR in the summary's link to the new issues. */
 const ISSUES_LINK = /[?&]id=([\w.:-]+)&pullRequest=(\d+)/
@@ -61,18 +84,20 @@ const SONAR_CHECK = /^SonarCloud/
 
 /**
  * Reads how many new issues and security hotspots SonarCloud's check found,
- * from its summary ("[2 New issues](…)", "[1 Security Hotspot](…)").
+ * from its summary ("[2 New issues](…)" or "[1 New Major Issues](…)", and
+ * "[1 Security Hotspot](…)").
  * @param {string} [summary] - The check run's summary
  * @returns {string[]} What it found, such as "SonarCloud: 2 new issues"
  */
 export function sonarProblems(summary = '') {
-  const count = (pattern) => Number(pattern.exec(summary)?.[1] ?? 0)
+  const issues = newIssueCount(summary)
   // Fails safe if SonarCloud changes its summary.
-  if (!NEW_ISSUES.test(summary)) {
+  if (issues === null) {
     return ['SonarCloud: new issues not read']
   }
-  const issues = count(NEW_ISSUES)
-  const hotspots = count(/\[(\d+) Security Hotspots?\]/i)
+  const hotspots = Number(
+    /\[(\d+) Security Hotspots?\]/i.exec(summary)?.[1] ?? 0
+  )
   return [
     ...(issues
       ? [`SonarCloud: ${issues} new issue${issues === 1 ? '' : 's'}`]
@@ -89,7 +114,7 @@ export function sonarProblems(summary = '') {
  * @returns {SonarIssues | null} The project, PR and how many new issues, or null with none or no link to them
  */
 export function sonarIssuesOf(summary = '') {
-  const issues = Number(NEW_ISSUES.exec(summary)?.[1] ?? 0)
+  const issues = newIssueCount(summary) ?? 0
   const link = ISSUES_LINK.exec(summary)
   return issues > 0 && link
     ? { project: link[1], pullRequest: Number(link[2]), issues }

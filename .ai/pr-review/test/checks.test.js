@@ -49,6 +49,16 @@ describe('sonarProblems', () => {
     ])
   })
 
+  it('reads the new issues a failed quality gate lists by severity', () => {
+    assert.deepEqual(
+      sonarProblems(
+        `Failed conditions  \n[1 New Major Issues](https://sonarcloud.io/x) (required ≤ 0)  \n` +
+          `[2 New Critical Issues](https://sonarcloud.io/y) (required ≤ 0)`
+      ),
+      ['SonarCloud: 3 new issues']
+    )
+  })
+
   it("fails safe when the summary can't be read", () => {
     assert.deepEqual(sonarProblems('Quality Gate passed'), [
       'SonarCloud: new issues not read'
@@ -81,25 +91,34 @@ describe('failed GitHub Actions jobs', () => {
 })
 
 describe('sonarIssuesOf', () => {
-  const linkedSummary = (issues) =>
-    `[${issues} New issues](https://sonarcloud.io/project/issues?id=DEFRA_nrf-frontend&pullRequest=673&issueStatuses=OPEN)`
+  const linkedSummary = ({ issues, label = 'New issues' }) =>
+    `[${issues} ${label}](https://sonarcloud.io/project/issues?id=DEFRA_nrf-frontend&pullRequest=673&issueStatuses=OPEN)`
 
   it("reads the project and PR from the link to SonarCloud's new issues", () => {
-    assert.deepEqual(sonarIssuesOf(linkedSummary(2)), {
+    assert.deepEqual(sonarIssuesOf(linkedSummary({ issues: 2 })), {
       project: sonarProject,
       pullRequest: 673,
       issues: 2
     })
   })
 
+  it('reads the link from a failed quality gate, which lists the new issues by severity', () => {
+    assert.deepEqual(
+      sonarIssuesOf(
+        `${linkedSummary({ issues: 1, label: 'New Major Issues' })} (required ≤ 0)`
+      ),
+      { project: sonarProject, pullRequest: 673, issues: 1 }
+    )
+  })
+
   it('finds nothing to read with no new issues, or no link to them', () => {
-    assert.equal(sonarIssuesOf(linkedSummary(0)), null)
+    assert.equal(sonarIssuesOf(linkedSummary({ issues: 0 })), null)
     assert.equal(sonarIssuesOf(sonarSummary({ issues: 2, hotspots: 0 })), null)
   })
 
   it("says where to read SonarCloud's new issues alongside the checks", () => {
     const checks = toChecks(
-      rollup(run({ name: SONAR, summary: linkedSummary(2) }))
+      rollup(run({ name: SONAR, summary: linkedSummary({ issues: 2 }) }))
     )
 
     assert.equal(checks.sonar.pullRequest, 673)
