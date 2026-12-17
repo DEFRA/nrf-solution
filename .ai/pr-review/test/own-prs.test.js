@@ -5,9 +5,11 @@ import { createJobStore } from '../src/jobs.js'
 import {
   addressActions,
   addressedMessage,
+  commentsStatus,
   createOwnPullRequests,
   isReadyToMerge,
-  newThreads
+  newThreads,
+  reviewActions
 } from '../src/own-prs.js'
 import {
   approvedReview,
@@ -37,11 +39,18 @@ import {
   sonarIssue,
   sonarProject,
   staticChecks,
-  strangerLogin
+  strangerLogin,
+  summaryReview
 } from './fixtures.js'
 
 // The thread the PR was linked in, which a reply in it isn't.
 const parentTs = '1765870000.000100'
+
+// Claude's replies to a review's findings.
+const reviewId = summaryReview().id
+const fixedReply = 'Checked the id.'
+const designReply = 'A design call.'
+const needsYourDecision = `@${myLogin}, this needs your decision:`
 
 describe('isReadyToMerge', () => {
   const view = {
@@ -50,7 +59,7 @@ describe('isReadyToMerge', () => {
     checks: passingChecks
   }
   const ready = (fields) =>
-    isReadyToMerge({ view: { ...view, ...fields }, waitingThreads: 0 })
+    isReadyToMerge({ view: { ...view, ...fields }, openComments: 0 })
 
   it('is ready when approved, with no thread waiting for you and checks passing', () => {
     assert.equal(ready({}), true)
@@ -68,7 +77,7 @@ describe('isReadyToMerge', () => {
   })
 
   it('is not ready while a thread is waiting for your answer', () => {
-    assert.equal(isReadyToMerge({ view, waitingThreads: 1 }), false)
+    assert.equal(isReadyToMerge({ view, openComments: 1 }), false)
   })
 
   it('is not ready while GitHub blocks the merge', () => {
@@ -149,7 +158,7 @@ describe('addressActions', () => {
     line: blockerFinding.line
   }
 
-  it('replies to fixed and answered threads, and leaves the rest for you', () => {
+  it('replies to every thread, tagging you on one left for you', () => {
     const { actions, needsYou } = addressActions({
       decisions: [
         { id: 'T1', status: 'fixed', reply: 'Passed the error.' },
@@ -157,22 +166,44 @@ describe('addressActions', () => {
         { id: 'T3', status: 'needs-you', reply: 'Change of scope?' }
       ],
       threads,
-      headSha: pushedSha
+      headSha: pushedSha,
+      myLogin
     })
 
     assert.deepEqual(
-      actions.map(({ thread: { id }, body, fixed }) => ({ id, body, fixed })),
+      actions.map(({ thread: { id }, body, fixed, outcomes }) => ({
+        id,
+        body,
+        fixed,
+        outcomes
+      })),
       [
         {
           id: 'T1',
           body: '🤖 Fixed in `bbbbbbb`: Passed the error.',
-          fixed: true
+          fixed: true,
+          outcomes: ['fixed']
         },
-        { id: 'T2', body: '🤖 It is logged upstream.', fixed: false }
+        {
+          id: 'T2',
+          body: '🤖 It is logged upstream.',
+          fixed: false,
+          outcomes: ['answered']
+        },
+        {
+          id: 'T3',
+          body: `🤖 ${needsYourDecision} Change of scope?`,
+          fixed: false,
+          outcomes: ['flagged']
+        }
       ]
     )
     assert.deepEqual(needsYou, [
-      { ...threadLocation, reply: 'Change of scope?' }
+      {
+        where: `${threadLocation.path}:${threadLocation.line}`,
+        ...threadLocation,
+        reply: 'Change of scope?'
+      }
     ])
   })
 
@@ -184,7 +215,8 @@ describe('addressActions', () => {
         { id: 'T9', status: 'fixed', reply: 'Made up' }
       ],
       threads: threads.slice(0, 1),
-      headSha: pushedSha
+      headSha: pushedSha,
+      myLogin
     })
 
     assert.deepEqual(
@@ -197,11 +229,104 @@ describe('addressActions', () => {
     const { actions, needsYou } = addressActions({
       decisions: [],
       threads: threads.slice(0, 1),
-      headSha: pushedSha
+      headSha: pushedSha,
+      myLogin
     })
 
-    assert.equal(actions.length, 0)
+    assert.deepEqual(actions[0].outcomes, ['flagged'])
     assert.match(needsYou[0].reply, /No decision/)
+  })
+})
+
+describe('reviewActions', () => {
+  it("answers a review's findings in one comment, tagging the reviewer, and you on those left for you", () => {
+    const review = summaryReview()
+    const { actions, needsYou } = reviewActions({
+      decisions: [
+        { review: reviewId, number: 1, status: 'fixed', reply: fixedReply },
+        {
+          review: reviewId,
+          number: 2,
+          status: 'answered',
+          reply: 'QC covers it.'
+        },
+        { review: reviewId, number: 3, status: 'needs-you', reply: designReply }
+      ],
+      reviews: [review],
+      headSha: pushedSha,
+      myLogin
+    })
+
+    assert.deepEqual(actions, [
+      {
+        review,
+        body: [
+          `🤖 @${reviewerLogin}, on your review:`,
+          '',
+          `1. Fixed in \`${pushedSha.slice(0, 7)}\`: ${fixedReply}`,
+          '2. QC covers it.',
+          `3. ${needsYourDecision} ${designReply}`
+        ].join('\n'),
+        fixed: true,
+        outcomes: ['fixed', 'answered', 'flagged']
+      }
+    ])
+    assert.deepEqual(needsYou, [
+      { where: `${reviewerLogin}'s point 3`, reply: designReply }
+    ])
+  })
+
+  it('leaves a finding with no decision for you', () => {
+    const { needsYou } = reviewActions({
+      decisions: [],
+      reviews: [summaryReview({ findings: [1] })],
+      headSha: pushedSha,
+      myLogin
+    })
+
+    assert.match(needsYou[0].reply, /No decision/)
+  })
+})
+
+describe('commentsStatus', () => {
+  it("counts each finding in a review's summary as a comment", () => {
+    const incoming = {
+      total: 2,
+      resolved: 1,
+      unanswered: [reviewThread({ id: 'T1', authors: [otherReviewerLogin] })],
+      from: [otherReviewerLogin],
+      replied: 0,
+      repliedFrom: []
+    }
+
+    assert.deepEqual(
+      commentsStatus({
+        incoming,
+        summaryReviews: [
+          summaryReview({ findings: [1, 2, 3] }),
+          summaryReview({
+            id: 'R2',
+            reviewer: 'carol',
+            findings: [1],
+            status: 'replied'
+          }),
+          summaryReview({
+            id: 'R3',
+            reviewer: 'dave',
+            findings: [1, 2],
+            status: 'settled'
+          })
+        ]
+      }),
+      {
+        total: 8,
+        resolved: 3,
+        unanswered: 4,
+        from: [otherReviewerLogin, reviewerLogin],
+        replied: 1,
+        repliedFrom: ['carol']
+      }
+    )
   })
 })
 
@@ -219,6 +344,32 @@ describe('addressedMessage', () => {
     assert.equal(
       message([{ text: '<@U1>' }, { text: '<@U2>' }]),
       `Comments on <${pullRequest.url}|nrf-frontend#412> addressed in \`bbbbbbb\` (2 fixed, 1 answered). <@U1> <@U2> ready for another look.`
+    )
+  })
+
+  it('tags you with the comments left for you', () => {
+    const text = addressedMessage({
+      pr: pullRequest,
+      mentions: [{ text: '<@U1>' }],
+      owner: { text: '<@ME>' },
+      done: { fixed: 1, answered: 0, skipped: 0 },
+      headSha: pushedSha,
+      pushed: true,
+      needsYou: [
+        { where: 'src/a.js:3', reply: 'Rename it?' },
+        { where: `${reviewerLogin}'s point 2`, reply: designReply }
+      ]
+    })
+
+    assert.equal(
+      text,
+      [
+        `Comments on <${pullRequest.url}|nrf-frontend#412> addressed in \`bbbbbbb\` (1 fixed). <@U1> ready for another look.`,
+        '',
+        `<@ME>: 2 comments need your decision on <${pullRequest.url}|nrf-frontend#412>:`,
+        '• src/a.js:3: Rename it?',
+        `• ${reviewerLogin}'s point 2: ${designReply}`
+      ].join('\n')
     )
   })
 
@@ -249,6 +400,7 @@ describe('createOwnPullRequests', () => {
   const setUp = ({
     threads = [reviewThread({ id: 'T1', authors: [reviewerLogin] })],
     decisions = [{ id: 'T1', status: 'fixed', reply: 'Passed the error.' }],
+    findingDecisions = [],
     pushed = pushedSha,
     pullRequestView = view,
     autoAddress = false,
@@ -277,6 +429,7 @@ describe('createOwnPullRequests', () => {
       fetchThreads: mock.fn(async () => threads),
       fetchPullRequest: mock.fn(async () => pullRequestView),
       replyToThread: mock.fn(async () => {}),
+      commentOnPullRequest: mock.fn(async () => {}),
       canPush: mock.fn(async ({ login }) => login !== strangerLogin),
       updateBranch: mock.fn(updateBranch),
       addDependsOn: mock.fn(async () => {}),
@@ -291,7 +444,8 @@ describe('createOwnPullRequests', () => {
     const resolve = mock.fn(async () => resolved)
     const address = mock.fn(async () => ({
       summary: 'Passed the error; lint and tests pass.',
-      threads: decisions
+      threads: decisions,
+      findings: findingDecisions
     }))
     const checks = {
       fetchIssues: mock.fn(async () => sonarIssues),
@@ -422,6 +576,106 @@ describe('createOwnPullRequests', () => {
     assert.equal(updated.pendingAddress, undefined)
     assert.equal(updated.lastAddress.fixed, 1)
     assert.deepEqual(updated.handledComments, [10])
+  })
+
+  it("addresses a review's findings, answers them in one comment, and tags you in Slack on those left for you", async () => {
+    const replyInThread = mock.fn(async () => {})
+    const withReview = {
+      ...view,
+      summaryReviews: [summaryReview({ findings: [1, 2] })]
+    }
+    const { jobs, job, own, github, address, runQueued } = setUp({
+      autoAddress: true,
+      replyInThread,
+      threads: [],
+      pullRequestView: withReview,
+      findingDecisions: [
+        { review: reviewId, number: 1, status: 'fixed', reply: fixedReply },
+        { review: reviewId, number: 2, status: 'needs-you', reply: designReply }
+      ]
+    })
+
+    await own.refresh({ job, view: withReview })
+    assert.equal(jobs.get(job.id).own.unanswered, 2)
+    await runQueued()
+
+    assert.deepEqual(
+      address.mock.calls[0].arguments[0].reviews,
+      withReview.summaryReviews
+    )
+    assert.equal(
+      github.commentOnPullRequest.mock.calls[0].arguments[0].body,
+      [
+        `🤖 @${reviewerLogin}, on your review:`,
+        '',
+        `1. Fixed in \`${pushedSha.slice(0, 7)}\`: ${fixedReply}`,
+        `2. ${needsYourDecision} ${designReply}`
+      ].join('\n')
+    )
+    const { text } = replyInThread.mock.calls[0].arguments[0]
+    assert.ok(text.includes(`@${reviewerLogin} ready for another look`))
+    assert.ok(
+      text.includes(
+        `@${myLogin}: 1 comment needs your decision on <${pullRequest.url}|nrf-frontend#412>:\n• ${reviewerLogin}'s point 2: ${designReply}`
+      )
+    )
+    const updated = jobs.get(job.id)
+    assert.deepEqual(updated.handledReviews, [reviewId])
+    assert.equal(updated.lastAddress.fixed, 1)
+    assert.equal(updated.lastAddress.needsYou.length, 1)
+  })
+
+  it('tags you in Slack when every comment is left for you', async () => {
+    const replyInThread = mock.fn(async () => {})
+    const { job, own, github, runQueued } = setUp({
+      autoAddress: true,
+      replyInThread,
+      decisions: [{ id: 'T1', status: 'needs-you', reply: 'Your call' }],
+      pushed: headSha
+    })
+
+    await own.refresh({ job, view })
+    await runQueued()
+
+    assert.equal(
+      github.replyToThread.mock.calls[0].arguments[0].body,
+      `🤖 ${needsYourDecision} Your call`
+    )
+    const { text } = replyInThread.mock.calls[0].arguments[0]
+    assert.doesNotMatch(text, /ready for another look/)
+    assert.ok(text.includes(`@${myLogin}: 1 comment needs your decision`))
+  })
+
+  it("doesn't flag a PR ready to merge while a review's findings aren't settled", async () => {
+    const approved = {
+      ...view,
+      reviewDecision: 'APPROVED',
+      mergeStateStatus: 'CLEAN',
+      checks: passingChecks,
+      summaryReviews: [summaryReview({ status: 'replied' })]
+    }
+    const { jobs, job, own } = setUp({ threads: [] })
+
+    await own.refresh({ job, view: approved })
+
+    assert.equal(jobs.get(job.id).own.readyToMerge, false)
+  })
+
+  it("doesn't address a review from outside the team", async () => {
+    const withReview = {
+      ...view,
+      summaryReviews: [summaryReview({ reviewer: strangerLogin })]
+    }
+    const { job, own, address, runQueued } = setUp({
+      autoAddress: true,
+      threads: [],
+      pullRequestView: withReview
+    })
+
+    await own.refresh({ job, view: withReview })
+    await runQueued()
+
+    assert.equal(address.mock.callCount(), 0)
   })
 
   it('never addresses comments from outside the team', async () => {

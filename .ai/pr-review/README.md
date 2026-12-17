@@ -18,7 +18,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - The agent's review raises a Blocker if the diff contradicts the section. A missing section is ignored for now.
 - **Ready to approve:** your comments resolved, checks, journey tests and SonarCloud passed, and you haven't approved yet.
 - **Your PRs:**
-  - **Address comments** has Claude fix or answer comments, push, reply and tag the reviewers in Slack.
+  - **Address comments** has Claude fix or answer comments, push, reply and tag the reviewers in Slack. Numbered findings in a review's summary count as comments too, answered in one PR comment. Anything it can't fix or needs you to decide gets a reply tagging you, a red line on the dashboard, and a mention in Slack.
   - **Auto-fix** also fixes failed CI checks and new SonarCloud issues caused by the PR, at most twice in a row, and says what it left.
   - Keeps PRs up to date with main: merges (never rebases or force-pushes), with Claude resolving conflicts.
   - Notifies you when a PR is approved, and when it's ready to merge: approved, no comments waiting, checks passed.

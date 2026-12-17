@@ -272,6 +272,22 @@ export async function replyToThread({ pr, thread, body, run = runCommand }) {
 }
 
 /**
+ * Comments in a PR's conversation, such as answering a review's findings.
+ * @param {{ pr: import('./types.js').PullRequest, body: string, run?: typeof runCommand }} comment - The PR, what to say, and how to run gh
+ */
+export async function commentOnPullRequest({ pr, body, run = runCommand }) {
+  await run({
+    command: 'gh',
+    args: [
+      'api',
+      `repos/${pr.owner}/${pr.repo}/issues/${pr.number}/comments`,
+      '-f',
+      `body=${body}`
+    ]
+  })
+}
+
+/**
  * Marks one of your threads resolved.
  * @param {{ thread: AgentThread, run?: typeof runCommand }} resolve - The thread, and how to run gh
  */

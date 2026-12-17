@@ -10,9 +10,13 @@
   --line: #34343a;
   --accent: #8b7cf6;
   --lilac: #a99cff;
+  /* GitHub's green (#008531), muted, for the page heading and favicon */
+  --sage: #74b48b;
   --good: #4ade80;
   --warn: #fbbf24;
   --bad: #f87171;
+  /* Comments still open on a PR: redder than --bad, still 5.4:1 on --panel */
+  --blocker: #ff5c5c;
 }
 /* Keeps room for the scrollbar on a page too short to scroll, so the
    layout doesn't shift between a short page and a long one. */
@@ -39,10 +43,18 @@ header {
   gap: 16px;
 }
 h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 20px;
   font-weight: normal;
-  color: color-mix(in srgb, var(--lilac) 80%, transparent);
+  color: color-mix(in srgb, var(--sage) 85%, transparent);
   margin: 0;
+}
+h1 .logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
 }
 h2 {
   font-size: 16px;

@@ -51,6 +51,7 @@ import { randomUUID } from 'node:crypto'
  * @property {import('./own-prs.js').LastAddress} [lastAddress] - What the last run addressing comments did
  * @property {string} [addressError] - Why addressing comments, or posting the replies, failed
  * @property {number[]} [handledComments] - Last comments of threads already addressed, so they aren't addressed again
+ * @property {string[]} [handledReviews] - Reviews whose numbered findings were already addressed, so they aren't addressed again
  * @property {'queued' | 'running'} [checksFixing] - Where fixing your PR's failed checks and SonarCloud issues has got to
  * @property {string} [checksFixHead] - The commit fixing them was last tried on, so it isn't tried there again
  * @property {import('./own-prs.js').LastChecksFix} [lastChecksFix] - What the last run fixing them did
