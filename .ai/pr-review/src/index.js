@@ -362,7 +362,7 @@ async function postSavedFindings({ id }) {
 async function refreshReviews({ id, pr }) {
   try {
     const view = await fetchPullRequest({ url: pr.url, myLogin })
-    jobs.update({ id, reviews: view.reviews })
+    jobs.update({ id, reviews: view.reviews, mergeDanger: view.mergeDanger })
   } catch (error) {
     app.logger.warn(`Couldn't refresh ${pr.url}: ${error.message}`)
   }
@@ -671,6 +671,7 @@ const linkedJobDetails = ({ view, groupId, messageTs, threadTs, status }) => ({
   title: view.title,
   author: view.author,
   reviews: view.reviews,
+  mergeDanger: view.mergeDanger,
   messageTs,
   threadTs,
   status,
@@ -758,6 +759,7 @@ async function refreshPullRequest({ snapshot, group }) {
     jobs.update({
       id: job.id,
       reviews: view.reviews,
+      mergeDanger: view.mergeDanger,
       checks: view.checks,
       // Kept current for the review page's notes on PRs it depends on, and
       // on stacks.

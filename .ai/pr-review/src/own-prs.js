@@ -7,6 +7,7 @@ import {
 } from './github-reviews.js'
 import { fetchFailedLog } from './check-logs.js'
 import { unresolvedBy } from './groups.js'
+import { awaitsSignOff } from './merge-danger.js'
 import { addressComments, fixChecks, resolveConflicts } from './review.js'
 import { fetchSonarIssues } from './sonar.js'
 import {
@@ -169,15 +170,20 @@ const short = (sha) => sha.slice(0, 7)
  * (journey tests, and SonarCloud's quality gate). Threads you've replied to
  * don't hold it back if whoever started them has approved: GitHub doesn't
  * require them resolved. Those from a reviewer who hasn't approved do: one
- * reviewer's approval doesn't settle another's comments. Unread checks mean
- * not ready.
- * @param {{ view: { reviewDecision?: string | null, mergeStateStatus?: string | null, checks?: import('./checks.js').Checks, reviews?: import('./github-reviews.js').PeerReview[] }, waitingThreads: number }} pr - The PR as GitHub has it, with its checks and reviews, and how many unresolved threads others started are waiting for your answer
+ * reviewer's approval doesn't settle another's comments. If its Merge Danger
+ * needs a sign-off, someone must have approved it with a comment. Unread
+ * checks mean not ready.
+ * @param {{ view: { reviewDecision?: string | null, mergeStateStatus?: string | null, checks?: import('./checks.js').Checks, reviews?: import('./github-reviews.js').PeerReview[], mergeDanger?: import('./merge-danger.js').MergeDanger }, waitingThreads: number }} pr - The PR as GitHub has it, with its checks, reviews and Merge Danger, and how many unresolved threads others started are waiting for your answer
  * @returns {boolean} Whether it's ready to merge
  */
 export const isReadyToMerge = ({ view, waitingThreads }) =>
   view.reviewDecision === 'APPROVED' &&
   waitingThreads === 0 &&
   unresolvedBy(view.reviews ?? []).length === 0 &&
+  !awaitsSignOff({
+    reviews: view.reviews ?? [],
+    mergeDanger: view.mergeDanger
+  }) &&
   MERGEABLE_STATES.has(view.mergeStateStatus ?? '') &&
   checksPassed(view.checks)
 
