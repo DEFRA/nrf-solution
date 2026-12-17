@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NRF PR reviews</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
     <link rel="stylesheet" href="/common.css" />
     <style>
       .job {
@@ -301,6 +301,10 @@
       .error {
         overflow-wrap: anywhere;
       }
+      /* Comments still open, holding a PR back from being merged. */
+      .blocker {
+        color: var(--blocker);
+      }
       .ready {
         color: var(--good);
         font-weight: 600;
@@ -309,7 +313,29 @@
   </head>
   <body>
     <header>
-      <h1>Nature Restoration Fund PR reviews</h1>
+      <h1>
+        <!-- The favicon's GitHub mark (Octicons mark-github, MIT licence): a
+             block of the heading's green with the octocat cut out. -->
+        <svg class="logo" viewBox="0 0 16 16" aria-hidden="true">
+          <mask id="logo-cutout">
+            <rect width="16" height="16" fill="#fff" />
+            <g transform="translate(0.2 0.1) scale(0.975)">
+              <circle cx="8" cy="8" r="7.6" fill="#000" />
+              <path
+                fill="#fff"
+                d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+              />
+            </g>
+          </mask>
+          <rect
+            width="16"
+            height="16"
+            fill="currentColor"
+            mask="url(#logo-cutout)"
+          />
+        </svg>
+        Nature Restoration Fund PR reviews
+      </h1>
       <div>
         <span
           id="status"
@@ -505,12 +531,11 @@
 
       // Reviewers listed at the start of a sentence: "alice, you and bob".
       const reviewersList = (reviews) => {
-        const names = reviews.map((review, index) =>
-          index === 0 ? reviewerName(review) : reviewerInSentence(review)
+        return namesList(
+          reviews.map((review, index) =>
+            index === 0 ? reviewerName(review) : reviewerInSentence(review)
+          )
         )
-        return names.length > 1
-          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-          : names.join('')
       }
 
       // "alice approved", "You approved (2 comments)", "bob reviewed (2
@@ -542,10 +567,18 @@
         const reviews = (job.reviews ?? []).filter(
           (review) => !(agentJob && review.kind === 'agent')
         )
+        // Open threads are left to the red lines when there are some: on
+        // your PR, and for your own comments on others'.
+        const coveredByBlockers = (review) =>
+          Boolean(job.own) || review.kind === 'me' || review.kind === 'agent'
         // One line per reviewer.
         return [
           ...(agentJob ? [agentLabel(agentJob)] : []),
-          ...reviews.map(reviewLabel)
+          ...reviews.map((review) =>
+            reviewLabel(
+              coveredByBlockers(review) ? { ...review, openThreads: 0 } : review
+            )
+          )
         ].map((text) => el({ tag: 'div', className: 'reviewed-by', text }))
       }
 
@@ -942,6 +975,7 @@
                   : []),
                 ...reviewersLines({ job: latest, agentJob }),
                 ...heldBackLines(latest.reviews),
+                ...yourOpenCommentsLines(latest),
                 ...(ready
                   ? [readyLine(group), ...dependencyLines(group)]
                   : checksLines(group)),
@@ -1025,18 +1059,53 @@
 
       // "Comments: 12 replied to, waiting for alice to resolve · 1 waiting
       // for you, from bob · 3 resolved", or that they're all resolved.
-      const commentsLine = (own) => {
+      // "2 comments not addressed, from alice", "1 comment not resolved by
+      // bob" (both in red) and "3 comments resolved".
+      const commentsLines = (own) => {
         if (own.resolved === own.total) {
-          return `Comments: all ${own.total} resolved`
+          return [
+            [
+              'muted',
+              `All ${plural({ count: own.total, noun: 'comment' })} resolved`
+            ]
+          ]
         }
-        const parts = [
-          own.replied > 0 &&
-            `${own.replied} replied to, waiting for ${own.repliedFrom.join(', ')} to resolve`,
-          own.unanswered > 0 &&
-            `${own.unanswered} waiting for you, from ${own.from.join(', ')}`,
-          own.resolved > 0 && `${own.resolved} resolved`
+        return [
+          own.unanswered > 0 && [
+            'blocker',
+            `${plural({ count: own.unanswered, noun: 'comment' })} not addressed, from ${namesList(own.from)}`
+          ],
+          own.replied > 0 && [
+            'blocker',
+            `${plural({ count: own.replied, noun: 'comment' })} not resolved by ${namesList(own.repliedFrom)}`
+          ],
+          own.resolved > 0 && [
+            'muted',
+            `${plural({ count: own.resolved, noun: 'comment' })} resolved`
+          ]
         ].filter(Boolean)
-        return `Comments: ${parts.join(' · ')}`
+      }
+
+      // "alice", "alice and bob", "alice, bob and carol".
+      const namesList = (names) =>
+        names.length > 1
+          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+          : names.join('')
+
+      // On a PR you reviewed that's still open: "2 of your comments still
+      // open", in red, until the author addresses them and they're resolved.
+      const yourOpenCommentsLines = (job) => {
+        const open = (job.reviews ?? [])
+          .filter(({ kind }) => kind === 'me' || kind === 'agent')
+          .reduce((total, { openThreads = 0 }) => total + openThreads, 0)
+        if (job.prState || open === 0) return []
+        return [
+          el({
+            tag: 'div',
+            className: 'blocker',
+            text: `${open} of your comments still open`
+          })
+        ]
       }
 
       // Where the comments others left on your PR stand, and what addressing
@@ -1048,10 +1117,7 @@
           lines.push(['ready', 'Approved and ready to merge'])
         }
         if (own && own.total > 0) {
-          lines.push([
-            own.unanswered > 0 ? 'no-reviews' : 'muted',
-            commentsLine(own)
-          ])
+          lines.push(...commentsLines(own))
         }
         if (job.addressing === 'queued') {
           lines.push(['muted', 'Waiting to address comments'])
@@ -1072,11 +1138,10 @@
             'muted',
             `Last addressed ${timeOf(last.at)}: ${last.fixed} fixed, ${last.answered} answered${last.skipped ? `, ${last.skipped} skipped` : ''}${pushed}`
           ])
-          for (const { path, line, reply } of last.needsYou) {
-            lines.push([
-              'no-reviews',
-              `Needs you: ${path}${line ? `:${line}` : ''}: ${reply}`
-            ])
+          for (const { where, path, line, reply } of last.needsYou) {
+            // Records from before the bridge named where it is give a path.
+            const place = where ?? `${path}${line ? `:${line}` : ''}`
+            lines.push(['blocker', `Needs your decision: ${place}: ${reply}`])
           }
           if (last.slackError) {
             lines.push(['error', `Couldn't reply in Slack: ${last.slackError}`])
@@ -1202,7 +1267,6 @@
                 el({ tag: 'div', className: 'title', children: [prLink(job)] }),
                 ...stackLines(job, { inList }),
                 ...reviewersLines({ job }),
-                ...heldBackLines(job.reviews),
                 ...ownLines(job),
                 ...(job.own?.readyToMerge ? dependencyLines(group) : []),
                 ...checksLines(group)

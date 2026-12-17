@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 
 import {
+  commentOnPullRequest,
   fetchYourOpenThreads,
   followUpActions,
   followUpReason,
@@ -310,5 +311,23 @@ describe('canPush', () => {
       await canPush({ pr: pullRequest, login: strangerLogin, run }),
       false
     )
+  })
+})
+
+describe('commentOnPullRequest', () => {
+  it("comments in the PR's conversation", async () => {
+    const run = mock.fn(async () => '')
+
+    await commentOnPullRequest({ pr: pullRequest, body: 'Hello', run })
+
+    assert.deepEqual(run.mock.calls[0].arguments[0], {
+      command: 'gh',
+      args: [
+        'api',
+        `repos/${pullRequest.owner}/${pullRequest.repo}/issues/${pullRequest.number}/comments`,
+        '-f',
+        'body=Hello'
+      ]
+    })
   })
 })

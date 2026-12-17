@@ -29,7 +29,25 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  */
 
 /**
- * @typedef {{ author?: { login?: string }, state: string, body?: string, commit?: { oid: string } }} GitHubReview - A review as GitHub returns it
+ * @typedef {{ id?: string, author?: { login?: string }, state: string, body?: string, commit?: { oid: string }, submittedAt?: string }} GitHubReview - A review as GitHub returns it
+ */
+
+/**
+ * @typedef {{ author?: { login?: string }, body?: string, createdAt: string }} ConversationComment - A comment in a PR's conversation, as GitHub returns it
+ */
+
+/**
+ * A person's review whose summary lists numbered findings. They have no
+ * threads, so where they stand is read from what came after: the PR's author
+ * tagging the reviewer in its conversation answers them, and the reviewer
+ * approving settles them.
+ * @typedef {object} SummaryReview
+ * @property {string} id - The review's GraphQL ID
+ * @property {string} reviewer - Who wrote it
+ * @property {string} submittedAt - When (ISO)
+ * @property {string} body - Its summary
+ * @property {number[]} findings - The numbers of its findings, as written
+ * @property {'open' | 'replied' | 'settled'} status - Not answered yet; answered, waiting for the reviewer; or settled by the reviewer approving since
  */
 
 /**
@@ -121,7 +139,85 @@ function summaryFindingCounts({ reviews, myLogin }) {
  * @returns {number} How many there are
  */
 function numberedFindings(body) {
-  return body.match(/^\d+\.\s+\S/gm)?.length ?? 0
+  return findingNumbers(body).length
+}
+
+/**
+ * The numbers of a review summary's top-level numbered findings, as written.
+ * If it numbers two lists from 1, each finding is numbered by its place
+ * instead, so no two share a number.
+ * @param {string} body - A review's summary
+ * @returns {number[]} The numbers
+ */
+const findingNumbers = (body) => {
+  const written = [...body.matchAll(/^(\d+)\.\s+\S/gm)].map(([, number]) =>
+    Number(number)
+  )
+  return new Set(written).size === written.length
+    ? written
+    : written.map((_, index) => index + 1)
+}
+
+/**
+ * Whether a review is a person's, on someone else's PR, with numbered
+ * findings in its summary: not a bot's, the author's or your agent's.
+ * @param {{ review: GitHubReview, author: string }} candidate - The review, and the PR's author
+ * @returns {boolean} Whether it is
+ */
+const isSummaryReview = ({
+  review: { author: reviewAuthor, state, body = '', id, submittedAt },
+  author
+}) =>
+  Boolean(id && submittedAt && reviewAuthor?.login) &&
+  reviewAuthor.login !== author &&
+  !reviewAuthor.login.endsWith('[bot]') &&
+  !body.startsWith(AGENT_REVIEW_PREFIX) &&
+  COUNTED_STATES.has(state) &&
+  findingNumbers(body).length > 0
+
+/**
+ * Whether something on a PR came after a time.
+ * @param {{ item: { submittedAt?: string, createdAt?: string }, time: string }} when - A review or comment, and the time
+ * @returns {boolean} Whether it came later
+ */
+const isAfter = ({ item, time }) =>
+  Date.parse(item.submittedAt ?? item.createdAt) > Date.parse(time)
+
+/**
+ * People's reviews of a PR whose summaries list numbered findings, and where
+ * each stands. An approval's findings are settled from the start; another
+ * review's are settled once its reviewer approves, and answered once the
+ * PR's author tags them in its conversation, as the bridge's answer does.
+ * @param {{ reviews: GitHubReview[], conversation?: ConversationComment[], author: string }} pr - The PR's reviews (oldest first), its conversation comments, and its author's login
+ * @returns {SummaryReview[]} The reviews, oldest first
+ */
+export function summaryReviews({ reviews, conversation = [], author }) {
+  return reviews
+    .filter((review) => isSummaryReview({ review, author }))
+    .map(({ id, author: { login: reviewer }, state, submittedAt, body }) => {
+      const settled =
+        state === 'APPROVED' ||
+        reviews.some(
+          (later) =>
+            later.author?.login === reviewer &&
+            later.state === 'APPROVED' &&
+            isAfter({ item: later, time: submittedAt })
+        )
+      const replied = conversation.some(
+        (comment) =>
+          comment.author?.login === author &&
+          comment.body?.includes(`@${reviewer}`) &&
+          isAfter({ item: comment, time: submittedAt })
+      )
+      return {
+        id,
+        reviewer,
+        submittedAt,
+        body,
+        findings: findingNumbers(body),
+        status: settled ? 'settled' : replied ? 'replied' : 'open'
+      }
+    })
 }
 
 /**
@@ -269,6 +365,7 @@ export async function fetchMyLogin() {
  * @property {PeerReview[]} reviews - Each reviewer's latest review
  * @property {string[]} dependsOn - PR URLs its description depends on
  * @property {import('./merge-danger.js').MergeDanger} [mergeDanger] - Its description's Merge Danger section, if it has one
+ * @property {SummaryReview[]} summaryReviews - People's reviews whose summaries list numbered findings
  * @property {string} [reviewDecision] - APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED
  * @property {string} [mergeStateStatus] - CLEAN when it can be merged with checks passing
  * @property {import('./checks.js').Checks} [checks] - Where its checks stand, when read in a batch
@@ -289,7 +386,7 @@ export async function fetchPullRequest({ url, myLogin }) {
         'view',
         url,
         '--json',
-        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,body,reviewDecision,mergeStateStatus,createdAt'
+        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,comments,body,reviewDecision,mergeStateStatus,createdAt'
       ]
     })
   )
@@ -303,7 +400,7 @@ export async function fetchPullRequest({ url, myLogin }) {
 
 /**
  * Builds what the bridge needs to know about a PR from GitHub's fields.
- * @param {{ view: { state: string, headRefOid: string, headRefName: string, baseRefName: string, isCrossRepository?: boolean, title: string, author?: { login?: string }, reviews?: GitHubReview[], body?: string, reviewDecision?: string | null, mergeStateStatus?: string | null, createdAt?: string }, comments: InlineComment[], myLogin: string, threads?: import('./threads.js').ReviewThread[] }} pr - The PR's fields, who wrote each of its comments, your login, and its review threads if read (to count each reviewer's open ones)
+ * @param {{ view: { state: string, headRefOid: string, headRefName: string, baseRefName: string, isCrossRepository?: boolean, title: string, author?: { login?: string }, reviews?: GitHubReview[], comments?: ConversationComment[], body?: string, reviewDecision?: string | null, mergeStateStatus?: string | null, createdAt?: string }, comments: InlineComment[], myLogin: string, threads?: import('./threads.js').ReviewThread[] }} pr - The PR's fields, who wrote each of its comments, your login, and its review threads if read (to count each reviewer's open ones)
  * @returns {PullRequestView} The PR
  */
 export function toPullRequestView({ view, comments, myLogin, threads }) {
@@ -327,7 +424,12 @@ export function toPullRequestView({ view, comments, myLogin, threads }) {
     openedAt: view.createdAt,
     reviews: threads ? withOpenThreads({ reviews, threads, myLogin }) : reviews,
     dependsOn: parseDependsOn(view.body),
-    mergeDanger: parseMergeDanger(view.body)
+    mergeDanger: parseMergeDanger(view.body),
+    summaryReviews: summaryReviews({
+      reviews: view.reviews ?? [],
+      conversation: view.comments,
+      author
+    })
   }
 }
 

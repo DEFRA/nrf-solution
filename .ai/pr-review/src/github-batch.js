@@ -16,8 +16,8 @@ const PULL_REQUEST_FIELDS = `
   state headRefOid headRefName baseRefName isCrossRepository title body
   reviewDecision mergeStateStatus createdAt
   author { login __typename }
-  reviews(last: 100) { nodes { author { login __typename } state body commit { oid } } }
-  comments(last: 100) { nodes { author { login __typename } body } }
+  reviews(last: 100) { nodes { id author { login __typename } state body submittedAt commit { oid } } }
+  comments(last: 100) { nodes { author { login __typename } body createdAt } }
   reviewThreads(first: ${MAX_THREADS}) {
     totalCount
     nodes {
@@ -45,8 +45,8 @@ const PULL_REQUEST_FIELDS = `
  * @property {string | null} reviewDecision - APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED
  * @property {string | null} mergeStateStatus - Whether it can be merged, such as CLEAN or BEHIND
  * @property {GraphqlAuthor} author - Who opened it
- * @property {{ nodes: Array<{ author: GraphqlAuthor, state: string, body: string, commit: { oid: string } | null }> }} reviews - Its last 100 reviews
- * @property {{ nodes: Array<{ author: GraphqlAuthor, body: string }> }} comments - Its last 100 conversation comments
+ * @property {{ nodes: Array<{ id: string, author: GraphqlAuthor, state: string, body: string, submittedAt: string, commit: { oid: string } | null }> }} reviews - Its last 100 reviews
+ * @property {{ nodes: Array<{ author: GraphqlAuthor, body: string, createdAt: string }> }} comments - Its last 100 conversation comments
  * @property {{ totalCount: number, nodes: Array<import('./threads.js').GraphqlThread & { comments: { totalCount: number } }> }} reviewThreads - Its first review threads
  * @property {{ nodes: Array<{ commit: { statusCheckRollup: import('./checks.js').StatusCheckRollup | null } }> }} [commits] - Its head commit's checks
  */
@@ -110,7 +110,15 @@ export function toSnapshot({ node, myLogin }) {
   return {
     view: {
       ...toPullRequestView({
-        view: { ...node, author: { login: loginOf(node.author) }, reviews },
+        view: {
+          ...node,
+          author: { login: loginOf(node.author) },
+          reviews,
+          comments: node.comments.nodes.map((comment) => ({
+            ...comment,
+            author: { login: loginOf(comment.author) }
+          }))
+        },
         comments,
         myLogin,
         threads

@@ -211,10 +211,12 @@ async function runClaude({ prompt, schema, allowed, disallowed }) {
   return parseClaudeOutput(stdout)
 }
 
-/** Addressing comments' JSON schema: what was done about each thread. */
+const ADDRESS_STATUS = { enum: ['fixed', 'answered', 'needs-you'] }
+
+/** Addressing comments' JSON schema: what was done about each thread and review finding. */
 const ADDRESS_SCHEMA = {
   type: 'object',
-  required: ['summary', 'threads'],
+  required: ['summary', 'threads', 'findings'],
   properties: {
     summary: { type: 'string' },
     threads: {
@@ -224,7 +226,20 @@ const ADDRESS_SCHEMA = {
         required: ['id', 'status', 'reply'],
         properties: {
           id: { type: 'string' },
-          status: { enum: ['fixed', 'answered', 'needs-you'] },
+          status: ADDRESS_STATUS,
+          reply: { type: 'string' }
+        }
+      }
+    },
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['review', 'number', 'status', 'reply'],
+        properties: {
+          review: { type: 'string' },
+          number: { type: 'integer' },
+          status: ADDRESS_STATUS,
           reply: { type: 'string' }
         }
       }
@@ -266,10 +281,20 @@ export function addressTools({ path, url }) {
   ]
 }
 
+/** @typedef {'fixed' | 'answered' | 'needs-you'} AddressStatus - Fixed, answered without a change, or left for you */
+
 /**
  * @typedef {object} AddressDecision
  * @property {string} id - The thread's ID
- * @property {'fixed' | 'answered' | 'needs-you'} status - What was done about it
+ * @property {AddressStatus} status - What was done about it
+ * @property {string} reply - The reply to post, or for needs-you, what you need to decide
+ */
+
+/**
+ * @typedef {object} FindingDecision
+ * @property {string} review - The review's ID
+ * @property {number} number - The finding's number in it
+ * @property {AddressStatus} status - What was done about it
  * @property {string} reply - The reply to post, or for needs-you, what you need to decide
  */
 
@@ -277,16 +302,24 @@ export function addressTools({ path, url }) {
  * @typedef {object} AddressResult
  * @property {string} summary - What was changed, and which checks ran
  * @property {AddressDecision[]} threads - What was done about each thread
+ * @property {FindingDecision[]} [findings] - What was done about each numbered finding in a review's summary
  */
 
 /**
  * Addresses the unanswered comments on one of your PRs, checked out on its
  * branch: changes and commits the code (but doesn't push), and drafts a reply
- * for each thread.
- * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, threads: import('./threads.js').AgentThread[] }} address - The PR, where it's checked out, its branch and commit, and the threads to address
+ * for each thread and each numbered finding in a review's summary.
+ * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, threads: import('./threads.js').AgentThread[], reviews?: import('./github-reviews.js').SummaryReview[] }} address - The PR, where it's checked out, its branch and commit, and the threads and reviews to address
  * @returns {Promise<AddressResult>} What was done
  */
-export async function addressComments({ pr, path, branch, headSha, threads }) {
+export async function addressComments({
+  pr,
+  path,
+  branch,
+  headSha,
+  threads,
+  reviews = []
+}) {
   const prompt = await loadPrompt({
     name: 'address',
     values: {
@@ -295,7 +328,8 @@ export async function addressComments({ pr, path, branch, headSha, threads }) {
       path,
       branch,
       sha: headSha,
-      threads: describeThreads(threads)
+      threads: describeThreads(threads),
+      reviews: describeReviews(reviews)
     }
   })
   return runClaude({
@@ -442,6 +476,25 @@ export const describeThreads = (threads) =>
         createdAt,
         body
       }))
+    })),
+    null,
+    2
+  ).replaceAll('`', String.raw`\u0060`)
+
+/**
+ * Writes reviews with numbered findings as JSON for a prompt, with backticks
+ * escaped as describeThreads does.
+ * @param {import('./github-reviews.js').SummaryReview[]} reviews - The reviews
+ * @returns {string} Them as JSON
+ */
+export const describeReviews = (reviews) =>
+  JSON.stringify(
+    reviews.map(({ id, reviewer, submittedAt, findings, body }) => ({
+      id,
+      reviewer,
+      submittedAt,
+      findings,
+      body
     })),
     null,
     2

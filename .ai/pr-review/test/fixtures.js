@@ -369,3 +369,21 @@ export const findingsSummaryBody = [
 
 /** When a PR was opened on GitHub. */
 export const prOpenedAt = '2026-12-14T09:30:00Z'
+
+/** When a person's review with numbered findings was submitted. */
+export const reviewSubmittedAt = '2026-12-15T10:00:00Z'
+
+/** A person's review listing numbered findings in its summary, as github-reviews.js reads it. */
+export const summaryReview = ({
+  id = 'R1',
+  reviewer = reviewerLogin,
+  findings = [1, 2, 3],
+  status = 'open'
+} = {}) => ({
+  id,
+  reviewer,
+  submittedAt: reviewSubmittedAt,
+  body: findingsSummaryBody,
+  findings,
+  status
+})

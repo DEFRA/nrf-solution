@@ -6,6 +6,7 @@ import {
   isReviewedByYou,
   peerReviews,
   searchTrackedPullRequests,
+  summaryReviews,
   toPullRequestView,
   withOpenThreads
 } from '../src/github-reviews.js'
@@ -23,6 +24,7 @@ import {
   questionBody,
   reviewerLogin,
   riskyMergeDanger,
+  reviewSubmittedAt,
   riskyMergeDangerBody,
   thirdReviewerLogin
 } from './fixtures.js'
@@ -491,5 +493,113 @@ describe('searchTrackedPullRequests', () => {
         ['--review-requested', '@me']
       ]
     )
+  })
+})
+
+describe('summaryReviews', () => {
+  const reviewedAt = reviewSubmittedAt
+  const later = '2026-12-15T11:00:00Z'
+  const findingsReview = {
+    id: 'R1',
+    author: { login: reviewerLogin },
+    state: 'COMMENTED',
+    body: findingsSummaryBody,
+    submittedAt: reviewedAt
+  }
+
+  it('lists a review with numbered findings as open, with their numbers', () => {
+    assert.deepEqual(summaryReviews({ reviews: [findingsReview], author }), [
+      {
+        id: 'R1',
+        reviewer: reviewerLogin,
+        submittedAt: reviewedAt,
+        body: findingsSummaryBody,
+        findings: [1, 2, 3],
+        status: 'open'
+      }
+    ])
+  })
+
+  it("is replied to once the PR's author tags the reviewer in its conversation after it", () => {
+    const answer = `@${reviewerLogin}, on your review:`
+    const [found] = summaryReviews({
+      reviews: [findingsReview],
+      conversation: [
+        { author: { login: reviewerLogin }, body: answer, createdAt: later },
+        {
+          author: { login: author },
+          body: answer,
+          createdAt: '2026-12-15T09:00:00Z'
+        },
+        { author: { login: author }, body: answer, createdAt: later }
+      ],
+      author
+    })
+
+    assert.equal(found.status, 'replied')
+  })
+
+  it("isn't replied to by a comment from the author that doesn't tag the reviewer", () => {
+    const [found] = summaryReviews({
+      reviews: [findingsReview],
+      conversation: [
+        { author: { login: author }, body: 'Merged main.', createdAt: later }
+      ],
+      author
+    })
+
+    assert.equal(found.status, 'open')
+  })
+
+  it("settles an approval's own findings", () => {
+    const [found] = summaryReviews({
+      reviews: [{ ...findingsReview, state: 'APPROVED' }],
+      author
+    })
+
+    assert.equal(found.status, 'settled')
+  })
+
+  it('numbers findings by their place when two lists both start at 1', () => {
+    const [found] = summaryReviews({
+      reviews: [
+        { ...findingsReview, body: '1. **A**\n2. **B**\n\nNits:\n\n1. **C**' }
+      ],
+      author
+    })
+
+    assert.deepEqual(found.findings, [1, 2, 3])
+  })
+
+  it('is settled once the reviewer approves after it', () => {
+    const [found] = summaryReviews({
+      reviews: [
+        findingsReview,
+        {
+          id: 'R2',
+          author: { login: reviewerLogin },
+          state: 'APPROVED',
+          body: '',
+          submittedAt: later
+        }
+      ],
+      author
+    })
+
+    assert.equal(found.status, 'settled')
+  })
+
+  it("leaves out your agent's, the author's, bots' and reviews with no numbered findings", () => {
+    const reviews = [
+      {
+        ...findingsReview,
+        body: `${AGENT_REVIEW_PREFIX}\n\n${findingsSummaryBody}`
+      },
+      { ...findingsReview, author: { login: author } },
+      { ...findingsReview, author: { login: 'copilot[bot]' } },
+      { ...findingsReview, body: 'Looks fine.' }
+    ]
+
+    assert.deepEqual(summaryReviews({ reviews, author }), [])
   })
 })

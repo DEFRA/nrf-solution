@@ -12,6 +12,7 @@ import { addressComments, fixChecks, resolveConflicts } from './review.js'
 import { fetchSonarIssues } from './sonar.js'
 import {
   canPush,
+  commentOnPullRequest,
   fetchThreads,
   incomingComments,
   isFromTeam,
@@ -34,38 +35,62 @@ const TEAM_MAX_AGE_MS = 60 * 60 * 1000
 const UNDELIVERABLE = /HTTP (404|422)/
 
 /**
+ * Where the comments others left on your PR stand. Each numbered finding in
+ * a review's summary counts as a comment: unanswered until you comment in the
+ * PR's conversation after it, then replied to until the reviewer approves.
  * @typedef {object} OwnPullRequestStatus
  * @property {string} headSha - The PR's head commit at the last refresh
- * @property {number} total - Threads others started on the PR
+ * @property {number} total - Comments others left on the PR: threads they started, and findings in their review summaries
  * @property {number} resolved - How many of them are resolved
- * @property {number} unanswered - Unresolved threads waiting for an answer from you
- * @property {number} waiting - Unanswered threads from the team the bridge hasn't addressed yet
- * @property {string[]} from - Who started the unanswered threads
- * @property {number} replied - Unresolved threads you've replied to, waiting for whoever started them to resolve them
- * @property {string[]} repliedFrom - Who started those
- * @property {boolean} readyToMerge - Approved, every thread resolved, and mergeable
+ * @property {number} unanswered - Unresolved comments waiting for an answer from you
+ * @property {number} waiting - Unanswered comments from the team the bridge hasn't addressed yet
+ * @property {string[]} from - Who left the unanswered comments
+ * @property {number} replied - Unresolved comments you've replied to, waiting for whoever left them to resolve them
+ * @property {string[]} repliedFrom - Who left those
+ * @property {boolean} readyToMerge - Approved, every comment resolved, and mergeable
  */
 
+/** @typedef {'fixed' | 'answered' | 'flagged'} AddressOutcome - Changed the code, answered without a change, or left for you with a reply tagging you */
+
 /**
+ * A reply to post: in a thread, or as a comment answering a review's
+ * findings.
  * @typedef {object} AddressAction
- * @property {import('./threads.js').AgentThread} thread - The thread
+ * @property {import('./threads.js').AgentThread} [thread] - The thread to reply in
+ * @property {import('./github-reviews.js').SummaryReview} [review] - The review whose findings the comment answers
  * @property {string} body - The reply to post
  * @property {boolean} fixed - Whether the code was changed for it
+ * @property {AddressOutcome[]} outcomes - What was done: one for a thread, one per finding for a review
  * @property {boolean} [replied] - Set once the reply is posted
  */
 
 /**
+ * A comment left for you to decide, with a reply on the PR tagging you.
  * @typedef {object} NeedsYou
- * @property {string} path - The file the thread is on
- * @property {number | null} line - Its line
+ * @property {string} [where] - Where it is, as the dashboard and Slack name it: "app/x.py:12", or "engingem's point 3"
+ * @property {string} [path] - The file the thread is on, for a thread
+ * @property {number | null} [line] - Its line
  * @property {string} reply - What you need to decide
  */
 
 /**
+ * @typedef {object} AddressPlan
+ * @property {AddressAction[]} actions - The replies to post
+ * @property {NeedsYou[]} needsYou - The comments left for you
+ */
+
+/**
  * @typedef {object} AddressCounts
- * @property {number} fixed - Threads fixed and replied to
- * @property {number} answered - Threads answered without a change
+ * @property {number} fixed - Comments fixed and replied to
+ * @property {number} answered - Comments answered without a change
+ * @property {number} [flagged] - Comments left for you, with a reply tagging you
  * @property {number} skipped - Replies that couldn't be posted, such as to a deleted thread
+ */
+
+/**
+ * @typedef {object} WaitingComments
+ * @property {import('./threads.js').AgentThread[]} threads - Unanswered threads to address
+ * @property {import('./github-reviews.js').SummaryReview[]} reviews - Reviews whose findings are unanswered, to address
  */
 
 /**
@@ -77,6 +102,7 @@ const UNDELIVERABLE = /HTTP (404|422)/
  * @property {string[]} reviewers - Who to tag in Slack
  * @property {NeedsYou[]} needsYou - Threads left for you to decide
  * @property {number[]} handled - The last comment of each thread addressed, so it isn't addressed again
+ * @property {string[]} [handledReviews] - The reviews whose findings were addressed, so they aren't addressed again
  * @property {AddressCounts} done - Replies posted so far
  * @property {boolean} [slackPosted] - Set once the Slack thread has been told
  * @property {string} [slackError] - Why the Slack thread couldn't be told
@@ -173,12 +199,12 @@ const short = (sha) => sha.slice(0, 7)
  * reviewer's approval doesn't settle another's comments. If its Merge Danger
  * needs a sign-off, someone must have approved it with a comment. Unread
  * checks mean not ready.
- * @param {{ view: { reviewDecision?: string | null, mergeStateStatus?: string | null, checks?: import('./checks.js').Checks, reviews?: import('./github-reviews.js').PeerReview[], mergeDanger?: import('./merge-danger.js').MergeDanger }, waitingThreads: number }} pr - The PR as GitHub has it, with its checks, reviews and Merge Danger, and how many unresolved threads others started are waiting for your answer
+ * @param {{ view: { reviewDecision?: string | null, mergeStateStatus?: string | null, checks?: import('./checks.js').Checks, reviews?: import('./github-reviews.js').PeerReview[], mergeDanger?: import('./merge-danger.js').MergeDanger }, openComments: number }} pr - The PR as GitHub has it, with its checks, reviews and Merge Danger, and how many comments hold it back: unresolved threads others started waiting for your answer, and findings in review summaries not yet settled
  * @returns {boolean} Whether it's ready to merge
  */
-export const isReadyToMerge = ({ view, waitingThreads }) =>
+export const isReadyToMerge = ({ view, openComments }) =>
   view.reviewDecision === 'APPROVED' &&
-  waitingThreads === 0 &&
+  openComments === 0 &&
   unresolvedBy(view.reviews ?? []).length === 0 &&
   !awaitsSignOff({
     reviews: view.reviews ?? [],
@@ -200,35 +226,117 @@ export function newThreads({ threads, handled, myLogin }) {
 }
 
 /**
- * The replies to post for what Claude did about each thread: one per thread
- * it fixed or answered, keeping its first decision if it gave two. A thread
- * it gave no decision on is left for you.
- * @param {{ decisions: import('./review.js').AddressDecision[], threads: import('./threads.js').AgentThread[], headSha: string }} result - Claude's decisions, the threads it was given, and the commit pushed
- * @returns {{ actions: AddressAction[], needsYou: NeedsYou[] }} The replies to post, and the threads left for you
+ * Claude's first decision for each key, ignoring any later one.
+ * @template T
+ * @param {{ decisions: T[], keyOf: (decision: T) => string }} found - Its decisions, and what each is about
+ * @returns {Map<string, T>} The first decision for each
  */
-export function addressActions({ decisions, threads, headSha }) {
-  const firstDecisions = new Map()
+function firstDecisions({ decisions, keyOf }) {
+  const first = new Map()
   for (const decision of decisions) {
-    if (!firstDecisions.has(decision.id)) {
-      firstDecisions.set(decision.id, decision)
+    if (!first.has(keyOf(decision))) {
+      first.set(keyOf(decision), decision)
     }
   }
+  return first
+}
+
+const NO_DECISION = {
+  status: 'needs-you',
+  reply: 'No decision was made on this.'
+}
+
+/**
+ * What a reply says about one comment: what was fixed and in which commit,
+ * the answer, or that you need to decide, tagging you.
+ * @param {{ decision: Pick<import('./review.js').AddressDecision, 'status' | 'reply'>, headSha: string, myLogin: string }} reply - Claude's decision, the commit pushed, and your login
+ * @returns {{ text: string, outcome: AddressOutcome }} The reply, and what was done
+ */
+function replyText({ decision: { status, reply }, headSha, myLogin }) {
+  if (status === 'fixed') {
+    return {
+      text: `Fixed in \`${short(headSha)}\`: ${reply}`,
+      outcome: 'fixed'
+    }
+  }
+  if (status === 'needs-you') {
+    return {
+      text: `@${myLogin}, this needs your decision: ${reply}`,
+      outcome: 'flagged'
+    }
+  }
+  return { text: reply, outcome: 'answered' }
+}
+
+/**
+ * The replies to post for what Claude did about each thread: one per thread,
+ * keeping its first decision if it gave two. A thread it gave no decision on,
+ * or left for you, gets a reply tagging you.
+ * @param {{ decisions: import('./review.js').AddressDecision[], threads: import('./threads.js').AgentThread[], headSha: string, myLogin: string }} result - Claude's decisions, the threads it was given, the commit pushed, and your login
+ * @returns {AddressPlan} The replies to post, and the threads left for you
+ */
+export function addressActions({ decisions, threads, headSha, myLogin }) {
+  const first = firstDecisions({ decisions, keyOf: ({ id }) => id })
   const actions = []
   const needsYou = []
   for (const thread of threads) {
-    const { status, reply } = firstDecisions.get(thread.id) ?? {
-      status: 'needs-you',
-      reply: 'No decision was made on this thread.'
+    const decision = first.get(thread.id) ?? NO_DECISION
+    const { text, outcome } = replyText({ decision, headSha, myLogin })
+    if (outcome === 'flagged') {
+      needsYou.push({
+        where: `${thread.path}${thread.line ? `:${thread.line}` : ''}`,
+        path: thread.path,
+        line: thread.line,
+        reply: decision.reply
+      })
     }
-    if (status === 'needs-you') {
-      needsYou.push({ path: thread.path, line: thread.line, reply })
-    } else {
-      const fixed = status === 'fixed'
-      const body = fixed
-        ? `🤖 Fixed in \`${short(headSha)}\`: ${reply}`
-        : `🤖 ${reply}`
-      actions.push({ thread, body, fixed })
-    }
+    actions.push({
+      thread,
+      body: `🤖 ${text}`,
+      fixed: outcome === 'fixed',
+      outcomes: [outcome]
+    })
+  }
+  return { actions, needsYou }
+}
+
+/**
+ * One comment per review answering its findings in order, keeping Claude's
+ * first decision on each. A finding it gave no decision on, or left for you,
+ * tags you.
+ * @param {{ decisions: import('./review.js').FindingDecision[], reviews: import('./github-reviews.js').SummaryReview[], headSha: string, myLogin: string }} result - Claude's decisions on the findings, the reviews it was given, the commit pushed, and your login
+ * @returns {AddressPlan} The comments to post, and the findings left for you
+ */
+export function reviewActions({ decisions, reviews, headSha, myLogin }) {
+  const first = firstDecisions({
+    decisions,
+    keyOf: ({ review, number }) => `${review}#${number}`
+  })
+  const actions = []
+  const needsYou = []
+  for (const review of reviews) {
+    const lines = review.findings.map((number) => {
+      const decision = first.get(`${review.id}#${number}`) ?? NO_DECISION
+      const reply = replyText({ decision, headSha, myLogin })
+      if (reply.outcome === 'flagged') {
+        needsYou.push({
+          where: `${review.reviewer}'s point ${number}`,
+          reply: decision.reply
+        })
+      }
+      return { number, ...reply }
+    })
+    const outcomes = lines.map(({ outcome }) => outcome)
+    actions.push({
+      review,
+      body: [
+        `🤖 @${review.reviewer}, on your review:`,
+        '',
+        ...lines.map(({ number, text }) => `${number}. ${text}`)
+      ].join('\n'),
+      fixed: outcomes.includes('fixed'),
+      outcomes
+    })
   }
   return { actions, needsYou }
 }
@@ -236,11 +344,47 @@ export function addressActions({ decisions, threads, headSha }) {
 /**
  * The reply in the PR's Slack thread once its comments are addressed.
  * The reviewers are tagged where they can be; anyone who can't is named, and
- * asked to set their GitHub name to their Slack name.
- * @param {{ pr: import('./types.js').PullRequest, mentions: import('./people.js').Mention[], done: AddressCounts, headSha: string, pushed: boolean }} addressed - The PR, the reviewers, what was done, and the commit pushed
+ * asked to set their GitHub name to their Slack name. Comments left for you
+ * are listed, tagging you.
+ * @param {{ pr: import('./types.js').PullRequest, mentions: import('./people.js').Mention[], done: AddressCounts, headSha: string, pushed: boolean, needsYou?: NeedsYou[], owner?: import('./people.js').Mention }} addressed - The PR, the reviewers, what was done, the commit pushed, the comments left for you, and you
  * @returns {string} The message, in Slack's markup
  */
-export function addressedMessage({ pr, mentions, done, headSha, pushed }) {
+export function addressedMessage({
+  pr,
+  mentions,
+  done,
+  headSha,
+  pushed,
+  needsYou = [],
+  owner
+}) {
+  const link = `<${pr.url}|${pr.repo}#${pr.number}>`
+  const parts = []
+  if (done.fixed + done.answered > 0) {
+    parts.push(addressedLine({ link, mentions, done, headSha, pushed }))
+  }
+  if (needsYou.length > 0) {
+    const what =
+      needsYou.length === 1
+        ? '1 comment needs'
+        : `${needsYou.length} comments need`
+    parts.push(
+      [
+        `${owner?.text ?? 'You'}: ${what} your decision on ${link}:`,
+        ...needsYou.map(({ where, reply }) => `• ${where}: ${reply}`)
+      ].join('\n')
+    )
+  }
+  return parts.join('\n\n')
+}
+
+/**
+ * "Comments on nrf-frontend#412 addressed in `bbbbbbb` (2 fixed). @alice
+ * ready for another look."
+ * @param {{ link: string, mentions: import('./people.js').Mention[], done: AddressCounts, headSha: string, pushed: boolean }} addressed - The PR's link, the reviewers, what was done, and the commit pushed
+ * @returns {string} The line
+ */
+function addressedLine({ link, mentions, done, headSha, pushed }) {
   const counts = [
     done.fixed > 0 ? `${done.fixed} fixed` : '',
     done.answered > 0 ? `${done.answered} answered` : ''
@@ -255,7 +399,43 @@ export function addressedMessage({ pr, mentions, done, headSha, pushed }) {
   const nudge = unmatched.length
     ? ` (Couldn't tag ${unmatched.join(', ')}: set the name on your GitHub profile to your Slack name, and you'll be tagged next time.)`
     : ''
-  return `Comments on <${pr.url}|${pr.repo}#${pr.number}> addressed${commit} (${counts}). ${who} ready for another look.${nudge}`
+  return `Comments on ${link} addressed${commit} (${counts}). ${who} ready for another look.${nudge}`
+}
+
+/**
+ * How many findings some reviews list between them.
+ * @param {import('./github-reviews.js').SummaryReview[]} reviews - The reviews
+ * @returns {number} How many
+ */
+const findingsIn = (reviews) =>
+  reviews.reduce((total, { findings }) => total + findings.length, 0)
+
+/**
+ * Where the comments on your PR stand, counting each numbered finding in a
+ * review's summary as a comment.
+ * @param {{ incoming: import('./threads.js').IncomingComments, summaryReviews?: import('./github-reviews.js').SummaryReview[] }} pr - Its threads' state, and its reviews with numbered findings
+ * @returns {Omit<OwnPullRequestStatus, 'headSha' | 'waiting' | 'readyToMerge'>} The counts, and who left the comments still open
+ */
+export function commentsStatus({ incoming, summaryReviews = [] }) {
+  const withStatus = (status) =>
+    summaryReviews.filter((review) => review.status === status)
+  const open = withStatus('open')
+  const replied = withStatus('replied')
+  /**
+   * @param {{ names: string[], reviews: import('./github-reviews.js').SummaryReview[] }} sources - People who started threads, and reviews
+   * @returns {string[]} Everyone, once each
+   */
+  const people = ({ names, reviews }) => [
+    ...new Set([...names, ...reviews.map(({ reviewer }) => reviewer)])
+  ]
+  return {
+    total: incoming.total + findingsIn(summaryReviews),
+    resolved: incoming.resolved + findingsIn(withStatus('settled')),
+    unanswered: incoming.unanswered.length + findingsIn(open),
+    from: people({ names: incoming.from, reviews: open }),
+    replied: incoming.replied + findingsIn(replied),
+    repliedFrom: people({ names: incoming.repliedFrom, reviews: replied })
+  }
 }
 
 /**
@@ -276,33 +456,49 @@ function refuseUnsafeBranch(view) {
 }
 
 /**
- * What to post after Claude has addressed the threads and the commits are
- * pushed.
- * @param {{ result: import('./review.js').AddressResult, threads: import('./threads.js').AgentThread[], startSha: string, headSha: string }} run - Claude's result, the threads it was given, and the branch's head before and after
+ * What to post after Claude has addressed the threads and review findings,
+ * and the commits are pushed.
+ * @param {{ result: import('./review.js').AddressResult, waiting: WaitingComments, startSha: string, headSha: string, myLogin: string }} run - Claude's result, the comments it was given, the branch's head before and after, and your login
  * @returns {PendingAddress} The replies to post, and what to tell Slack
  */
-function pendingFrom({ result, threads, startSha, headSha }) {
-  const { actions, needsYou } = addressActions({
+function pendingFrom({ result, waiting, startSha, headSha, myLogin }) {
+  const onThreads = addressActions({
     decisions: result.threads,
-    threads,
-    headSha
+    threads: waiting.threads,
+    headSha,
+    myLogin
   })
+  const onReviews = reviewActions({
+    decisions: result.findings ?? [],
+    reviews: waiting.reviews,
+    headSha,
+    myLogin
+  })
+  const actions = [...onThreads.actions, ...onReviews.actions]
   if (actions.some(({ fixed }) => fixed) && headSha === startSha) {
     throw new Error(
-      'Claude said it fixed some threads but made no commit, so nothing was posted'
+      'Claude said it fixed some comments but made no commit, so nothing was posted'
     )
   }
+  const answered = actions.filter(({ outcomes }) =>
+    outcomes.some((outcome) => outcome !== 'flagged')
+  )
   return {
     headSha,
     pushed: headSha !== startSha,
     summary: result.summary,
     actions,
-    needsYou,
+    needsYou: [...onThreads.needsYou, ...onReviews.needsYou],
     reviewers: [
-      ...new Set(actions.map(({ thread }) => thread.comments[0].author))
+      ...new Set(
+        answered.map(
+          ({ thread, review }) => review?.reviewer ?? thread.comments[0].author
+        )
+      )
     ],
-    handled: threads.map(({ comments }) => comments.at(-1).databaseId),
-    done: { fixed: 0, answered: 0, skipped: 0 }
+    handled: waiting.threads.map(({ comments }) => comments.at(-1).databaseId),
+    handledReviews: waiting.reviews.map(({ id }) => id),
+    done: { fixed: 0, answered: 0, flagged: 0, skipped: 0 }
   }
 }
 
@@ -311,7 +507,7 @@ function pendingFrom({ result, threads, startSha, headSha }) {
  * addresses the team's with Claude (changing and pushing the code, and
  * replying in each thread), tells the reviewers in the PR's Slack thread, and
  * flags a PR once it's ready to merge.
- * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, Claude, and the failed checks and SonarCloud issues with Claude's fixes for them
+ * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, commentOnPullRequest: typeof commentOnPullRequest, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, Claude, and the failed checks and SonarCloud issues with Claude's fixes for them
  */
 export function createOwnPullRequests({
   jobs,
@@ -326,6 +522,7 @@ export function createOwnPullRequests({
     fetchThreads,
     fetchPullRequest,
     replyToThread,
+    commentOnPullRequest,
     canPush,
     updateBranch,
     addDependsOn,
@@ -375,41 +572,69 @@ export function createOwnPullRequests({
   }
 
   /**
-   * The unanswered threads on your PR that can be addressed unattended: not
-   * already addressed, and only from people who can push to the repo.
-   * @param {{ job: import('./jobs.js').Job, threads: import('./threads.js').ReviewThread[] }} pr - Its job, and its threads
-   * @returns {Promise<import('./threads.js').AgentThread[]>} The threads to address
+   * The unanswered comments on your PR that can be addressed unattended: not
+   * already addressed, and only from people who can push to the repo. A
+   * thread anyone outside the team has written in is left alone.
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, threads: import('./threads.js').ReviewThread[] }} pr - Its job, the PR as GitHub has it, and its threads
+   * @returns {Promise<WaitingComments>} The threads and reviews to address
    */
-  async function waitingThreads({ job, threads }) {
+  async function waitingComments({ job, view, threads }) {
     const candidates = newThreads({
       threads,
       handled: job.handledComments ?? [],
       myLogin
     })
-    const logins = new Set(
-      candidates.flatMap(({ comments }) => comments.map(({ author }) => author))
+    const handledReviews = new Set(job.handledReviews ?? [])
+    const reviews = (view.summaryReviews ?? []).filter(
+      ({ id, status }) => status === 'open' && !handledReviews.has(id)
     )
+    const logins = new Set([
+      ...candidates.flatMap(({ comments }) =>
+        comments.map(({ author }) => author)
+      ),
+      ...reviews.map(({ reviewer }) => reviewer)
+    ])
     const team = new Set()
     for (const login of logins) {
       if (await canPushCached({ pr: job.pr, login })) {
         team.add(login)
       }
     }
-    return candidates.filter((thread) => isFromTeam({ thread, myLogin, team }))
+    return {
+      threads: candidates.filter((thread) =>
+        isFromTeam({ thread, myLogin, team })
+      ),
+      reviews: reviews.filter(({ reviewer }) => team.has(reviewer))
+    }
   }
+
+  /**
+   * @param {WaitingComments} waiting - Comments to address
+   * @returns {number} How many: each thread, and each review finding
+   */
+  const waitingCount = (waiting) =>
+    waiting.threads.length + findingsIn(waiting.reviews)
 
   /**
    * Records where the comments on one of your open PRs stand, and whether
    * it's ready to merge.
    * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, threads: import('./threads.js').ReviewThread[] }} pr - Its job, the PR as GitHub has it now, and its threads
-   * @returns {Promise<{ updated: import('./jobs.js').Job, waiting: import('./threads.js').AgentThread[] }>} The updated job, and the threads that can be addressed unattended
+   * @returns {Promise<{ updated: import('./jobs.js').Job, waiting: WaitingComments }>} The updated job, and the comments that can be addressed unattended
    */
   async function recordComments({ job, view, threads }) {
     const incoming = incomingComments({ threads, myLogin })
-    const waiting = await waitingThreads({ job, threads })
+    const counts = commentsStatus({
+      incoming,
+      summaryReviews: view.summaryReviews
+    })
+    const waiting = await waitingComments({ job, view, threads })
+    // A review's findings hold the PR back until its reviewer approves.
+    const unsettledFindings = findingsIn(
+      (view.summaryReviews ?? []).filter(({ status }) => status !== 'settled')
+    )
     const readyToMerge = isReadyToMerge({
       view,
-      waitingThreads: incoming.unanswered.length
+      openComments: incoming.unanswered.length + unsettledFindings
     })
     if (readyToMerge && !job.own?.readyToMerge) {
       logger.info(`Ready to merge: ${job.pr.url}`)
@@ -418,13 +643,8 @@ export function createOwnPullRequests({
       id: job.id,
       own: {
         headSha: view.headSha,
-        total: incoming.total,
-        resolved: incoming.resolved,
-        unanswered: incoming.unanswered.length,
-        waiting: waiting.length,
-        from: incoming.from,
-        replied: incoming.replied,
-        repliedFrom: incoming.repliedFrom,
+        ...counts,
+        waiting: waitingCount(waiting),
         readyToMerge
       }
     })
@@ -455,13 +675,13 @@ export function createOwnPullRequests({
    * Queues the first thing auto-fix should do on one of your PRs: address
    * new comments, bring it up to date with its base branch, or fix its
    * failed checks.
-   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, waiting: import('./threads.js').AgentThread[] }} pr - Its job, the PR as GitHub has it now, and the threads that can be addressed unattended
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, waiting: WaitingComments }} pr - Its job, the PR as GitHub has it now, and the comments that can be addressed unattended
    */
   function autoFix({ job, view, waiting }) {
     // A failure before the head was known counts as on this commit.
     const failedBefore =
       job.addressError && (job.addressHead ?? view.headSha) === view.headSha
-    if (waiting.length > 0 && !failedBefore) {
+    if (waitingCount(waiting) > 0 && !failedBefore) {
       logger.info(`Auto-addressing comments on ${job.pr.url}`)
       queueAddress({ id: job.id, headSha: view.headSha })
     } else if (
@@ -868,14 +1088,15 @@ export function createOwnPullRequests({
    */
   async function buildAddress(job) {
     const { pr } = job
-    const threads = await waitingThreads({
+    const view = await github.fetchPullRequest({ url: pr.url, myLogin })
+    const waiting = await waitingComments({
       job,
+      view,
       threads: await github.fetchThreads({ pr })
     })
-    if (threads.length === 0) {
+    if (waitingCount(waiting) === 0) {
       return undefined
     }
-    const view = await github.fetchPullRequest({ url: pr.url, myLogin })
     jobs.update({ id: job.id, addressHead: view.headSha })
     refuseUnsafeBranch(view)
     const { branch } = view
@@ -886,16 +1107,18 @@ export function createOwnPullRequests({
       branch,
       headSha: view.headSha
     })
-    logger.info(`Addressing ${threads.length} threads on ${pr.url}`)
+    logger.info(
+      `Addressing ${waiting.threads.length} threads and ${waiting.reviews.length} reviews on ${pr.url}`
+    )
     const result = await address({
       pr,
       path,
       branch,
       headSha: startSha,
-      threads
+      ...waiting
     })
     const headSha = await workspace.pushBranch({ path, branch, startSha })
-    return pendingFrom({ result, threads, startSha, headSha })
+    return pendingFrom({ result, waiting, startSha, headSha, myLogin })
   }
 
   /**
@@ -934,14 +1157,10 @@ export function createOwnPullRequests({
   async function postReplies({ pr, pending }) {
     while (pending.actions.length > 0) {
       const [action] = pending.actions
-      let outcome = action.fixed ? 'fixed' : 'answered'
+      let outcomes = action.outcomes
       if (!action.replied) {
         try {
-          await github.replyToThread({
-            pr,
-            thread: action.thread,
-            body: action.body
-          })
+          await postReply({ pr, action })
         } catch (error) {
           if (!UNDELIVERABLE.test(error.message)) {
             throw error
@@ -949,12 +1168,31 @@ export function createOwnPullRequests({
           logger.warn(
             `Skipped a reply on ${pr.url} that GitHub won't take: ${error.message}`
           )
-          outcome = 'skipped'
+          outcomes = ['skipped']
         }
         action.replied = true
       }
       pending.actions.shift()
-      pending.done[outcome]++
+      for (const outcome of outcomes) {
+        pending.done[outcome] = (pending.done[outcome] ?? 0) + 1
+      }
+    }
+  }
+
+  /**
+   * Posts one reply: in its thread, or as a comment on the PR answering a
+   * review's findings.
+   * @param {{ pr: import('./types.js').PullRequest, action: AddressAction }} post - The PR, and the reply
+   */
+  async function postReply({ pr, action }) {
+    if (action.review) {
+      await github.commentOnPullRequest({ pr, body: action.body })
+    } else {
+      await github.replyToThread({
+        pr,
+        thread: action.thread,
+        body: action.body
+      })
     }
   }
 
@@ -967,16 +1205,19 @@ export function createOwnPullRequests({
   async function tellReviewers({ job, pending }) {
     const repliedTo = pending.done.fixed + pending.done.answered
     const threadTs = job.threadTs ?? job.messageTs
-    if (pending.slackPosted || repliedTo === 0 || !threadTs) {
+    const hasNews = repliedTo > 0 || pending.needsYou.length > 0
+    if (pending.slackPosted || !hasNews || !threadTs) {
       return
     }
     try {
       const mentions = await Promise.all(
         pending.reviewers.map((login) => people.mention(login))
       )
+      const owner =
+        pending.needsYou.length > 0 ? await people.mention(myLogin) : undefined
       await slack.replyInThread({
         threadTs,
-        text: addressedMessage({ pr: job.pr, mentions, ...pending })
+        text: addressedMessage({ pr: job.pr, mentions, owner, ...pending })
       })
       pending.slackPosted = true
     } catch (error) {
@@ -1013,6 +1254,10 @@ export function createOwnPullRequests({
         pendingAddress: undefined,
         addressError: undefined,
         handledComments: [...(job.handledComments ?? []), ...pending.handled],
+        handledReviews: [
+          ...(job.handledReviews ?? []),
+          ...(pending.handledReviews ?? [])
+        ],
         lastAddress
       })
       logger.info(
