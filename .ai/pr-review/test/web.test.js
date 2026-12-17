@@ -85,6 +85,8 @@ describe('startWebServer', () => {
   }
   const initialSettings = allSettingsOff
   const settings = { ...initialSettings }
+  // Whether the bridge is still finding PRs at startup.
+  let loading = false
   let server
   let store
   let job
@@ -107,6 +109,7 @@ describe('startWebServer', () => {
       insightsPageFile: INSIGHTS_PAGE_FILE,
       insightsReport,
       rulesAnalysis,
+      isLoading: () => loading,
       logger
     })
     const page = await (await fetch(`${base}/`)).text()
@@ -114,6 +117,7 @@ describe('startWebServer', () => {
   })
 
   afterEach(() => {
+    loading = false
     Object.assign(settings, initialSettings)
     Object.assign(analysisState, idleAnalysis)
   })
@@ -261,6 +265,20 @@ describe('startWebServer', () => {
       jobs.map(({ id, status }) => ({ id, status })),
       [{ id: job.id, status: 'pending' }]
     )
+  })
+
+  it('says the job list is still loading while the bridge finds PRs at startup', async () => {
+    loading = true
+
+    const body = await (await authed({ path: '/api/jobs' })).json()
+
+    assert.equal(body.loading, true)
+  })
+
+  it('says the job list has loaded once startup has finished', async () => {
+    const body = await (await authed({ path: '/api/jobs' })).json()
+
+    assert.equal(body.loading, false)
   })
 
   it('turns auto-review on', async () => {
