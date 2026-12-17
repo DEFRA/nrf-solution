@@ -124,7 +124,7 @@ The CSP `form-action` directive is enforced on every redirect after a form submi
 sign-out chain must be listed in it: `defraId.baseUrl` plus `defraId.cspRedirectHosts` (`DEFRA_ID_REDIRECT_HOSTS`).
 
 The Defra ID stub's end session endpoint takes a POST too, as real Defra ID's does, from the stub release with
-[cdp-defra-id-stub#45](https://github.com/DEFRA/cdp-defra-id-stub/pull/45). An older stub image only takes a GET, so
+[cdp-defra-id-stub#46](https://github.com/DEFRA/cdp-defra-id-stub/pull/46). An older stub image only takes a GET, so
 signing out against it gets a 404.
 
 Defra ID signs the user out of B2C and any upstream IdPs, then redirects (GET) to
