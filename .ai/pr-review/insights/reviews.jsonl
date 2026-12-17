@@ -39,3 +39,13 @@
 {"date":"2026-12-17","ref":"nrf-library@nrf2-1435-capacity-check","stage":"coding","source":"skill","findings":5}
 {"date":"2026-12-17","ref":"nrf-impact-assessor@nrf2-1435-capacity-check","stage":"coding","source":"skill","findings":2}
 {"date":"2026-12-17","ref":"nrf-journey-tests@nrf2-1435-capacity-check","stage":"coding","source":"skill","findings":2}
+{"date":"2026-12-17","ref":"nrf-admin-frontend#215","stage":"pr","source":"review","findings":6}
+{"date":"2026-12-17","ref":"nrf-journey-tests#220","stage":"pr","source":"review","findings":2}
+{"date":"2026-12-17","ref":"nrf-backend#442","stage":"pr","source":"review","findings":3}
+{"date":"2026-12-17","ref":"nrf-journey-tests#221","stage":"pr","source":"review","findings":1}
+{"date":"2026-12-17","ref":"nrf-admin-frontend#215","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-17","ref":"nrf-backend#442","stage":"pr","source":"recheck","findings":1}
+{"date":"2026-12-17","ref":"nrf-journey-tests#220","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-17","ref":"nrf-journey-tests#220","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-17","ref":"nrf-backend#442","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-17","ref":"nrf-journey-tests#221","stage":"pr","source":"recheck","findings":0}

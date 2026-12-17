@@ -49,7 +49,6 @@ import { readReports, saveReport, setReportFields } from './reports.js'
 import { pruneTokens, tokensInWindow } from './claude.js'
 import { followedJob } from './ready.js'
 import { currentInsightsReport } from './insights-report.js'
-import { currentRulesRunStatus } from './rules-run.js'
 import { readSettings, writeSettings } from './saved-settings.js'
 import { withoutRepeats } from './repeats.js'
 import {
@@ -1359,7 +1358,6 @@ await startWebServer({
       windowMs: config.usageWindowMs
     }),
   tokenWindowHours: config.usageWindowMs / (60 * 60 * 1000),
-  rulesRun: currentRulesRunStatus,
   insightsPageFile: INSIGHTS_PAGE_FILE,
   insightsReport: currentInsightsReport,
   rulesAnalysis: createRulesAnalyser({ enqueue, logger: app.logger }),

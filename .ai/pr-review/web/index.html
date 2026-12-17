@@ -1213,8 +1213,9 @@ ${holding.length > 0 ? `Still waiting for ${holding.join(', ')} to resolve their
 
       const refresh = async () => {
         try {
-          const { jobs, settings, recentTokens, tokenWindowHours, rulesRun } =
-            await (await api({ path: '/api/jobs' })).json()
+          const { jobs, settings, recentTokens, tokenWindowHours } = await (
+            await api({ path: '/api/jobs' })
+          ).json()
           applySettings(settings)
           const pending = jobs.filter((job) => job.status === 'pending')
           const followUps = jobs.filter(isFollowUpWaiting)
@@ -1265,13 +1266,8 @@ ${holding.length > 0 ? `Still waiting for ${holding.join(', ')} to resolve their
             recentTokens === undefined
               ? ''
               : ` · ${formatTokens(recentTokens)} tokens in the last ${tokenWindowHours} hours`
-          // A reminder to update the rules from the review insights, once
-          // there have been enough reviews and days since the last time.
-          const rulesDue = rulesRun?.due
-            ? ` · ${rulesRun.message.replaceAll('`', '')}`
-            : ''
           document.getElementById('status').textContent =
-            `Updated ${timeOf(new Date().toISOString())}${tokens}${rulesDue}`
+            `Updated ${timeOf(new Date().toISOString())}${tokens}`
           firstLoad = false
         } catch (error) {
           // A bug drawing the page lands here too, so it's logged.
