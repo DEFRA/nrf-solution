@@ -34,13 +34,18 @@ The agent that wrote the code must not run these steps itself: its context is lo
 7. Output a structured report grouped by file. Within each file, group findings by severity:
    - **Blocker** — violates a project rule and must be fixed before merge
    - **Suggestion** — improvement that would be good to address but is not a rule violation
+   - **Nit** — minor and cosmetic (formatting, word choice, ordering). Report nits: each one points to a lint setting or rule that is missing
 
-8. **Feed findings back into the rules.** Always do this, even when the findings are all Suggestions, and even if the rules loaded in step 1 already seem complete. For each finding, ask: "Would a rule in `.ai/rules/` have prevented this reaching a PR?"
-   - Only capture recurring, generalisable problems. Ignore unique, one-off or edge cases, and anything specific to a single file or feature.
-   - If a finding is a Suggestion or Blocker that no existing rule covers, or an existing rule is too vague/ambiguous to have prevented it, update the relevant file in `.ai/rules/` (`javascript.md`, `tests.md`, `html.md`, `styles.md`), following that file's existing style, section structure and level of detail. Add to or tighten an existing rule rather than duplicating it. Keep each rule short, imperative and checkable, with a brief example only if it removes ambiguity.
-   - If a new rule file is genuinely needed, create it and link it from `.ai/rules/index.md`.
-   - Do not weaken or remove existing rules, and do not add rules for findings you are unsure are real problems.
-   - Make the edits directly in the working tree of the nrf-solution repo (do not commit or push) so the user can review them in the diff.
+8. **Note rule gaps; don't edit the rules.** For each finding, ask: "Would a lint setting, or a rule in `.ai/rules/`, have prevented this reaching here?" List the answers under "Rule gaps" in the report, but don't edit `.ai/rules/` or any lint config. One review sees one change, and a rule written from it tends to patch an edge case. Rule changes are made periodically from the findings of many reviews (`npm run update-rules` in `.ai/pr-review`), where recurring themes show.
+   - Only list recurring, generalisable problems. Leave out one-offs and anything specific to a single file or feature.
+   - Prefer a lint setting to a written rule wherever a tool can catch the problem, and always for style nits: name the tool, setting and value (for example ESLint `prefer-const`: `error`).
+   - Otherwise, say whether no rule covers it or an existing rule is too vague to have prevented it, name the rule file and heading, and give the wording you'd suggest.
+   - Edit the rules only if the user asks you to.
+
+9. **Record the findings** in the team's review insights, unless the caller says not to. A problem found while coding was still missed by whoever wrote the code, so it counts as much as one found in a PR. Run this even when there are no findings: a clean review counts too.
+   - Classify each finding as [classify.md](../../pr-review/prompts/classify.md) describes. For `category`, reuse one that `node .ai/pr-review/scripts/record-findings.js --categories` lists if it fits.
+   - From the nrf-solution root, pipe JSON to `node .ai/pr-review/scripts/record-findings.js`: `{ "repo": "nrf-frontend", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "detectedBy", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
+   - If it lists invalid fields, fix them and run it again. If it says it's time to update the rules, add that line to the end of the report.
 
 ## Output format
 
@@ -54,20 +59,23 @@ For each file with findings:
 
 **Suggestions**
 - Line 10: function `doThing` has 4 primitive params — consider using an object param
+
+**Nits**
+- Line 3: imports aren't grouped as the other files group them
 ```
 
 If a file has no findings, omit it from the report.
 
-After the per-file findings, if any rules were updated in step 8, add a section:
+After the per-file findings, if step 8 found any rule gaps, add a section (omit it if there are none):
 
 ```
-### Rule updates
-- .ai/rules/javascript.md: added "<short rule summary>" (prevents: <finding>)
+### Rule gaps
+- Lint: nrf-frontend ESLint `import/order`: `error` (would prevent: <finding>)
+- Missing rule: tests.md > Fixtures: "<suggested wording>" (would prevent: <finding>)
+- Unclear rule: javascript.md > Logging: "<suggested rewording>" (would prevent: <finding>)
 ```
 
-If no rule changes were warranted, omit this section.
-
-End with a one-line summary: total files reviewed, total blockers, total suggestions, total rules updated.
+End with a one-line summary: total files reviewed, total blockers, total suggestions, total nits, total rule gaps.
 
 ## Fixing findings
 
@@ -79,11 +87,11 @@ If a GitHub PR URL was provided, after outputting the report ask the user whethe
 
 1. Get the head commit: `gh pr view <url> --json headRefOid -q .headRefOid`.
 2. Work out each finding's line numbers in the **new** version of the file (the `+` side of `gh pr diff <url>`): take the hunk's `+start` and count down through context and `+` lines, skipping `-` lines. Re-check each number against the diff before posting. Anchor a multi-line finding with `start_line` and `line`; use `"side": "RIGHT"`.
-3. Post one review with all the comments: `gh api repos/<owner>/<repo>/pulls/<number>/reviews --method POST --input -`, with `commit_id`, `event: "COMMENT"` (never `APPROVE` or `REQUEST_CHANGES`), a one-line `body` with the totals, and a `comments` array of `{ path, line, start_line?, side, body }`. Start each comment body with `**Blocker:**` or `**Suggestion:**`.
+3. Post one review with all the comments: `gh api repos/<owner>/<repo>/pulls/<number>/reviews --method POST --input -`, with `commit_id`, `event: "COMMENT"` (never `APPROVE` or `REQUEST_CHANGES`), a one-line `body` starting `🤖 Review agent:` followed by the totals (the PR review bridge in `.ai/pr-review` uses this prefix to tell agent reviews from your own), and a `comments` array of `{ path, line, start_line?, side, body }`. Start each comment body with `🤖 **Blocker:**`, `🤖 **Suggestion:**` or `🤖 **Nit:**`.
 4. A finding that has no line in the diff (for example a missing file or a lint failure) goes in the review `body` instead.
 
 > **Note:** `gh` may only be used for `gh pr diff`, `gh pr view --json headRefOid`, and `gh api` calls to the PR's `reviews` and `comments` endpoints (posting, and deleting a comment you posted by mistake). Do not use any other `gh` subcommands (e.g. `gh pr create`, `gh pr merge`, `gh issue`).
 
 ## Subagent behaviour
 
-If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Rule updates" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
+If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Rule gaps" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.

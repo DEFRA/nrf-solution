@@ -1,0 +1,916 @@
+import assert from 'node:assert/strict'
+import { describe, it, mock } from 'node:test'
+
+import { createJobStore } from '../src/jobs.js'
+import {
+  addressActions,
+  addressedMessage,
+  createOwnPullRequests,
+  isReadyToMerge,
+  newThreads
+} from '../src/own-prs.js'
+import {
+  backendRepo,
+  blockerFinding,
+  branchName,
+  conflictFile,
+  failedLog,
+  frontendPath,
+  headSha,
+  heldQueue,
+  journeyTestsCheck,
+  messageTs,
+  myLogin,
+  otherReviewerLogin,
+  passingChecks,
+  prDetails,
+  pullRequest,
+  pushedSha,
+  repoPaths,
+  reviewThread,
+  reviewerLogin,
+  silentLogger,
+  slackScopeError,
+  sonarIssue,
+  sonarProject,
+  staticChecks,
+  strangerLogin
+} from './fixtures.js'
+
+// The thread the PR was linked in, which a reply in it isn't.
+const parentTs = '1765870000.000100'
+
+describe('isReadyToMerge', () => {
+  const view = {
+    reviewDecision: 'APPROVED',
+    mergeStateStatus: 'CLEAN',
+    checks: passingChecks
+  }
+  const ready = (fields) =>
+    isReadyToMerge({ view: { ...view, ...fields }, waitingThreads: 0 })
+
+  it('is ready when approved, with no thread waiting for you and checks passing', () => {
+    assert.equal(ready({}), true)
+  })
+
+  it('is ready in a repo with no checks', () => {
+    assert.equal(ready({ checks: { ...passingChecks, state: 'none' } }), true)
+  })
+
+  it('is not ready while a thread is waiting for your answer', () => {
+    assert.equal(isReadyToMerge({ view, waitingThreads: 1 }), false)
+  })
+
+  it('is not ready while GitHub blocks the merge', () => {
+    assert.equal(ready({ mergeStateStatus: 'BLOCKED' }), false)
+  })
+
+  it('is not ready while any check is running or failing, SonarCloud included', () => {
+    for (const state of ['pending', 'failing']) {
+      assert.equal(ready({ checks: { ...passingChecks, state } }), false)
+    }
+  })
+
+  it('is not ready until the checks have been read', () => {
+    assert.equal(ready({ checks: undefined }), false)
+  })
+
+  it('is not ready before approval', () => {
+    assert.equal(ready({ reviewDecision: 'REVIEW_REQUIRED' }), false)
+  })
+
+  it("is not ready while another reviewer's comments are open, though one approved", () => {
+    const reviews = [
+      {
+        reviewer: reviewerLogin,
+        kind: 'human',
+        state: 'APPROVED',
+        comments: 0
+      },
+      {
+        reviewer: otherReviewerLogin,
+        kind: 'human',
+        state: 'COMMENTED',
+        comments: 2,
+        openThreads: 2
+      }
+    ]
+    assert.equal(ready({ reviews }), false)
+  })
+
+  it("is ready when the approver's own comments are still open", () => {
+    const reviews = [
+      {
+        reviewer: reviewerLogin,
+        kind: 'human',
+        state: 'APPROVED',
+        comments: 3,
+        openThreads: 3
+      }
+    ]
+    assert.equal(ready({ reviews }), true)
+  })
+})
+
+describe('newThreads', () => {
+  it('leaves out threads already addressed', () => {
+    const threads = [
+      reviewThread({ id: 'T1', authors: [reviewerLogin] }),
+      reviewThread({ id: 'T2', authors: [otherReviewerLogin] })
+    ]
+
+    const waiting = newThreads({ threads, handled: [20], myLogin })
+
+    assert.deepEqual(
+      waiting.map(({ id }) => id),
+      ['T1']
+    )
+  })
+})
+
+describe('addressActions', () => {
+  const threads = [
+    reviewThread({ id: 'T1', authors: [reviewerLogin] }),
+    reviewThread({ id: 'T2', authors: [otherReviewerLogin] }),
+    reviewThread({ id: 'T3', authors: [otherReviewerLogin] })
+  ]
+  const threadLocation = {
+    path: blockerFinding.file,
+    line: blockerFinding.line
+  }
+
+  it('replies to fixed and answered threads, and leaves the rest for you', () => {
+    const { actions, needsYou } = addressActions({
+      decisions: [
+        { id: 'T1', status: 'fixed', reply: 'Passed the error.' },
+        { id: 'T2', status: 'answered', reply: 'It is logged upstream.' },
+        { id: 'T3', status: 'needs-you', reply: 'Change of scope?' }
+      ],
+      threads,
+      headSha: pushedSha
+    })
+
+    assert.deepEqual(
+      actions.map(({ thread: { id }, body, fixed }) => ({ id, body, fixed })),
+      [
+        {
+          id: 'T1',
+          body: '🤖 Fixed in `bbbbbbb`: Passed the error.',
+          fixed: true
+        },
+        { id: 'T2', body: '🤖 It is logged upstream.', fixed: false }
+      ]
+    )
+    assert.deepEqual(needsYou, [
+      { ...threadLocation, reply: 'Change of scope?' }
+    ])
+  })
+
+  it('keeps the first decision on a thread, and ignores made-up threads', () => {
+    const { actions } = addressActions({
+      decisions: [
+        { id: 'T1', status: 'answered', reply: 'First' },
+        { id: 'T1', status: 'fixed', reply: 'Second' },
+        { id: 'T9', status: 'fixed', reply: 'Made up' }
+      ],
+      threads: threads.slice(0, 1),
+      headSha: pushedSha
+    })
+
+    assert.deepEqual(
+      actions.map(({ body }) => body),
+      ['🤖 First']
+    )
+  })
+
+  it('leaves a thread with no decision for you', () => {
+    const { actions, needsYou } = addressActions({
+      decisions: [],
+      threads: threads.slice(0, 1),
+      headSha: pushedSha
+    })
+
+    assert.equal(actions.length, 0)
+    assert.match(needsYou[0].reply, /No decision/)
+  })
+})
+
+describe('addressedMessage', () => {
+  const message = (mentions) =>
+    addressedMessage({
+      pr: pullRequest,
+      mentions,
+      done: { fixed: 2, answered: 1, skipped: 0 },
+      headSha: pushedSha,
+      pushed: true
+    })
+
+  it('links the PR, names the commit and tags the reviewers', () => {
+    assert.equal(
+      message([{ text: '<@U1>' }, { text: '<@U2>' }]),
+      `Comments on <${pullRequest.url}|nrf-frontend#412> addressed in \`bbbbbbb\` (2 fixed, 1 answered). <@U1> <@U2> ready for another look.`
+    )
+  })
+
+  it("names anyone it can't tag, and asks them to set their GitHub name", () => {
+    const text = message([
+      { text: '<@U1>' },
+      { text: 'bob-gh', unmatched: true }
+    ])
+
+    assert.match(text, /<@U1> bob-gh ready for another look\./)
+    assert.match(
+      text,
+      /Couldn't tag bob-gh: set the name on your GitHub profile to your Slack name/
+    )
+  })
+})
+
+describe('createOwnPullRequests', () => {
+  const view = {
+    headSha,
+    branch: branchName,
+    baseBranch: 'main',
+    isFromFork: false,
+    reviewDecision: 'REVIEW_REQUIRED',
+    mergeStateStatus: 'BLOCKED'
+  }
+
+  const setUp = ({
+    threads = [reviewThread({ id: 'T1', authors: [reviewerLogin] })],
+    decisions = [{ id: 'T1', status: 'fixed', reply: 'Passed the error.' }],
+    pushed = pushedSha,
+    pullRequestView = view,
+    autoAddress = false,
+    replyInThread = mock.fn(async () => {}),
+    sonarIssues = [sonarIssue],
+    fixResult = {
+      summary: 'Used a Set.',
+      fixed: [sonarIssue.key],
+      notFixed: []
+    },
+    updateBranch = async () => {},
+    conflicts = [],
+    markers = [],
+    resolved = { summary: 'Kept both changes.', resolved: true }
+  } = {}) => {
+    const jobs = createJobStore({ reports: [] })
+    const job = jobs.add({
+      ...prDetails,
+      author: myLogin,
+      messageTs,
+      threadTs: parentTs,
+      status: 'yours'
+    })
+    const { tasks, enqueue } = heldQueue()
+    const github = {
+      fetchThreads: mock.fn(async () => threads),
+      fetchPullRequest: mock.fn(async () => pullRequestView),
+      replyToThread: mock.fn(async () => {}),
+      canPush: mock.fn(async ({ login }) => login !== strangerLogin),
+      updateBranch: mock.fn(updateBranch),
+      addDependsOn: mock.fn(async () => {}),
+      rerunJob: mock.fn(async () => {})
+    }
+    const workspace = {
+      checkOutBranch: mock.fn(async () => headSha),
+      pushBranch: mock.fn(async () => pushed),
+      mergeBase: mock.fn(async () => conflicts),
+      conflictMarkers: mock.fn(async () => markers)
+    }
+    const resolve = mock.fn(async () => resolved)
+    const address = mock.fn(async () => ({
+      summary: 'Passed the error; lint and tests pass.',
+      threads: decisions
+    }))
+    const checks = {
+      fetchIssues: mock.fn(async () => sonarIssues),
+      fetchLog: mock.fn(async () => failedLog),
+      fix: mock.fn(async () => fixResult)
+    }
+    const settings = { autoAddress }
+    const own = createOwnPullRequests({
+      jobs,
+      slack: { replyInThread },
+      people: { mention: async (login) => ({ text: `@${login}` }) },
+      settings,
+      logger: silentLogger,
+      myLogin,
+      pathOf: async (pr) => repoPaths.get(pr.repo),
+      enqueue,
+      github,
+      workspace,
+      address,
+      checks,
+      resolve
+    })
+    const runQueued = async () => {
+      while (tasks.length > 0) {
+        await tasks.shift()()
+      }
+    }
+    return {
+      jobs,
+      job,
+      own,
+      settings,
+      github,
+      workspace,
+      address,
+      checks,
+      resolve,
+      runQueued
+    }
+  }
+
+  it("records the comments' state on refresh, without addressing them when auto-address is off", async () => {
+    const { jobs, job, own, address, runQueued } = setUp()
+
+    await own.refresh({ job, view })
+    await runQueued()
+
+    assert.deepEqual(jobs.get(job.id).own, {
+      headSha,
+      total: 1,
+      resolved: 0,
+      unanswered: 1,
+      waiting: 1,
+      from: [reviewerLogin],
+      replied: 0,
+      repliedFrom: [],
+      readyToMerge: false
+    })
+    assert.equal(address.mock.callCount(), 0)
+  })
+
+  it('flags a PR ready to merge once approved with every thread resolved', async () => {
+    const { jobs, job, own } = setUp({
+      threads: [
+        reviewThread({ id: 'T1', authors: [reviewerLogin], isResolved: true })
+      ]
+    })
+
+    await own.refresh({
+      job,
+      view: {
+        ...view,
+        reviewDecision: 'APPROVED',
+        mergeStateStatus: 'CLEAN',
+        checks: passingChecks
+      }
+    })
+
+    assert.equal(jobs.get(job.id).own.readyToMerge, true)
+  })
+
+  it("flags a PR ready to merge once approved with threads you've replied to still open", async () => {
+    const { jobs, job, own } = setUp({
+      threads: [reviewThread({ id: 'T1', authors: [reviewerLogin, myLogin] })]
+    })
+
+    await own.refresh({
+      job,
+      view: {
+        ...view,
+        reviewDecision: 'APPROVED',
+        mergeStateStatus: 'CLEAN',
+        checks: passingChecks
+      }
+    })
+
+    assert.equal(jobs.get(job.id).own.readyToMerge, true)
+  })
+
+  it('addresses, pushes, replies and tells the reviewers in Slack', async () => {
+    const replyInThread = mock.fn(async () => {})
+    const { jobs, job, own, github, workspace, runQueued } = setUp({
+      autoAddress: true,
+      replyInThread
+    })
+
+    await own.refresh({ job, view })
+    await runQueued()
+
+    assert.deepEqual(workspace.checkOutBranch.mock.calls[0].arguments[0], {
+      pr: pullRequest,
+      path: frontendPath,
+      branch: branchName
+    })
+    assert.deepEqual(workspace.pushBranch.mock.calls[0].arguments[0], {
+      path: frontendPath,
+      branch: branchName,
+      startSha: headSha
+    })
+    assert.equal(
+      github.replyToThread.mock.calls[0].arguments[0].body,
+      '🤖 Fixed in `bbbbbbb`: Passed the error.'
+    )
+    const { threadTs, text } = replyInThread.mock.calls[0].arguments[0]
+    assert.equal(threadTs, parentTs)
+    assert.match(text, /@alice ready for another look/)
+    const updated = jobs.get(job.id)
+    assert.equal(updated.pendingAddress, undefined)
+    assert.equal(updated.lastAddress.fixed, 1)
+    assert.deepEqual(updated.handledComments, [10])
+  })
+
+  it('never addresses comments from outside the team', async () => {
+    const { job, own, address, runQueued } = setUp({
+      autoAddress: true,
+      threads: [
+        reviewThread({ id: 'T1', authors: [reviewerLogin, strangerLogin] })
+      ]
+    })
+
+    await own.refresh({ job, view })
+    own.queueAddress({ id: job.id })
+    await runQueued()
+
+    assert.equal(address.mock.callCount(), 0)
+  })
+
+  it("doesn't address a thread again once it's been handled", async () => {
+    const { job, own, address, runQueued } = setUp({
+      autoAddress: true,
+      decisions: [{ id: 'T1', status: 'needs-you', reply: 'Your call' }],
+      pushed: headSha
+    })
+
+    await own.refresh({ job, view })
+    await runQueued()
+    await own.refresh({ job, view })
+    await runQueued()
+
+    assert.equal(address.mock.callCount(), 1)
+  })
+
+  it('posts nothing if Claude says it fixed a thread but made no commit', async () => {
+    const { jobs, job, own, github, runQueued } = setUp({ pushed: headSha })
+
+    own.queueAddress({ id: job.id, headSha })
+    await runQueued()
+
+    assert.equal(github.replyToThread.mock.callCount(), 0)
+    assert.match(jobs.get(job.id).addressError, /no commit/)
+  })
+
+  it("doesn't retry automatically on the commit a manual run failed on", async () => {
+    const { jobs, job, own, settings, address, runQueued } = setUp({
+      pushed: headSha
+    })
+
+    await own.refresh({ job, view })
+    own.queueAddress({ id: job.id })
+    await runQueued()
+    settings.autoAddress = true
+    await own.refresh({ job: jobs.get(job.id), view })
+    await runQueued()
+
+    assert.equal(address.mock.callCount(), 1)
+  })
+
+  it("doesn't queue a second run while one is queued", async () => {
+    const { job, own, address, runQueued } = setUp({ autoAddress: true })
+
+    await own.refresh({ job, view })
+    await own.refresh({ job, view })
+    await runQueued()
+
+    assert.equal(address.mock.callCount(), 1)
+  })
+
+  describe('fixing failed checks', () => {
+    const resolvedThreads = [
+      reviewThread({ id: 'T1', authors: [reviewerLogin], isResolved: true })
+    ]
+    const failedView = {
+      ...view,
+      checks: {
+        state: 'failing',
+        failing: [staticChecks],
+        pending: [],
+        warnings: ['SonarCloud: 1 new issue'],
+        sonar: { project: sonarProject, pullRequest: 1, issues: 1 },
+        failedRuns: [{ name: staticChecks, jobId: 154203527654 }]
+      }
+    }
+    const setUpFailed = (options = {}) =>
+      setUp({
+        autoAddress: true,
+        threads: resolvedThreads,
+        pullRequestView: failedView,
+        ...options
+      })
+
+    it("gives Claude each failed job's log and SonarCloud's issues, then pushes", async () => {
+      const { jobs, job, own, github, checks, workspace, runQueued } =
+        setUpFailed()
+
+      await own.refresh({ job, view: failedView })
+      await runQueued()
+
+      assert.equal(
+        checks.fetchLog.mock.calls[0].arguments[0].jobId,
+        154203527654
+      )
+      assert.deepEqual(
+        checks.fix.mock.calls[0].arguments[0].problems.map(
+          ({ id, source }) => ({
+            id,
+            source
+          })
+        ),
+        [
+          { id: staticChecks, source: 'check' },
+          { id: sonarIssue.key, source: 'sonar' }
+        ]
+      )
+      assert.equal(workspace.pushBranch.mock.callCount(), 1)
+      assert.equal(github.replyToThread.mock.callCount(), 0)
+      const { lastChecksFix, checksFixing } = jobs.get(job.id)
+      assert.equal(checksFixing, undefined)
+      assert.equal(lastChecksFix.fixed, 1)
+      assert.equal(lastChecksFix.pushed, true)
+      assert.equal(lastChecksFix.attempt, 1)
+    })
+
+    it('leaves them with auto-fix off', async () => {
+      const { job, own, checks, runQueued } = setUpFailed({
+        autoAddress: false
+      })
+
+      await own.refresh({ job, view: failedView })
+      await runQueued()
+
+      assert.equal(checks.fix.mock.callCount(), 0)
+    })
+
+    it('waits for every check to finish', async () => {
+      const { job, own, checks, runQueued } = setUpFailed()
+      const running = {
+        ...failedView,
+        checks: { ...failedView.checks, pending: [journeyTestsCheck] }
+      }
+
+      await own.refresh({ job, view: running })
+      await runQueued()
+
+      assert.equal(checks.fix.mock.callCount(), 0)
+    })
+
+    it('addresses comments first, and fixes checks on a later refresh', async () => {
+      const { job, own, address, checks, runQueued } = setUpFailed({
+        threads: [reviewThread({ id: 'T1', authors: [reviewerLogin] })]
+      })
+
+      await own.refresh({ job, view: failedView })
+      await runQueued()
+
+      assert.equal(address.mock.callCount(), 1)
+      assert.equal(checks.fix.mock.callCount(), 0)
+    })
+
+    it('tries once per commit, and twice in a row at most on commits its fixes pushed', async () => {
+      const { jobs, job, own, github, checks, workspace, runQueued } =
+        setUpFailed()
+      const secondPush = 'c'.repeat(40)
+      const refreshAt = async ({ head, pushes }) => {
+        github.fetchPullRequest.mock.mockImplementation(async () => ({
+          ...failedView,
+          headSha: head
+        }))
+        workspace.checkOutBranch.mock.mockImplementation(async () => head)
+        workspace.pushBranch.mock.mockImplementation(async () => pushes)
+        await own.refresh({
+          job: jobs.get(job.id),
+          view: { ...failedView, headSha: head }
+        })
+        await runQueued()
+      }
+
+      await refreshAt({ head: headSha, pushes: pushedSha })
+      await refreshAt({ head: headSha, pushes: pushedSha })
+      await refreshAt({ head: pushedSha, pushes: secondPush })
+      await refreshAt({ head: secondPush, pushes: 'd'.repeat(40) })
+
+      assert.equal(checks.fix.mock.callCount(), 2)
+      assert.equal(jobs.get(job.id).lastChecksFix.attempt, 2)
+    })
+
+    describe('journey tests that need another PR', () => {
+      const journeyTests = journeyTestsCheck
+      const backendPr = 'https://github.com/DEFRA/nrf-backend/pull/441'
+      const journeyView = {
+        ...failedView,
+        checks: {
+          state: 'failing',
+          failing: [journeyTests],
+          pending: [],
+          failedRuns: [{ name: journeyTests, jobId: 7 }]
+        }
+      }
+      const setUpJourney = ({ dependsOn = [backendPr], ...options } = {}) => {
+        const setup = setUpFailed({
+          pullRequestView: journeyView,
+          pushed: headSha,
+          fixResult: {
+            summary: 'The page needs the backend endpoint.',
+            fixed: [journeyTests],
+            notFixed: [],
+            dependsOn
+          },
+          ...options
+        })
+        setup.jobs.add({
+          ...prDetails,
+          pr: {
+            ...pullRequest,
+            repo: backendRepo,
+            number: 441,
+            url: backendPr
+          },
+          author: myLogin,
+          status: 'yours'
+        })
+        return setup
+      }
+
+      it('adds a Depends-On for one of your open PRs and re-runs the tests', async () => {
+        const { jobs, job, own, github, checks, runQueued } = setUpJourney()
+
+        await own.refresh({ job, view: journeyView })
+        await runQueued()
+
+        assert.deepEqual(
+          checks.fix.mock.calls[0].arguments[0].related.map(({ url }) => url),
+          [backendPr]
+        )
+        assert.deepEqual(github.addDependsOn.mock.calls[0].arguments[0], {
+          pr: pullRequest,
+          urls: [backendPr]
+        })
+        assert.deepEqual(github.rerunJob.mock.calls[0].arguments[0], {
+          pr: pullRequest,
+          jobId: 7
+        })
+        const last = jobs.get(job.id).lastChecksFix
+        assert.deepEqual(last.dependsOnAdded, [backendPr])
+        assert.equal(jobs.get(job.id).checksFixError, undefined)
+      })
+
+      it("never adds a PR it wasn't offered", async () => {
+        const { job, own, github, runQueued } = setUpJourney({
+          dependsOn: ['https://github.com/someone/else/pull/1']
+        })
+
+        await own.refresh({ job, view: journeyView })
+        await runQueued()
+
+        assert.equal(github.addDependsOn.mock.callCount(), 0)
+      })
+
+      it("doesn't re-run the tests when a pushed fix runs them anyway", async () => {
+        const { job, own, github, runQueued } = setUpJourney({
+          pushed: pushedSha
+        })
+
+        await own.refresh({ job, view: journeyView })
+        await runQueued()
+
+        assert.equal(github.addDependsOn.mock.callCount(), 1)
+        assert.equal(github.rerunJob.mock.callCount(), 0)
+      })
+    })
+
+    it('lists the problems it left, with why', async () => {
+      const { jobs, job, own, runQueued } = setUpFailed({
+        pushed: headSha,
+        fixResult: {
+          summary: 'Left it.',
+          fixed: [],
+          notFixed: [
+            { id: sonarIssue.key, reason: 'It would change behaviour.' }
+          ]
+        }
+      })
+
+      await own.refresh({ job, view: failedView })
+      await runQueued()
+
+      assert.deepEqual(jobs.get(job.id).lastChecksFix.notFixed, [
+        {
+          what: `SonarCloud: ${sonarIssue.file}:${sonarIssue.line}: ${sonarIssue.message}`,
+          reason: 'It would change behaviour.'
+        }
+      ])
+    })
+
+    it('records a failure when Claude says it fixed one but made no commit', async () => {
+      const { jobs, job, own, runQueued } = setUpFailed({ pushed: headSha })
+
+      await own.refresh({ job, view: failedView })
+      await runQueued()
+
+      assert.match(jobs.get(job.id).checksFixError, /no commit/)
+    })
+  })
+
+  describe('bringing a PR up to date with main', () => {
+    const resolvedThreads = [
+      reviewThread({ id: 'T1', authors: [reviewerLogin], isResolved: true })
+    ]
+    const behind = { ...view, mergeStateStatus: 'BEHIND' }
+    const conflicting = { ...view, mergeStateStatus: 'DIRTY' }
+    const setUpBehind = ({ at = behind, ...options } = {}) =>
+      setUp({
+        autoAddress: true,
+        threads: resolvedThreads,
+        pullRequestView: at,
+        ...options
+      })
+
+    it('has GitHub update a branch that is only behind', async () => {
+      const { jobs, job, own, github, workspace, runQueued } = setUpBehind()
+
+      await own.refresh({ job, view: behind })
+      await runQueued()
+
+      assert.deepEqual(github.updateBranch.mock.calls[0].arguments[0], {
+        pr: pullRequest,
+        headSha
+      })
+      assert.equal(workspace.checkOutBranch.mock.callCount(), 0)
+      assert.equal(jobs.get(job.id).lastBranchUpdate.pushed, true)
+    })
+
+    it('merges locally when GitHub refuses, and pushes a clean merge', async () => {
+      const { jobs, job, own, workspace, resolve, runQueued } = setUpBehind({
+        updateBranch: async () => {
+          throw new Error('HTTP 422: merge conflict')
+        }
+      })
+
+      await own.refresh({ job, view: behind })
+      await runQueued()
+
+      assert.deepEqual(workspace.mergeBase.mock.calls[0].arguments[0], {
+        path: frontendPath,
+        base: 'main'
+      })
+      assert.equal(resolve.mock.callCount(), 0)
+      assert.equal(workspace.pushBranch.mock.callCount(), 1)
+      assert.equal(jobs.get(job.id).lastBranchUpdate.headSha, pushedSha)
+    })
+
+    it('has Claude resolve conflicts, then pushes the merge', async () => {
+      const conflicts = ['src/server/auth/sign-out.js']
+      const { jobs, job, own, github, resolve, workspace, runQueued } =
+        setUpBehind({ at: conflicting, conflicts })
+
+      await own.refresh({ job, view: conflicting })
+      await runQueued()
+
+      assert.equal(github.updateBranch.mock.callCount(), 0)
+      assert.deepEqual(resolve.mock.calls[0].arguments[0].files, conflicts)
+      assert.equal(workspace.pushBranch.mock.callCount(), 1)
+      assert.deepEqual(jobs.get(job.id).lastBranchUpdate.conflicts, conflicts)
+    })
+
+    it("pushes nothing when Claude can't resolve the conflicts", async () => {
+      const { jobs, job, own, workspace, runQueued } = setUpBehind({
+        at: conflicting,
+        conflicts: [conflictFile],
+        resolved: { summary: 'Both rewrote the handler.', resolved: false }
+      })
+
+      await own.refresh({ job, view: conflicting })
+      await runQueued()
+
+      assert.equal(workspace.pushBranch.mock.callCount(), 0)
+      const update = jobs.get(job.id).lastBranchUpdate
+      assert.equal(update.pushed, false)
+      assert.equal(update.summary, 'Both rewrote the handler.')
+    })
+
+    it('pushes nothing with conflict markers left in', async () => {
+      const { jobs, job, own, workspace, runQueued } = setUpBehind({
+        at: conflicting,
+        conflicts: [conflictFile],
+        markers: ['a.js:3']
+      })
+
+      await own.refresh({ job, view: conflicting })
+      await runQueued()
+
+      assert.equal(workspace.pushBranch.mock.callCount(), 0)
+      assert.match(jobs.get(job.id).branchUpdateError, /a\.js:3/)
+    })
+
+    it('tries once per head commit, and only with auto-fix on', async () => {
+      const { jobs, job, own, settings, github, runQueued } = setUpBehind({
+        autoAddress: false
+      })
+
+      await own.refresh({ job, view: behind })
+      settings.autoAddress = true
+      await own.refresh({ job: jobs.get(job.id), view: behind })
+      await runQueued()
+      await own.refresh({ job: jobs.get(job.id), view: behind })
+      await runQueued()
+
+      assert.equal(github.updateBranch.mock.callCount(), 1)
+    })
+  })
+
+  it('refuses to push to the base branch', async () => {
+    const { jobs, job, own, workspace, runQueued } = setUp({
+      pullRequestView: { ...view, branch: 'main' }
+    })
+
+    own.queueAddress({ id: job.id, headSha })
+    await runQueued()
+
+    assert.equal(workspace.checkOutBranch.mock.callCount(), 0)
+    assert.match(jobs.get(job.id).addressError, /base branch/)
+  })
+
+  it("stops if the branch isn't at the PR's head", async () => {
+    const { jobs, job, own, workspace, address, runQueued } = setUp()
+    workspace.checkOutBranch.mock.mockImplementation(async () => pushedSha)
+
+    own.queueAddress({ id: job.id, headSha })
+    await runQueued()
+
+    assert.equal(address.mock.callCount(), 0)
+    assert.match(jobs.get(job.id).addressError, /PR's head/)
+  })
+
+  it("refuses to push a fork's branch", async () => {
+    const { jobs, job, own, workspace, runQueued } = setUp({
+      pullRequestView: { ...view, isFromFork: true }
+    })
+
+    own.queueAddress({ id: job.id, headSha })
+    await runQueued()
+
+    assert.equal(workspace.checkOutBranch.mock.callCount(), 0)
+    assert.match(jobs.get(job.id).addressError, /fork/)
+  })
+
+  it('records a Slack failure without failing the replies', async () => {
+    const replyInThread = mock.fn(async () => {
+      throw slackScopeError()
+    })
+    const { jobs, job, own, runQueued } = setUp({ replyInThread })
+
+    own.queueAddress({ id: job.id, headSha })
+    await runQueued()
+
+    const updated = jobs.get(job.id)
+    assert.equal(updated.addressError, undefined)
+    assert.equal(updated.lastAddress.slackError, 'missing_scope')
+  })
+
+  it('skips a reply GitHub will never take, rather than getting stuck', async () => {
+    const { jobs, job, own, github, runQueued } = setUp()
+    github.replyToThread.mock.mockImplementation(async () => {
+      throw new Error('gh api exited 1: HTTP 404: Not Found')
+    })
+
+    own.queueAddress({ id: job.id, headSha })
+    await runQueued()
+
+    const updated = jobs.get(job.id)
+    assert.equal(updated.pendingAddress, undefined)
+    assert.equal(updated.lastAddress.skipped, 1)
+  })
+
+  it('posts the remaining replies without repeating any on Post replies', async () => {
+    const { jobs, job, own, github, runQueued } = setUp({
+      threads: [
+        reviewThread({ id: 'T1', authors: [reviewerLogin] }),
+        reviewThread({ id: 'T2', authors: [otherReviewerLogin] })
+      ],
+      decisions: [
+        { id: 'T1', status: 'fixed', reply: 'Done.' },
+        { id: 'T2', status: 'answered', reply: 'Kept as is.' }
+      ]
+    })
+    github.replyToThread.mock.mockImplementation(async ({ thread }) => {
+      if (thread.id === 'T2') throw new Error('HTTP 502')
+    })
+
+    own.queueAddress({ id: job.id, headSha })
+    await runQueued()
+    github.replyToThread.mock.mockImplementation(async () => {})
+    await own.postAddress({ id: job.id })
+
+    const repliedTo = github.replyToThread.mock.calls.map(
+      ({ arguments: [{ thread }] }) => thread.id
+    )
+    assert.deepEqual(repliedTo, ['T1', 'T2', 'T2'])
+    const { lastAddress } = jobs.get(job.id)
+    assert.equal(lastAddress.fixed, 1)
+    assert.equal(lastAddress.answered, 1)
+  })
+})

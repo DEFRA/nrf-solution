@@ -1,0 +1,565 @@
+import assert from 'node:assert/strict'
+
+import { after, afterEach, before, describe, it, mock } from 'node:test'
+
+import { createJobStore } from '../src/jobs.js'
+import { AnalysisRefused } from '../src/rules-apply.js'
+import {
+  INSIGHTS_PAGE_FILE,
+  isTrustedRequest,
+  PAGE_FILE,
+  startWebServer
+} from '../src/web.js'
+import {
+  allSettingsOff,
+  analysisId,
+  messageTs,
+  prDetails,
+  pushedSha,
+  silentLogger,
+  staleAnalysisId
+} from './fixtures.js'
+
+const port = 40_000 + Math.floor(Math.random() * 20_000)
+const base = `http://127.0.0.1:${port}`
+const token = 'a'.repeat(48)
+const host = `localhost:${port}`
+
+const followUp = 'new-commits'
+
+describe('isTrustedRequest', () => {
+  const trusted = { host, origin: `http://${host}`, 'x-pr-review-token': token }
+
+  it('trusts a request from its own page with the token', () => {
+    assert.equal(
+      isTrustedRequest({ request: { headers: trusted }, port, token }),
+      true
+    )
+  })
+
+  it('rejects a request without the token', () => {
+    const headers = { ...trusted, 'x-pr-review-token': undefined }
+
+    assert.equal(isTrustedRequest({ request: { headers }, port, token }), false)
+  })
+
+  it('rejects a request from another website', () => {
+    const headers = { ...trusted, origin: 'https://evil.example' }
+
+    assert.equal(isTrustedRequest({ request: { headers }, port, token }), false)
+  })
+
+  it('rejects a request for another host name (DNS rebinding)', () => {
+    const headers = { ...trusted, host: `evil.example:${port}` }
+
+    assert.equal(isTrustedRequest({ request: { headers }, port, token }), false)
+  })
+})
+
+describe('startWebServer', () => {
+  const logger = silentLogger
+  const onDecision = mock.fn(async () => {})
+  const onPost = mock.fn(async () => {})
+  const onRecheck = mock.fn(() => {})
+  const onSkipFollowUp = mock.fn(async () => {})
+  const onAddress = mock.fn(() => {})
+  const onSettingsChange = mock.fn(async () => {})
+  const report = { findings: 0, reviews: 0, codingReviews: 0 }
+  const insightsReport = mock.fn(async () => report)
+  const idleAnalysis = {
+    status: 'idle',
+    error: null,
+    since: null,
+    step: null,
+    analysis: null
+  }
+  const analysisState = { ...idleAnalysis }
+  const rulesAnalysis = {
+    state: async () => analysisState,
+    start: mock.fn(() => analysisState.status === 'idle'),
+    apply: mock.fn(async ({ id }) => {
+      if (id !== analysisId) {
+        throw new AnalysisRefused('A newer analysis has finished.')
+      }
+    })
+  }
+  const initialSettings = allSettingsOff
+  const settings = { ...initialSettings }
+  let server
+  let store
+  let job
+  let pageToken
+
+  before(async () => {
+    store = createJobStore({ reports: [] })
+    job = store.add({ ...prDetails, messageTs })
+    server = await startWebServer({
+      store,
+      port,
+      pageFile: PAGE_FILE,
+      onDecision,
+      onPost,
+      onRecheck,
+      onSkipFollowUp,
+      onAddress,
+      settings,
+      onSettingsChange,
+      insightsPageFile: INSIGHTS_PAGE_FILE,
+      insightsReport,
+      rulesAnalysis,
+      logger
+    })
+    const page = await (await fetch(`${base}/`)).text()
+    pageToken = /const TOKEN = '(\w+)'/.exec(page)[1]
+  })
+
+  afterEach(() => {
+    Object.assign(settings, initialSettings)
+    Object.assign(analysisState, idleAnalysis)
+  })
+
+  after(async () => {
+    server.close()
+  })
+
+  const authed = ({ path, ...options }) =>
+    fetch(`${base}${path}`, {
+      ...options,
+      headers: { 'x-pr-review-token': pageToken }
+    })
+
+  it('serves the page with a token', () => {
+    assert.match(pageToken, /^[0-9a-f]{48}$/)
+  })
+
+  it('serves the tab icon', async () => {
+    const response = await fetch(`${base}/favicon.svg`)
+
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type'), /image\/svg\+xml/)
+  })
+
+  it('serves the Insights page with the same token, and the styles and script every page shares', async () => {
+    const insightsPage = await (await fetch(`${base}/insights`)).text()
+    const styles = await fetch(`${base}/common.css`)
+    const script = await fetch(`${base}/common.js`)
+
+    assert.ok(insightsPage.includes(`const TOKEN = '${pageToken}'`))
+    assert.equal(styles.status, 200)
+    assert.match(styles.headers.get('content-type'), /text\/css/)
+    assert.equal(script.status, 200)
+    assert.match(script.headers.get('content-type'), /text\/javascript/)
+  })
+
+  it('serves the rule recommendations report with the same token, linked from the Insights page', async () => {
+    const reportPage = await (await fetch(`${base}/rules-report`)).text()
+    const insightsPage = await (await fetch(`${base}/insights`)).text()
+
+    assert.ok(reportPage.includes(`const TOKEN = '${pageToken}'`))
+    assert.ok(insightsPage.includes('href="/rules-report"'))
+  })
+
+  it('links every page to the dashboard and the Insights page', async () => {
+    const pages = await Promise.all(
+      ['/', '/insights', '/rules-report'].map(async (path) =>
+        (await fetch(`${base}${path}`)).text()
+      )
+    )
+
+    for (const page of pages) {
+      assert.ok(page.includes('<a href="/insights"'))
+      assert.ok(page.includes('<a href="/"'))
+    }
+  })
+
+  it('refuses the insights without the token', async () => {
+    const response = await fetch(`${base}/api/insights`)
+
+    assert.equal(response.status, 403)
+  })
+
+  it('sends the insights report with the token', async () => {
+    const response = await authed({ path: '/api/insights' })
+
+    assert.deepEqual(await response.json(), report)
+  })
+
+  it('starts an analysis of the findings for rule changes, and sends where it stands', async () => {
+    const response = await authed({
+      path: '/api/rules-analysis',
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), idleAnalysis)
+    assert.equal(rulesAnalysis.start.mock.callCount(), 1)
+  })
+
+  it('refuses to start an analysis while one is waiting or running', async () => {
+    analysisState.status = 'running'
+
+    const response = await authed({
+      path: '/api/rules-analysis',
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+  })
+
+  it('sends where the analysis of the findings for rule changes stands', async () => {
+    const response = await authed({ path: '/api/rules-analysis' })
+
+    assert.deepEqual(await response.json(), idleAnalysis)
+  })
+
+  const applyAnalysis = (body) =>
+    authed({
+      path: '/api/rules-analysis/apply',
+      method: 'POST',
+      body: JSON.stringify(body)
+    })
+
+  it("starts applying the analysis named, and refuses one the bridge won't apply", async () => {
+    const applied = await applyAnalysis({ id: analysisId })
+    const refused = await applyAnalysis({ id: staleAnalysisId })
+
+    assert.equal(applied.status, 200)
+    assert.equal(refused.status, 409)
+    assert.match((await refused.json()).error, /newer analysis/)
+  })
+
+  it('sends a fault applying an analysis to the error handler, not as a refusal', async () => {
+    rulesAnalysis.apply.mock.mockImplementationOnce(async () => {
+      throw new Error('EACCES: permission denied')
+    })
+
+    const response = await applyAnalysis({ id: analysisId })
+
+    assert.equal(response.status, 500)
+  })
+
+  it('needs the id of the analysis to apply', async () => {
+    const response = await applyAnalysis({})
+
+    assert.equal(response.status, 400)
+  })
+
+  it('refuses the job list without the token', async () => {
+    const response = await fetch(`${base}/api/jobs`)
+
+    assert.equal(response.status, 403)
+  })
+
+  it('lists jobs with the token', async () => {
+    const { jobs, settings: current } = await (
+      await authed({ path: '/api/jobs' })
+    ).json()
+
+    assert.deepEqual(current, initialSettings)
+
+    assert.deepEqual(
+      jobs.map(({ id, status }) => ({ id, status })),
+      [{ id: job.id, status: 'pending' }]
+    )
+  })
+
+  it('turns auto-review on', async () => {
+    const response = await authed({
+      path: '/api/settings',
+      method: 'POST',
+      body: JSON.stringify({ autoReview: true })
+    })
+
+    assert.equal(response.status, 200)
+    assert.equal(settings.autoReview, true)
+  })
+
+  it('saves the settings when they change, for the next start', async () => {
+    onSettingsChange.mock.resetCalls()
+
+    await authed({
+      path: '/api/settings',
+      method: 'POST',
+      body: JSON.stringify({ autoReview: true })
+    })
+
+    assert.deepEqual(onSettingsChange.mock.calls[0].arguments[0], {
+      ...initialSettings,
+      autoReview: true
+    })
+  })
+
+  it('refuses a setting it does not know', async () => {
+    const response = await authed({
+      path: '/api/settings',
+      method: 'POST',
+      body: JSON.stringify({ autoReview: true, autoPost: true })
+    })
+
+    assert.equal(response.status, 400)
+    assert.equal(settings.autoReview, false)
+  })
+
+  it('refuses a setting that is not true or false', async () => {
+    const response = await authed({
+      path: '/api/settings',
+      method: 'POST',
+      body: JSON.stringify({ autoReview: 'yes' })
+    })
+
+    assert.equal(response.status, 400)
+    assert.equal(settings.autoReview, false)
+  })
+
+  it('refuses to change settings without the token', async () => {
+    const response = await fetch(`${base}/api/settings`, {
+      method: 'POST',
+      body: JSON.stringify({ autoReview: true })
+    })
+
+    assert.equal(response.status, 403)
+    assert.equal(settings.autoReview, false)
+  })
+
+  it('passes a Review decision on', async () => {
+    const response = await authed({
+      path: `/api/jobs/${job.id}/review`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 200)
+    assert.deepEqual(onDecision.mock.calls[0].arguments[0], {
+      id: job.id,
+      review: true
+    })
+  })
+
+  it('refuses a decision on a job that is no longer waiting', async () => {
+    store.update({ id: job.id, status: 'done' })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/skip`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+  })
+
+  it('passes Post comments on for a review not yet posted', async () => {
+    store.update({ id: job.id, status: 'done', posted: false })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/post`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 200)
+    assert.deepEqual(onPost.mock.calls[0].arguments[0], { id: job.id })
+  })
+
+  it('refuses Post comments for an unknown review', async () => {
+    const response = await authed({
+      path: '/api/jobs/no-such-job/post',
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 404)
+  })
+
+  it('refuses Post comments for a review with no findings', async () => {
+    store.update({ id: job.id, status: 'done', posted: undefined })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/post`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+  })
+
+  it('refuses Post comments for a review already posted', async () => {
+    store.update({ id: job.id, status: 'done', posted: true })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/post`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+  })
+
+  it('refuses Post comments while they are being posted', async () => {
+    store.update({ id: job.id, status: 'done', posted: false, posting: true })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/post`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+  })
+
+  it('passes Post comments on for a follow-up waiting to be posted', async () => {
+    store.update({
+      id: job.id,
+      status: 'done',
+      posted: true,
+      posting: false,
+      pendingFollowUp: { actions: [], findings: [] }
+    })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/post`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 200)
+    store.update({ id: job.id, pendingFollowUp: undefined })
+  })
+
+  it('reviews the new commits on a reviewed PR flagged for a follow-up', async () => {
+    onRecheck.mock.resetCalls()
+    store.update({
+      id: job.id,
+      status: 'done',
+      rechecking: undefined,
+      followUp,
+      followUpSeenHead: pushedSha
+    })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/review`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 200)
+    assert.deepEqual(onRecheck.mock.calls[0].arguments[0], {
+      id: job.id,
+      headSha: pushedSha
+    })
+  })
+
+  it('skips the new commits on a reviewed PR flagged for a follow-up', async () => {
+    store.update({
+      id: job.id,
+      status: 'done',
+      rechecking: undefined,
+      followUp
+    })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/skip`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 200)
+    assert.deepEqual(onSkipFollowUp.mock.calls[0].arguments[0], {
+      id: job.id
+    })
+    store.update({ id: job.id, followUp: undefined })
+  })
+
+  it('refuses to review the new commits while a check is running', async () => {
+    onRecheck.mock.resetCalls()
+    store.update({
+      id: job.id,
+      status: 'done',
+      rechecking: 'running',
+      followUp
+    })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/review`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+    assert.equal(onRecheck.mock.callCount(), 0)
+    store.update({ id: job.id, rechecking: undefined, followUp: undefined })
+  })
+
+  it('refuses Post follow-up while a re-check is running', async () => {
+    store.update({
+      id: job.id,
+      status: 'done',
+      rechecking: 'running',
+      pendingFollowUp: { actions: [], findings: [] }
+    })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/post`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+  })
+
+  it('passes Address comments on for one of your open PRs', async () => {
+    store.update({
+      id: job.id,
+      status: 'yours',
+      addressing: undefined,
+      pendingAddress: undefined
+    })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/address`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 200)
+    assert.deepEqual(onAddress.mock.calls[0].arguments[0], { id: job.id })
+  })
+
+  it("refuses Address comments on someone else's PR", async () => {
+    store.update({ id: job.id, status: 'done' })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/address`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+  })
+
+  it('refuses Address comments while addressing is under way', async () => {
+    store.update({ id: job.id, status: 'yours', addressing: 'running' })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/address`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 409)
+    store.update({ id: job.id, addressing: undefined })
+  })
+
+  it('passes Post replies on for replies waiting to be posted', async () => {
+    store.update({
+      id: job.id,
+      status: 'yours',
+      posting: false,
+      rechecking: undefined,
+      pendingAddress: { actions: [] }
+    })
+
+    const response = await authed({
+      path: `/api/jobs/${job.id}/post`,
+      method: 'POST'
+    })
+
+    assert.equal(response.status, 200)
+    store.update({ id: job.id, pendingAddress: undefined })
+  })
+
+  it('turns auto-address on', async () => {
+    const response = await authed({
+      path: '/api/settings',
+      method: 'POST',
+      body: JSON.stringify({ autoAddress: true })
+    })
+
+    assert.equal(response.status, 200)
+    assert.equal(settings.autoAddress, true)
+  })
+})

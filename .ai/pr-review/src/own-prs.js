@@ -1,0 +1,1025 @@
+import { checksPassed } from './checks.js'
+import {
+  addDependsOn,
+  fetchPullRequest,
+  rerunJob,
+  updateBranch
+} from './github-reviews.js'
+import { fetchFailedLog } from './check-logs.js'
+import { unresolvedBy } from './groups.js'
+import { addressComments, fixChecks, resolveConflicts } from './review.js'
+import { fetchSonarIssues } from './sonar.js'
+import {
+  canPush,
+  fetchThreads,
+  incomingComments,
+  isFromTeam,
+  replyToThread
+} from './threads.js'
+import {
+  checkOutBranch,
+  conflictMarkers,
+  mergeBase,
+  pushBranch
+} from './workspace.js'
+
+/** GitHub's merge states in which an approved PR can be merged. */
+const MERGEABLE_STATES = new Set(['CLEAN', 'HAS_HOOKS'])
+
+/** How long whether someone can push to a repo is remembered. */
+const TEAM_MAX_AGE_MS = 60 * 60 * 1000
+
+/** gh api's errors for a reply that can never be posted: the thread or comment has gone, or the PR is locked. */
+const UNDELIVERABLE = /HTTP (404|422)/
+
+/**
+ * @typedef {object} OwnPullRequestStatus
+ * @property {string} headSha - The PR's head commit at the last refresh
+ * @property {number} total - Threads others started on the PR
+ * @property {number} resolved - How many of them are resolved
+ * @property {number} unanswered - Unresolved threads waiting for an answer from you
+ * @property {number} waiting - Unanswered threads from the team the bridge hasn't addressed yet
+ * @property {string[]} from - Who started the unanswered threads
+ * @property {number} replied - Unresolved threads you've replied to, waiting for whoever started them to resolve them
+ * @property {string[]} repliedFrom - Who started those
+ * @property {boolean} readyToMerge - Approved, every thread resolved, and mergeable
+ */
+
+/**
+ * @typedef {object} AddressAction
+ * @property {import('./threads.js').AgentThread} thread - The thread
+ * @property {string} body - The reply to post
+ * @property {boolean} fixed - Whether the code was changed for it
+ * @property {boolean} [replied] - Set once the reply is posted
+ */
+
+/**
+ * @typedef {object} NeedsYou
+ * @property {string} path - The file the thread is on
+ * @property {number | null} line - Its line
+ * @property {string} reply - What you need to decide
+ */
+
+/**
+ * @typedef {object} AddressCounts
+ * @property {number} fixed - Threads fixed and replied to
+ * @property {number} answered - Threads answered without a change
+ * @property {number} skipped - Replies that couldn't be posted, such as to a deleted thread
+ */
+
+/**
+ * @typedef {object} PendingAddress
+ * @property {string} headSha - The commit pushed (or the branch's head, if nothing changed)
+ * @property {boolean} pushed - Whether any commits were pushed
+ * @property {string} summary - What was changed, and which checks ran
+ * @property {AddressAction[]} actions - Replies still to post
+ * @property {string[]} reviewers - Who to tag in Slack
+ * @property {NeedsYou[]} needsYou - Threads left for you to decide
+ * @property {number[]} handled - The last comment of each thread addressed, so it isn't addressed again
+ * @property {AddressCounts} done - Replies posted so far
+ * @property {boolean} [slackPosted] - Set once the Slack thread has been told
+ * @property {string} [slackError] - Why the Slack thread couldn't be told
+ */
+
+/**
+ * @typedef {AddressCounts & { headSha: string, pushed: boolean, summary: string, needsYou: NeedsYou[], slackError?: string, at: string }} LastAddress
+ */
+
+/** GitHub's merge states for a branch behind its base, or conflicting with it. */
+const OUT_OF_DATE = new Set(['BEHIND', 'DIRTY'])
+
+/**
+ * What the last run bringing a PR up to date with its base branch did.
+ * @typedef {object} LastBranchUpdate
+ * @property {string} triedOn - The PR's head commit it started from
+ * @property {string} headSha - The commit pushed (or the branch's head, if nothing changed)
+ * @property {boolean} pushed - Whether the branch was updated
+ * @property {string[]} conflicts - The files that conflicted, none if it merged cleanly
+ * @property {string} summary - What was done
+ * @property {string} at - When it finished (ISO)
+ */
+
+/** How many fixes in a row the bridge tries on commits its own fixes pushed. */
+const MAX_FIX_ATTEMPTS = 2
+
+/**
+ * What the last run fixing failed checks and SonarCloud's issues did.
+ * @typedef {object} LastChecksFix
+ * @property {string} triedOn - The commit the problems were found on
+ * @property {string} headSha - The commit pushed (or the branch's head, if nothing changed)
+ * @property {boolean} pushed - Whether any commits were pushed
+ * @property {number} attempt - How many fixes in a row this is, counting those on commits earlier fixes pushed
+ * @property {number} fixed - How many problems were fixed
+ * @property {Array<{ what: string, reason: string }>} notFixed - The problems left, and why
+ * @property {string[]} [dependsOnAdded] - PRs added to the description as Depends-On
+ * @property {string} summary - What was changed, and which checks ran
+ * @property {string} at - When it finished (ISO)
+ */
+
+/**
+ * A failed check or SonarCloud issue, as the fix is given it.
+ * @typedef {object} CheckProblem
+ * @property {string} id - The check's name, or SonarCloud's key for the issue
+ * @property {'check' | 'sonar'} source - A failed CI job, or a SonarCloud issue
+ * @property {string} what - How the dashboard names it
+ * @property {{ log: string } | import('./sonar.js').SonarIssue} details - What went wrong: the end of the job's log, or the issue
+ * @property {number} [jobId] - A failed CI job's ID, to re-run it
+ */
+
+/**
+ * What a run fixing a PR's checks did, counting only the problems it was
+ * given, and how many runs in a row this is on commits its fixes pushed.
+ * @param {{ job: import('./jobs.js').Job, headSha: string, pushedSha: string, dependsOnAdded: string[], result: import('./review.js').ChecksFixResult, problems: CheckProblem[] }} run - The PR's job, the commit fixed and the one pushed, the PRs now depended on, Claude's result, and the problems it was given
+ * @returns {LastChecksFix} The record
+ */
+function checksFixRecord({
+  job,
+  headSha,
+  pushedSha,
+  dependsOnAdded,
+  result,
+  problems
+}) {
+  const byId = new Map(problems.map((problem) => [problem.id, problem]))
+  const last = job.lastChecksFix
+  return {
+    triedOn: headSha,
+    headSha: pushedSha,
+    pushed: pushedSha !== headSha,
+    dependsOnAdded,
+    attempt: last?.headSha === headSha ? last.attempt + 1 : 1,
+    fixed: result.fixed.filter((id) => byId.has(id)).length,
+    notFixed: result.notFixed
+      .filter(({ id }) => byId.has(id))
+      .map(({ id, reason }) => ({ what: byId.get(id).what, reason })),
+    summary: result.summary,
+    at: new Date().toISOString()
+  }
+}
+
+/**
+ * @param {string} sha - A commit SHA
+ * @returns {string} Its short form
+ */
+const short = (sha) => sha.slice(0, 7)
+
+/**
+ * Whether one of your PRs can be merged: approved, with no thread waiting for
+ * your answer, GitHub's required checks passing, and every check passed too
+ * (journey tests, and SonarCloud's quality gate). Threads you've replied to
+ * don't hold it back if whoever started them has approved: GitHub doesn't
+ * require them resolved. Those from a reviewer who hasn't approved do: one
+ * reviewer's approval doesn't settle another's comments. Unread checks mean
+ * not ready.
+ * @param {{ view: { reviewDecision?: string | null, mergeStateStatus?: string | null, checks?: import('./checks.js').Checks, reviews?: import('./github-reviews.js').PeerReview[] }, waitingThreads: number }} pr - The PR as GitHub has it, with its checks and reviews, and how many unresolved threads others started are waiting for your answer
+ * @returns {boolean} Whether it's ready to merge
+ */
+export const isReadyToMerge = ({ view, waitingThreads }) =>
+  view.reviewDecision === 'APPROVED' &&
+  waitingThreads === 0 &&
+  unresolvedBy(view.reviews ?? []).length === 0 &&
+  MERGEABLE_STATES.has(view.mergeStateStatus ?? '') &&
+  checksPassed(view.checks)
+
+/**
+ * The unanswered threads on your PR not already addressed.
+ * @param {{ threads: import('./threads.js').ReviewThread[], handled: number[], myLogin: string }} pr - The PR's threads, the last comments already addressed, and your login
+ * @returns {import('./threads.js').AgentThread[]} The threads
+ */
+export function newThreads({ threads, handled, myLogin }) {
+  const done = new Set(handled)
+  return incomingComments({ threads, myLogin }).unanswered.filter(
+    (thread) => !done.has(thread.comments.at(-1).databaseId)
+  )
+}
+
+/**
+ * The replies to post for what Claude did about each thread: one per thread
+ * it fixed or answered, keeping its first decision if it gave two. A thread
+ * it gave no decision on is left for you.
+ * @param {{ decisions: import('./review.js').AddressDecision[], threads: import('./threads.js').AgentThread[], headSha: string }} result - Claude's decisions, the threads it was given, and the commit pushed
+ * @returns {{ actions: AddressAction[], needsYou: NeedsYou[] }} The replies to post, and the threads left for you
+ */
+export function addressActions({ decisions, threads, headSha }) {
+  const firstDecisions = new Map()
+  for (const decision of decisions) {
+    if (!firstDecisions.has(decision.id)) {
+      firstDecisions.set(decision.id, decision)
+    }
+  }
+  const actions = []
+  const needsYou = []
+  for (const thread of threads) {
+    const { status, reply } = firstDecisions.get(thread.id) ?? {
+      status: 'needs-you',
+      reply: 'No decision was made on this thread.'
+    }
+    if (status === 'needs-you') {
+      needsYou.push({ path: thread.path, line: thread.line, reply })
+    } else {
+      const fixed = status === 'fixed'
+      const body = fixed
+        ? `🤖 Fixed in \`${short(headSha)}\`: ${reply}`
+        : `🤖 ${reply}`
+      actions.push({ thread, body, fixed })
+    }
+  }
+  return { actions, needsYou }
+}
+
+/**
+ * The reply in the PR's Slack thread once its comments are addressed.
+ * The reviewers are tagged where they can be; anyone who can't is named, and
+ * asked to set their GitHub name to their Slack name.
+ * @param {{ pr: import('./types.js').PullRequest, mentions: import('./people.js').Mention[], done: AddressCounts, headSha: string, pushed: boolean }} addressed - The PR, the reviewers, what was done, and the commit pushed
+ * @returns {string} The message, in Slack's markup
+ */
+export function addressedMessage({ pr, mentions, done, headSha, pushed }) {
+  const counts = [
+    done.fixed > 0 ? `${done.fixed} fixed` : '',
+    done.answered > 0 ? `${done.answered} answered` : ''
+  ]
+    .filter(Boolean)
+    .join(', ')
+  const commit = pushed ? ` in \`${short(headSha)}\`` : ''
+  const who = mentions.map(({ text }) => text).join(' ')
+  const unmatched = mentions
+    .filter((mention) => mention.unmatched)
+    .map(({ text }) => text)
+  const nudge = unmatched.length
+    ? ` (Couldn't tag ${unmatched.join(', ')}: set the name on your GitHub profile to your Slack name, and you'll be tagged next time.)`
+    : ''
+  return `Comments on <${pr.url}|${pr.repo}#${pr.number}> addressed${commit} (${counts}). ${who} ready for another look.${nudge}`
+}
+
+/**
+ * Refuses a PR whose branch the bridge mustn't push to: one from a fork
+ * (origin's branch of that name would be someone else's), or one whose head is
+ * its own base branch.
+ * @param {import('./github-reviews.js').PullRequestView} view - The PR as GitHub has it
+ */
+function refuseUnsafeBranch(view) {
+  if (view.isFromFork) {
+    throw new Error("The PR's branch is in a fork, so the bridge can't push it")
+  }
+  if (view.branch === view.baseBranch) {
+    throw new Error(
+      `The PR's branch is its base branch (${view.branch}), so the bridge won't push to it`
+    )
+  }
+}
+
+/**
+ * What to post after Claude has addressed the threads and the commits are
+ * pushed.
+ * @param {{ result: import('./review.js').AddressResult, threads: import('./threads.js').AgentThread[], startSha: string, headSha: string }} run - Claude's result, the threads it was given, and the branch's head before and after
+ * @returns {PendingAddress} The replies to post, and what to tell Slack
+ */
+function pendingFrom({ result, threads, startSha, headSha }) {
+  const { actions, needsYou } = addressActions({
+    decisions: result.threads,
+    threads,
+    headSha
+  })
+  if (actions.some(({ fixed }) => fixed) && headSha === startSha) {
+    throw new Error(
+      'Claude said it fixed some threads but made no commit, so nothing was posted'
+    )
+  }
+  return {
+    headSha,
+    pushed: headSha !== startSha,
+    summary: result.summary,
+    actions,
+    needsYou,
+    reviewers: [
+      ...new Set(actions.map(({ thread }) => thread.comments[0].author))
+    ],
+    handled: threads.map(({ comments }) => comments.at(-1).databaseId),
+    done: { fixed: 0, answered: 0, skipped: 0 }
+  }
+}
+
+/**
+ * Looks after your own PRs: tracks the comments others leave on them,
+ * addresses the team's with Claude (changing and pushing the code, and
+ * replying in each thread), tells the reviewers in the PR's Slack thread, and
+ * flags a PR once it's ready to merge.
+ * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, Claude, and the failed checks and SonarCloud issues with Claude's fixes for them
+ */
+export function createOwnPullRequests({
+  jobs,
+  slack,
+  people,
+  settings,
+  logger,
+  myLogin,
+  pathOf,
+  enqueue,
+  github = {
+    fetchThreads,
+    fetchPullRequest,
+    replyToThread,
+    canPush,
+    updateBranch,
+    addDependsOn,
+    rerunJob
+  },
+  workspace = { checkOutBranch, pushBranch, mergeBase, conflictMarkers },
+  resolve = resolveConflicts,
+  address = addressComments,
+  checks = {
+    fetchIssues: fetchSonarIssues,
+    fetchLog: fetchFailedLog,
+    fix: fixChecks
+  }
+}) {
+  const pushAccess = new Map()
+
+  /**
+   * Checks out a PR's branch in the workspace, refusing if it isn't at the
+   * PR's head yet, so nothing is built on a stale commit.
+   * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string }} checkout - The PR, its repo's path, its branch, and its head commit
+   * @returns {Promise<string>} The commit checked out, the PR's head
+   */
+  async function checkOutAtHead({ pr, path, branch, headSha }) {
+    const startSha = await workspace.checkOutBranch({ pr, path, branch })
+    if (startSha !== headSha) {
+      throw new Error(
+        `The branch is at ${short(startSha)} but the PR's head is ${short(headSha)}. Try again once GitHub catches up`
+      )
+    }
+    return startSha
+  }
+
+  /**
+   * Whether someone can push to a PR's repo, remembered for an hour.
+   * @param {{ pr: import('./types.js').PullRequest, login: string }} lookup - The PR, and their login
+   * @returns {Promise<boolean>} Whether they have write access
+   */
+  async function canPushCached({ pr, login }) {
+    const key = `${pr.owner}/${pr.repo}/${login}`
+    const cached = pushAccess.get(key)
+    if (cached && Date.now() - cached.at < TEAM_MAX_AGE_MS) {
+      return cached.allowed
+    }
+    const allowed = await github.canPush({ pr, login })
+    pushAccess.set(key, { allowed, at: Date.now() })
+    return allowed
+  }
+
+  /**
+   * The unanswered threads on your PR that can be addressed unattended: not
+   * already addressed, and only from people who can push to the repo.
+   * @param {{ job: import('./jobs.js').Job, threads: import('./threads.js').ReviewThread[] }} pr - Its job, and its threads
+   * @returns {Promise<import('./threads.js').AgentThread[]>} The threads to address
+   */
+  async function waitingThreads({ job, threads }) {
+    const candidates = newThreads({
+      threads,
+      handled: job.handledComments ?? [],
+      myLogin
+    })
+    const logins = new Set(
+      candidates.flatMap(({ comments }) => comments.map(({ author }) => author))
+    )
+    const team = new Set()
+    for (const login of logins) {
+      if (await canPushCached({ pr: job.pr, login })) {
+        team.add(login)
+      }
+    }
+    return candidates.filter((thread) => isFromTeam({ thread, myLogin, team }))
+  }
+
+  /**
+   * Records where the comments on one of your open PRs stand, and whether
+   * it's ready to merge.
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, threads: import('./threads.js').ReviewThread[] }} pr - Its job, the PR as GitHub has it now, and its threads
+   * @returns {Promise<{ updated: import('./jobs.js').Job, waiting: import('./threads.js').AgentThread[] }>} The updated job, and the threads that can be addressed unattended
+   */
+  async function recordComments({ job, view, threads }) {
+    const incoming = incomingComments({ threads, myLogin })
+    const waiting = await waitingThreads({ job, threads })
+    const readyToMerge = isReadyToMerge({
+      view,
+      waitingThreads: incoming.unanswered.length
+    })
+    if (readyToMerge && !job.own?.readyToMerge) {
+      logger.info(`Ready to merge: ${job.pr.url}`)
+    }
+    const updated = jobs.update({
+      id: job.id,
+      own: {
+        headSha: view.headSha,
+        total: incoming.total,
+        resolved: incoming.resolved,
+        unanswered: incoming.unanswered.length,
+        waiting: waiting.length,
+        from: incoming.from,
+        replied: incoming.replied,
+        repliedFrom: incoming.repliedFrom,
+        readyToMerge
+      }
+    })
+    return { updated, waiting }
+  }
+
+  /**
+   * Updates one of your open PRs' comments and whether it's ready to merge,
+   * and with auto-fix on, queues addressing new comments, or else, once its
+   * checks have finished, fixing those that failed and SonarCloud's new
+   * issues. A run isn't repeated automatically on the commit it failed on.
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, threads?: import('./threads.js').ReviewThread[] }} pr - Its job, the PR as GitHub has it now, and its threads if already read
+   */
+  async function refresh({ job, view, threads: known }) {
+    const threads = known ?? (await github.fetchThreads({ pr: job.pr }))
+    const { updated, waiting } = await recordComments({ job, view, threads })
+    const isBusy =
+      updated.addressing ||
+      updated.pendingAddress ||
+      updated.checksFixing ||
+      updated.branchUpdating
+    if (settings.autoAddress && !isBusy) {
+      autoFix({ job: updated, view, waiting })
+    }
+  }
+
+  /**
+   * Queues the first thing auto-fix should do on one of your PRs: address
+   * new comments, bring it up to date with its base branch, or fix its
+   * failed checks.
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, waiting: import('./threads.js').AgentThread[] }} pr - Its job, the PR as GitHub has it now, and the threads that can be addressed unattended
+   */
+  function autoFix({ job, view, waiting }) {
+    // A failure before the head was known counts as on this commit.
+    const failedBefore =
+      job.addressError && (job.addressHead ?? view.headSha) === view.headSha
+    if (waiting.length > 0 && !failedBefore) {
+      logger.info(`Auto-addressing comments on ${job.pr.url}`)
+      queueAddress({ id: job.id, headSha: view.headSha })
+    } else if (
+      OUT_OF_DATE.has(view.mergeStateStatus ?? '') &&
+      job.branchUpdateHead !== view.headSha
+    ) {
+      logger.info(`Bringing ${job.pr.url} up to date with its base branch`)
+      queueBranchUpdate({
+        id: job.id,
+        headSha: view.headSha,
+        conflicts: view.mergeStateStatus === 'DIRTY'
+      })
+    } else if (
+      hasFixableChecks(view.checks) &&
+      mayFixChecksOn({ job, headSha: view.headSha })
+    ) {
+      logger.info(`Fixing failed checks on ${job.pr.url}`)
+      queueChecksFix({ id: job.id, headSha: view.headSha, found: view.checks })
+    }
+  }
+
+  /**
+   * Queues bringing one of your PRs up to date with its base branch, one at a
+   * time with reviews, since resolving conflicts uses the workspace. Tried
+   * once per head commit.
+   * @param {{ id: string, headSha: string, conflicts: boolean }} request - Which job, its head commit, and whether GitHub says it conflicts with its base branch
+   */
+  function queueBranchUpdate({ id, headSha, conflicts }) {
+    const job = jobs.update({
+      id,
+      branchUpdating: 'queued',
+      branchUpdateConflicts: conflicts,
+      branchUpdateHead: headSha,
+      branchUpdateError: undefined
+    })
+    enqueue(() => runBranchUpdate({ job, headSha }))
+  }
+
+  /**
+   * Merges the base branch in locally, has Claude resolve any conflicts and
+   * commit, then pushes. Never forced, so if someone else pushed meanwhile
+   * the push fails rather than losing their work.
+   * @param {{ pr: import('./types.js').PullRequest, view: import('./github-reviews.js').PullRequestView }} merge - The PR, and how GitHub has it
+   * @returns {Promise<LastBranchUpdate>} What was done
+   */
+  async function mergeLocally({ pr, view }) {
+    const { branch, baseBranch: base, headSha } = view
+    const path = await pathOf(pr)
+    const startSha = await checkOutAtHead({ pr, path, branch, headSha })
+    const conflicts = await workspace.mergeBase({ path, base })
+    const { resolved, summary } =
+      conflicts.length > 0
+        ? await resolveMerge({ pr, path, branch, base, conflicts })
+        : { resolved: true, summary: `Merged ${base} in cleanly.` }
+    const pushedSha = resolved
+      ? await workspace.pushBranch({ path, branch, startSha })
+      : startSha
+    return {
+      triedOn: headSha,
+      headSha: pushedSha,
+      pushed: pushedSha !== startSha,
+      conflicts,
+      summary,
+      at: new Date().toISOString()
+    }
+  }
+
+  /**
+   * Has Claude resolve a merge's conflicts and commit it, checking it left no
+   * conflict markers behind.
+   * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, base: string, conflicts: string[] }} merge - The PR, where it's checked out, its branch and base branch, and the files that conflict
+   * @returns {Promise<{ resolved: boolean, summary: string }>} Whether the merge was committed, and how or why not
+   */
+  async function resolveMerge({ pr, path, branch, base, conflicts }) {
+    logger.info(`Resolving ${conflicts.length} conflicts on ${pr.url}`)
+    const { resolved, summary } = await resolve({
+      pr,
+      path,
+      branch,
+      base,
+      files: conflicts
+    })
+    if (resolved) {
+      const markers = await workspace.conflictMarkers({ path })
+      if (markers.length > 0) {
+        throw new Error(
+          `Conflict markers were left in ${markers.join(', ')}, so nothing was pushed`
+        )
+      }
+    }
+    return { resolved, summary }
+  }
+
+  /**
+   * Brings one of your PRs up to date with its base branch: GitHub merges it
+   * when it can, as its Update branch button does; otherwise it's merged in
+   * the workspace, with Claude resolving the conflicts.
+   * @param {{ job: import('./jobs.js').Job, headSha: string }} update - One of your PRs, and the head commit it was queued at
+   */
+  async function runBranchUpdate({ job, headSha }) {
+    const { id, pr } = job
+    jobs.update({ id, branchUpdating: 'running' })
+    try {
+      const view = await github.fetchPullRequest({ url: pr.url, myLogin })
+      if (view.headSha !== headSha) {
+        return
+      }
+      refuseUnsafeBranch(view)
+      let lastBranchUpdate
+      if (view.mergeStateStatus === 'BEHIND') {
+        try {
+          await github.updateBranch({ pr, headSha })
+          lastBranchUpdate = {
+            triedOn: headSha,
+            headSha,
+            pushed: true,
+            conflicts: [],
+            summary: `GitHub merged ${view.baseBranch} in.`,
+            at: new Date().toISOString()
+          }
+        } catch (error) {
+          logger.warn(
+            `GitHub couldn't update ${pr.url}, so merging locally: ${error.message}`
+          )
+        }
+      }
+      lastBranchUpdate ??= await mergeLocally({ pr, view })
+      jobs.update({ id, lastBranchUpdate })
+      logger.info(`Brought ${pr.url} up to date: ${lastBranchUpdate.summary}`)
+    } catch (error) {
+      logger.error(`Bringing ${pr.url} up to date failed`, error)
+      jobs.update({ id, branchUpdateError: error.message.slice(0, 500) })
+    } finally {
+      jobs.update({ id, branchUpdating: undefined })
+    }
+  }
+
+  /**
+   * Whether a PR's checks have all finished, with some failed in CI or
+   * SonarCloud finding new issues.
+   * @param {import('./checks.js').Checks | undefined} found - The PR's checks
+   * @returns {boolean} Whether there's something to fix
+   */
+  const hasFixableChecks = (found) =>
+    Boolean(found) &&
+    found.pending.length === 0 &&
+    (Boolean(found.sonar) || (found.failedRuns ?? []).length > 0)
+
+  /**
+   * Whether to try fixing the checks on a commit: not if it's been tried
+   * there, and on a commit an earlier fix pushed, only up to
+   * MAX_FIX_ATTEMPTS in a row, so fixes that keep failing can't go round in
+   * circles.
+   * @param {{ job: import('./jobs.js').Job, headSha: string }} pr - One of your PRs, and its head commit
+   * @returns {boolean} Whether to try
+   */
+  function mayFixChecksOn({ job, headSha }) {
+    if (job.checksFixHead === headSha) {
+      return false
+    }
+    const last = job.lastChecksFix
+    return last?.headSha !== headSha || last.attempt < MAX_FIX_ATTEMPTS
+  }
+
+  /**
+   * Queues fixing the failed checks on one of your PRs, one at a time with
+   * reviews, since it uses the same workspace.
+   * @param {{ id: string, headSha: string, found: import('./checks.js').Checks }} request - Which job, the commit the checks ran on, and the checks
+   */
+  function queueChecksFix({ id, headSha, found }) {
+    const job = jobs.update({
+      id,
+      checksFixing: 'queued',
+      checksFixHead: headSha,
+      checksFixError: undefined
+    })
+    enqueue(() => runChecksFix({ job, headSha, found }))
+  }
+
+  /**
+   * Reads what went wrong: the end of each failed CI job's log, and
+   * SonarCloud's open issues.
+   * @param {{ pr: import('./types.js').PullRequest, found: import('./checks.js').Checks }} lookup - The PR, and its checks
+   * @returns {Promise<CheckProblem[]>} The problems
+   */
+  async function problemsIn({ pr, found }) {
+    const failed = await Promise.all(
+      (found.failedRuns ?? []).map(async ({ name, jobId }) => ({
+        id: name,
+        source: /** @type {const} */ ('check'),
+        what: name,
+        jobId,
+        details: { log: await checks.fetchLog({ pr, jobId }) }
+      }))
+    )
+    const issues = found.sonar
+      ? await checks.fetchIssues({ sonar: found.sonar })
+      : []
+    return [
+      ...failed,
+      ...issues.map(({ key, file, line, ...issue }) => ({
+        id: key,
+        source: /** @type {const} */ ('sonar'),
+        what: `SonarCloud: ${file}${line ? `:${line}` : ''}: ${issue.message}`,
+        details: { file, line, ...issue }
+      }))
+    ]
+  }
+
+  /**
+   * The problems to fix on a PR, if it's still at the commit the checks ran
+   * on. Refuses a branch that isn't safe to push to.
+   * @param {{ pr: import('./types.js').PullRequest, view: import('./github-reviews.js').PullRequestView, headSha: string, found: import('./checks.js').Checks }} lookup - The PR, how GitHub has it now, the commit the checks ran on, and the checks
+   * @returns {Promise<CheckProblem[]>} The problems, or none if the PR has moved on
+   */
+  async function problemsAt({ pr, view, headSha, found }) {
+    if (view.headSha !== headSha) {
+      return []
+    }
+    refuseUnsafeBranch(view)
+    return problemsIn({ pr, found })
+  }
+
+  /**
+   * Checks the PR's branch out, has Claude fix its failed checks and
+   * SonarCloud's issues and commit, then pushes.
+   * @param {{ job: import('./jobs.js').Job, headSha: string, found: import('./checks.js').Checks }} fix - One of your PRs, the commit the checks ran on, and the checks
+   * @returns {Promise<LastChecksFix | undefined>} What was done, or undefined if the PR has moved on or the problems have gone
+   */
+  async function buildChecksFix({ job, headSha, found }) {
+    const { pr } = job
+    const view = await github.fetchPullRequest({ url: pr.url, myLogin })
+    const problems = await problemsAt({ pr, view, headSha, found })
+    if (problems.length === 0) {
+      return undefined
+    }
+    const path = await pathOf(pr)
+    const startSha = await checkOutAtHead({
+      pr,
+      path,
+      branch: view.branch,
+      headSha
+    })
+    logger.info(
+      `Fixing ${problems.length} failed checks and issues on ${pr.url}`
+    )
+    const related = relatedPullRequests(job)
+    const result = await checks.fix({
+      pr,
+      path,
+      branch: view.branch,
+      headSha,
+      problems,
+      dependsOn: view.dependsOn ?? [],
+      related
+    })
+    return pushChecksFix({
+      job,
+      view,
+      path,
+      startSha,
+      result,
+      related,
+      problems
+    })
+  }
+
+  /**
+   * Pushes what fixing the checks committed, adds any Depends-On lines it
+   * asked for, and records what it did.
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, path: string, startSha: string, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[] }} fix - The PR's job, how GitHub has it, where it's checked out and the commit it started from, Claude's result, the PRs it was offered, and the problems it was given
+   * @returns {Promise<LastChecksFix>} What was done
+   */
+  async function pushChecksFix({
+    job,
+    view,
+    path,
+    startSha,
+    result,
+    related,
+    problems
+  }) {
+    const { pr } = job
+    const branch = view.branch
+    const pushedSha = await workspace.pushBranch({ path, branch, startSha })
+    const pushed = pushedSha !== startSha
+    const dependsOnAdded = await addDependsOnFrom({
+      pr,
+      view,
+      result,
+      related,
+      problems,
+      pushed
+    })
+    if (result.fixed.length > 0 && !pushed && dependsOnAdded.length === 0) {
+      throw new Error('Claude said it fixed some checks but made no commit')
+    }
+    return checksFixRecord({
+      job,
+      headSha: startSha,
+      pushedSha,
+      dependsOnAdded,
+      result,
+      problems
+    })
+  }
+
+  /**
+   * Adds the Depends-On lines the fix asked for, only for PRs it was offered,
+   * so a log can't get it to link anything else. A push runs every check
+   * again; otherwise the failed jobs are re-run to pick up the PRs now
+   * depended on.
+   * @param {{ pr: import('./types.js').PullRequest, view: import('./github-reviews.js').PullRequestView, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[], pushed: boolean }} fix - The PR, how GitHub has it, the fix's result, the PRs it was offered, the problems it was given, and whether it pushed
+   * @returns {Promise<string[]>} The PRs now depended on
+   */
+  async function addDependsOnFrom({
+    pr,
+    view,
+    result,
+    related,
+    problems,
+    pushed
+  }) {
+    const offered = new Set(related.map(({ url }) => url))
+    const dependsOnAdded = (result.dependsOn ?? []).filter(
+      (url) => offered.has(url) && !(view.dependsOn ?? []).includes(url)
+    )
+    if (dependsOnAdded.length > 0) {
+      await github.addDependsOn({ pr, urls: dependsOnAdded })
+      if (!pushed) {
+        for (const { jobId } of problems.filter(({ jobId }) => jobId)) {
+          await github.rerunJob({ pr, jobId })
+        }
+      }
+    }
+    return dependsOnAdded
+  }
+
+  /**
+   * Your other open PRs, and the open PRs in this one's feature group: the
+   * PRs it might need a Depends-On for, such as a backend or journey tests
+   * change its journey tests rely on.
+   * @param {import('./jobs.js').Job} job - One of your PRs
+   * @returns {Array<{ url: string, title: string }>} The PRs, each once
+   */
+  function relatedPullRequests(job) {
+    const byUrl = new Map()
+    for (const other of jobs.list()) {
+      const isRelated =
+        other.status === 'yours' ||
+        (job.groupId !== undefined && other.groupId === job.groupId)
+      const isOpen = !other.prState && other.status !== 'closed'
+      if (isRelated && isOpen && other.pr.url !== job.pr.url) {
+        byUrl.set(other.pr.url, { url: other.pr.url, title: other.title })
+      }
+    }
+    return [...byUrl.values()]
+  }
+
+  /**
+   * Fixes the failed checks on one of your PRs and pushes the fixes.
+   * @param {{ job: import('./jobs.js').Job, headSha: string, found: import('./checks.js').Checks }} fix - One of your PRs, the commit the checks ran on, and the checks
+   */
+  async function runChecksFix(fix) {
+    const { id, pr } = fix.job
+    jobs.update({ id, checksFixing: 'running' })
+    try {
+      const lastChecksFix = await buildChecksFix(fix)
+      if (lastChecksFix) {
+        jobs.update({ id, lastChecksFix })
+        logger.info(
+          `Fixed ${lastChecksFix.fixed} failed checks and issues on ${pr.url}, ${lastChecksFix.notFixed.length} left`
+        )
+      }
+    } catch (error) {
+      logger.error(`Fixing the failed checks on ${pr.url} failed`, error)
+      jobs.update({ id, checksFixError: error.message.slice(0, 500) })
+    } finally {
+      jobs.update({ id, checksFixing: undefined })
+    }
+  }
+
+  /**
+   * Queues addressing the comments on one of your PRs, one at a time with
+   * reviews, since it uses the same workspace.
+   * @param {{ id: string, headSha?: string }} request - Which job, and the PR's head commit (the last refresh's, if not given)
+   */
+  function queueAddress({ id, headSha }) {
+    const job = jobs.update({
+      id,
+      addressing: 'queued',
+      addressError: undefined
+    })
+    jobs.update({ id, addressHead: headSha ?? job.own?.headSha })
+    enqueue(() => runAddress(job))
+  }
+
+  /**
+   * Checks the PR's branch out, has Claude address the waiting threads and
+   * commit, then pushes. The push can't be undone, so it's the last step that
+   * can fail before the replies are saved for posting.
+   * @param {import('./jobs.js').Job} job - One of your PRs
+   * @returns {Promise<PendingAddress | undefined>} What to post, or undefined if there's nothing to address
+   */
+  async function buildAddress(job) {
+    const { pr } = job
+    const threads = await waitingThreads({
+      job,
+      threads: await github.fetchThreads({ pr })
+    })
+    if (threads.length === 0) {
+      return undefined
+    }
+    const view = await github.fetchPullRequest({ url: pr.url, myLogin })
+    jobs.update({ id: job.id, addressHead: view.headSha })
+    refuseUnsafeBranch(view)
+    const { branch } = view
+    const path = await pathOf(pr)
+    const startSha = await checkOutAtHead({
+      pr,
+      path,
+      branch,
+      headSha: view.headSha
+    })
+    logger.info(`Addressing ${threads.length} threads on ${pr.url}`)
+    const result = await address({
+      pr,
+      path,
+      branch,
+      headSha: startSha,
+      threads
+    })
+    const headSha = await workspace.pushBranch({ path, branch, startSha })
+    return pendingFrom({ result, threads, startSha, headSha })
+  }
+
+  /**
+   * Addresses the waiting comments on one of your PRs, then posts the replies
+   * and tells the reviewers in Slack.
+   * @param {import('./jobs.js').Job} job - One of your PRs
+   */
+  async function runAddress(job) {
+    const { id, pr } = job
+    jobs.update({ id, addressing: 'running' })
+    let pending
+    try {
+      pending = await buildAddress(job)
+    } catch (error) {
+      logger.error(`Addressing comments on ${pr.url} failed`, error)
+      jobs.update({ id, addressError: error.message.slice(0, 500) })
+      return
+    } finally {
+      jobs.update({ id, addressing: undefined })
+    }
+    if (!pending) {
+      logger.info(`No comments waiting to be addressed on ${pr.url}`)
+      return
+    }
+    jobs.update({ id, pendingAddress: pending })
+    // postAddress logs and records its own failure, for Post replies.
+    await postAddress({ id }).catch(() => {})
+  }
+
+  /**
+   * Posts each waiting reply, dropping it once posted so a retry never
+   * repeats one. A reply that can never be posted (its thread deleted, say)
+   * is skipped rather than blocking the rest for good.
+   * @param {{ pr: import('./types.js').PullRequest, pending: PendingAddress }} post - The PR, and what to post
+   */
+  async function postReplies({ pr, pending }) {
+    while (pending.actions.length > 0) {
+      const [action] = pending.actions
+      let outcome = action.fixed ? 'fixed' : 'answered'
+      if (!action.replied) {
+        try {
+          await github.replyToThread({
+            pr,
+            thread: action.thread,
+            body: action.body
+          })
+        } catch (error) {
+          if (!UNDELIVERABLE.test(error.message)) {
+            throw error
+          }
+          logger.warn(
+            `Skipped a reply on ${pr.url} that GitHub won't take: ${error.message}`
+          )
+          outcome = 'skipped'
+        }
+        action.replied = true
+      }
+      pending.actions.shift()
+      pending.done[outcome]++
+    }
+  }
+
+  /**
+   * Replies in the PR's Slack thread that its comments are addressed, tagging
+   * the reviewers. Best effort: the replies on GitHub are what matter, so a
+   * failure (such as a missing chat:write scope) is only recorded.
+   * @param {{ job: import('./jobs.js').Job, pending: PendingAddress }} addressed - The PR's job, and what was done
+   */
+  async function tellReviewers({ job, pending }) {
+    const repliedTo = pending.done.fixed + pending.done.answered
+    const threadTs = job.threadTs ?? job.messageTs
+    if (pending.slackPosted || repliedTo === 0 || !threadTs) {
+      return
+    }
+    try {
+      const mentions = await Promise.all(
+        pending.reviewers.map((login) => people.mention(login))
+      )
+      await slack.replyInThread({
+        threadTs,
+        text: addressedMessage({ pr: job.pr, mentions, ...pending })
+      })
+      pending.slackPosted = true
+    } catch (error) {
+      pending.slackError = error.data?.error ?? error.message
+      logger.warn(
+        `Couldn't reply in the Slack thread for ${job.pr.url}: ${pending.slackError}`
+      )
+    }
+  }
+
+  /**
+   * Posts the replies from addressing comments, then one reply in the PR's
+   * Slack thread tagging the reviewers. Only one post runs at a time.
+   * @param {{ id: string }} request - Which job
+   */
+  async function postAddress({ id }) {
+    const job = jobs.update({ id, posting: true })
+    const { pr, pendingAddress: pending } = job
+    try {
+      await postReplies({ pr, pending })
+      await tellReviewers({ job, pending })
+      /** @type {LastAddress} */
+      const lastAddress = {
+        ...pending.done,
+        headSha: pending.headSha,
+        pushed: pending.pushed,
+        summary: pending.summary,
+        needsYou: pending.needsYou,
+        slackError: pending.slackError,
+        at: new Date().toISOString()
+      }
+      jobs.update({
+        id,
+        pendingAddress: undefined,
+        addressError: undefined,
+        handledComments: [...(job.handledComments ?? []), ...pending.handled],
+        lastAddress
+      })
+      logger.info(
+        `Addressed comments on ${pr.url}: ${pending.done.fixed} fixed, ${pending.done.answered} answered, ${pending.needsYou.length} left for you`
+      )
+    } catch (error) {
+      logger.error(`Couldn't post the replies on ${pr.url}`, error)
+      jobs.update({ id, addressError: error.message.slice(0, 500) })
+      throw error
+    } finally {
+      jobs.update({ id, posting: false })
+    }
+  }
+
+  return { refresh, queueAddress, postAddress }
+}
