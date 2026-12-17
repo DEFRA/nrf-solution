@@ -17,9 +17,16 @@ export const AGENT_COMMENT_PREFIX = '🤖 **'
  * the finding's ID hidden at the end so a follow-up can record its outcome
  */
 const commentBody = (finding) => {
-  const body = `${AGENT_COMMENT_PREFIX}${SEVERITY_LABELS[finding.severity]}:** ${finding.comment}`
+  const body = `${agentLabelOf(finding.severity)} ${finding.comment}`
   return finding.id ? `${body}\n\n${findingMarker(finding.id)}` : body
 }
+
+/**
+ * @param {import('./types.js').Severity} severity - A finding's severity
+ * @returns {string} What starts the agent's comment for it, e.g. "🤖 **Blocker:**"
+ */
+export const agentLabelOf = (severity) =>
+  `${AGENT_COMMENT_PREFIX}${SEVERITY_LABELS[severity]}:**`
 
 /**
  * @param {import('./types.js').Finding[]} findings - What the review found

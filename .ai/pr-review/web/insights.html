@@ -194,6 +194,10 @@
       <p id="effect-about" class="muted"></p>
       <table id="effect-table" class="effect"></table>
     </section>
+    <section aria-labelledby="overlap-heading">
+      <h2 id="overlap-heading">Multiple AI reviews</h2>
+      <p id="overlap" class="muted">Loading…</p>
+    </section>
     <h2>Reviews breakdown</h2>
     <p id="overview" class="overview muted">Loading…</p>
     <div id="breakdowns" class="breakdowns"></div>
@@ -429,6 +433,7 @@
           ? `Main has ${plural({ count: report.unpulled, noun: 'review' })} you haven't pulled. Pull main before analysing, so the analysis and these figures include them.`
           : ''
         showEffect(report.effect)
+        showOverlap(report.overlap)
         if (report.findings === 0) {
           overview.textContent =
             'No findings recorded yet. They appear here after the next review.'
@@ -488,6 +493,34 @@
             changeCell(before, after)
           ]
         })
+
+      const MIN_OVERLAP_COMPARISONS = 10
+
+      // Whether agent reviews of the same commit, from different people's
+      // bridges, caught the same blockers: is a second AI review worth it?
+      const showOverlap = (overlap) => {
+        const node = document.getElementById('overlap')
+        if (overlap.comparisons === 0) {
+          node.className = 'muted'
+          node.textContent =
+            "No PR has had two agent reviews of the same commit yet. When a teammate's agent has already reviewed the commit yours reviews, their blockers are compared here."
+          return
+        }
+        const share =
+          overlap.blockers > 0
+            ? Math.round((overlap.caughtByOne / overlap.blockers) * 100)
+            : 0
+        node.className = overlap.caughtByOne > 0 ? 'due' : 'muted'
+        node.textContent = [
+          `${plural({ count: overlap.comparisons, noun: 'pair' })} of agent reviews of the same commit, on ${plural({ count: overlap.prs, noun: 'PR' })}.`,
+          overlap.blockers === 0
+            ? 'Neither review found a blocker.'
+            : `Of ${plural({ count: overlap.blockers, noun: 'blocker' })}, ${overlap.caughtByOne} (${share}%) were caught by only one review, ${overlap.both} by both, and ${overlap.severityDiffers} by both but rated lower by one. That's an upper bound: the earlier review counts only what it posted, after leaving out points already raised.`,
+          ...(overlap.comparisons < MIN_OVERLAP_COMPARISONS
+            ? [`Too few to judge yet (under ${MIN_OVERLAP_COMPARISONS}).`]
+            : [])
+        ].join(' ')
+      }
 
       // How findings per review changed after the last applied changes.
       const showEffect = (effect) => {

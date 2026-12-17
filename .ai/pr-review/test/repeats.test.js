@@ -2,7 +2,12 @@ import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 
 import { fetchExistingComments, withoutRepeats } from '../src/repeats.js'
-import { blockerFinding, pullRequest, suggestionFinding } from './fixtures.js'
+import {
+  blockerFinding,
+  errorLoggingComment,
+  pullRequest,
+  suggestionFinding
+} from './fixtures.js'
 import { fakeLogger } from './helpers.js'
 
 const findings = [blockerFinding, suggestionFinding]
@@ -10,7 +15,7 @@ const logger = fakeLogger()
 const inlineComment = {
   author: 'alanplatt',
   where: `${blockerFinding.file}:${blockerFinding.line}`,
-  body: 'Pass the error object to logger.error'
+  body: errorLoggingComment
 }
 
 /**

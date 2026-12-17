@@ -340,3 +340,9 @@ export const riskyMergeDanger = {
 
 /** An approval with a comment: the sign-off a risky PR waits for. */
 export const signedOffReview = { ...approvedReview, signedOff: true }
+
+/** An inline comment asking for the error to be logged properly. */
+export const errorLoggingComment = 'Pass the error object to logger.error'
+
+/** A person's approval with a short comment. */
+export const approvalComment = 'Looks good'
