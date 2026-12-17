@@ -1,6 +1,6 @@
 # Posting to GitHub
 
-If a GitHub PR URL was provided, after outputting the report ask the user whether they want to post it on the PR. If they confirm, post each finding as an inline review comment on the line(s) it refers to, not as one summary comment:
+If a GitHub PR URL was provided, after outputting the report ask the user whether they want to post it on the PR. Post only if they confirm, or if the caller explicitly asked to post (for example a `post` argument). A PR URL alone is not consent to publish. Post each finding as an inline review comment on the line(s) it refers to, not as one summary comment. If there are no findings, post nothing:
 
 1. Get the head commit: `gh pr view <url> --json headRefOid -q .headRefOid`.
 2. Work out each finding's line numbers in the **new** version of the file (the `+` side of `gh pr diff <url>`): take the hunk's `+start` and count down through context and `+` lines, skipping `-` lines. Re-check each number against the diff before posting. Anchor a multi-line finding with `start_line` and `line`; use `"side": "RIGHT"`.

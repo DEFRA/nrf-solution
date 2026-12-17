@@ -52,8 +52,8 @@ When fixing a finding, from this review or from a reviewer on the PR, fix the pa
 
 ## Posting to GitHub
 
-Only if a GitHub PR URL was provided: after the report, ask the user whether to post it on the PR. If they confirm, read [posting-to-github.md](references/posting-to-github.md) and follow it. Never use `gh` subcommands other than those it lists.
+Only if a GitHub PR URL was provided: after the report, ask the user whether to post it on the PR. Post only if they confirm, or if the caller explicitly asked to post (for example a `post` argument). A PR URL alone is not consent to publish. To post, read [posting-to-github.md](references/posting-to-github.md) and follow it. Never use `gh` subcommands other than those it lists.
 
 ## Subagent behaviour
 
-Return only the structured findings report, the "Rule updates" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
+If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Rule updates" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
