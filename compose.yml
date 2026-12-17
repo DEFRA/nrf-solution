@@ -349,7 +349,7 @@ services:
   ################################################################################
 
   defra-id-stub:
-    image: defradigital/cdp-defra-id-stub:latest
+    image: defradigital/cdp-defra-id-stub:0.39.0
     platform: linux/amd64
     ports:
       - '3200:3200'
