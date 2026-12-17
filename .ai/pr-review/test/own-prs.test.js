@@ -10,6 +10,7 @@ import {
   newThreads
 } from '../src/own-prs.js'
 import {
+  approvedReview,
   backendRepo,
   blockerFinding,
   branchName,
@@ -29,6 +30,8 @@ import {
   repoPaths,
   reviewThread,
   reviewerLogin,
+  riskyMergeDanger,
+  signedOffReview,
   silentLogger,
   slackScopeError,
   sonarIssue,
@@ -55,6 +58,13 @@ describe('isReadyToMerge', () => {
 
   it('is ready in a repo with no checks', () => {
     assert.equal(ready({ checks: { ...passingChecks, state: 'none' } }), true)
+  })
+
+  it('is not ready until someone signs off a PR whose Merge Danger needs it', () => {
+    const risky = (reviews) => ready({ mergeDanger: riskyMergeDanger, reviews })
+
+    assert.equal(risky([approvedReview]), false)
+    assert.equal(risky([signedOffReview]), true)
   })
 
   it('is not ready while a thread is waiting for your answer', () => {

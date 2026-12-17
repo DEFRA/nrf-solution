@@ -1,4 +1,5 @@
 import { parseDependsOn } from './groups.js'
+import { parseMergeDanger } from './merge-danger.js'
 import { run } from './run.js'
 import { fetchThreads } from './threads.js'
 
@@ -24,6 +25,7 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  * @property {boolean} [commentsOnly] - Set when they've only commented in the conversation, with no review
  * @property {boolean} [nothingRaised] - Set when it's your agent's review saying it found nothing to raise
  * @property {number} [openThreads] - How many unresolved threads they started on the PR, once its threads are read
+ * @property {boolean} [signedOff] - Set when a person's approval has a comment, which a PR whose Merge Danger needs a sign-off waits for
  */
 
 /**
@@ -67,6 +69,9 @@ export function peerReviews({ reviews, comments = [], author, myLogin }) {
         state,
         commit: commit?.oid,
         comments: counts.get(key) ?? 0,
+        ...(state === 'APPROVED' && kind !== 'agent' && body.trim()
+          ? { signedOff: true }
+          : {}),
         ...(kind === 'agent' && body.startsWith(AGENT_NOTHING_RAISED)
           ? { nothingRaised: true }
           : {})
@@ -222,6 +227,7 @@ export async function fetchMyLogin() {
  * @property {string} author - Its author's login
  * @property {PeerReview[]} reviews - Each reviewer's latest review
  * @property {string[]} dependsOn - PR URLs its description depends on
+ * @property {import('./merge-danger.js').MergeDanger} [mergeDanger] - Its description's Merge Danger section, if it has one
  * @property {string} [reviewDecision] - APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED
  * @property {string} [mergeStateStatus] - CLEAN when it can be merged with checks passing
  * @property {import('./checks.js').Checks} [checks] - Where its checks stand, when read in a batch
@@ -278,7 +284,8 @@ export function toPullRequestView({ view, comments, myLogin, threads }) {
     title: view.title,
     author,
     reviews: threads ? withOpenThreads({ reviews, threads, myLogin }) : reviews,
-    dependsOn: parseDependsOn(view.body)
+    dependsOn: parseDependsOn(view.body),
+    mergeDanger: parseMergeDanger(view.body)
   }
 }
 

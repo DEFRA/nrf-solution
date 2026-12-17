@@ -550,15 +550,48 @@
           .filter(({ state }) => state === 'APPROVED')
           .map(({ reviewer }) => reviewer)
 
+      // A PR with a Merge Danger section that isn't marked reversible with
+      // a low or medium blast radius needs someone to approve it with a
+      // comment.
+      const awaitsSignOff = ({ reviews = [], mergeDanger }) =>
+        Boolean(mergeDanger?.needsSignOff) &&
+        !reviews.some(
+          ({ state, signedOff }) => state === 'APPROVED' && signedOff
+        )
+
       // Approved: someone's latest review approves, nobody's asks for
-      // changes, and no other reviewer still has comments open.
-      const isApproved = (reviews = []) => {
+      // changes, no other reviewer still has comments open, and it isn't
+      // waiting for a sign-off.
+      const isApproved = (job = {}) => {
+        const reviews = job.reviews ?? []
         const states = new Set(reviews.map(({ state }) => state))
         return (
           states.has('APPROVED') &&
           !states.has('CHANGES_REQUESTED') &&
-          unresolvedBy(reviews).length === 0
+          unresolvedBy(reviews).length === 0 &&
+          !awaitsSignOff(job)
         )
+      }
+
+      // "Not marked reversible, high blast radius: needs an approval with a
+      // comment saying the code was reviewed".
+      const signOffLines = (job) => {
+        if (!awaitsSignOff(job)) return []
+        const { reversible, blastRadius } = job.mergeDanger
+        const danger = [
+          reversible !== true && 'not marked reversible',
+          blastRadius ? `${blastRadius} blast radius` : 'no blast radius'
+        ]
+          .filter(Boolean)
+          .join(', ')
+          .replace(/^./, (first) => first.toUpperCase())
+        return [
+          el({
+            tag: 'div',
+            className: 'no-reviews',
+            text: `${danger}: needs an approval with a comment saying the code was reviewed`
+          })
+        ]
       }
 
       // "Approved by alice, but bob still has 2 comments open": an approval
@@ -590,7 +623,7 @@
         const states = (job.reviews ?? [])
           .filter((review) => !(review.nothingRaised && !review.comments))
           .map(({ state }) => state)
-        if (isApproved(job.reviews)) return EMOJI.white_check_mark
+        if (isApproved(job)) return EMOJI.white_check_mark
         const agentCommented =
           agentJob !== undefined && agentJob.outcome !== 'white_check_mark'
         return states.length > 0 || agentCommented ? EMOJI.speech_balloon : ''
@@ -641,6 +674,7 @@
                 }),
                 reviewersLine({ job: latest, agentJob }),
                 ...heldBackLines(latest.reviews),
+                ...signOffLines(latest),
                 ...(ready
                   ? [readyLine(group), ...dependencyLines(group)]
                   : checksLines(group)),
@@ -887,7 +921,7 @@
       // still open; otherwise 💬 if
       // anyone has commented, and no icon if nobody has.
       const yoursEmoji = (job) => {
-        if (isApproved(job.reviews)) return EMOJI.white_check_mark
+        if (isApproved(job)) return EMOJI.white_check_mark
         const commented =
           (job.own?.total ?? 0) > 0 || (job.reviews ?? []).length > 0
         return commented ? EMOJI.speech_balloon : ''
@@ -917,6 +951,7 @@
                 ...stackLines(job),
                 reviewersLine({ job, quiet: true }),
                 ...heldBackLines(job.reviews),
+                ...signOffLines(job),
                 ...ownLines(job),
                 ...(job.own?.readyToMerge ? dependencyLines(group) : []),
                 ...checksLines(group)
@@ -973,16 +1008,26 @@ Approved, with no comments waiting for you and checks passed`,
               (login) => !before.approvers.includes(login)
             )
             if (added.length > 0) {
-              const holding = unresolvedBy(job.reviews).map(reviewerName)
               notify({
                 title: `${name} approved by ${added.join(', ')}`,
-                body: `${job.title}
-${holding.length > 0 ? `Still waiting for ${holding.join(', ')} to resolve their comments` : 'Not ready to merge yet'}`,
+                body: `${job.title}\n${heldBackReason(job)}`,
                 tag: `${job.id}-approved`
               })
             }
           }
         }
+      }
+
+      // Why an approved PR of yours isn't ready to merge yet.
+      const heldBackReason = (job) => {
+        const holding = unresolvedBy(job.reviews).map(reviewerName)
+        if (holding.length > 0) {
+          return `Still waiting for ${holding.join(', ')} to resolve their comments`
+        }
+        if (awaitsSignOff(job)) {
+          return 'Its Merge Danger needs an approval with a comment saying the code was reviewed'
+        }
+        return 'Not ready to merge yet'
       }
 
       const jobAction = async ({ job, button, busyText, path }) => {
@@ -1058,7 +1103,7 @@ ${holding.length > 0 ? `Still waiting for ${holding.join(', ')} to resolve their
       // for yours; for others', it's approved and its checks have passed.
       const canMerge = (prJobs) =>
         prJobs.some((job) => job.own?.readyToMerge) ||
-        (isApproved(prJobs.find((job) => job.reviews)?.reviews) &&
+        (isApproved(prJobs.find((job) => job.reviews)) &&
           ['passing', 'none'].includes(
             prJobs.find((job) => job.checks)?.checks.state
           ))

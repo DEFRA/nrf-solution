@@ -22,6 +22,8 @@ import {
   owner,
   pullRequest,
   reviewerLogin,
+  riskyMergeDanger,
+  signedOffReview,
   suggestionFinding,
   thirdReviewerLogin
 } from './fixtures.js'
@@ -188,6 +190,19 @@ describe('approvedMessages', () => {
     assert.deepEqual(approvedMessages(jobs), new Set([messageTs]))
   })
 
+  it('waits for an approval with a comment on a PR whose Merge Danger needs a sign-off', () => {
+    const risky = (reviews) => ({
+      ...frontendJob(reviews),
+      mergeDanger: riskyMergeDanger
+    })
+
+    assert.deepEqual(approvedMessages([risky([approval])]), new Set())
+    assert.deepEqual(
+      approvedMessages([risky([signedOffReview])]),
+      new Set([messageTs])
+    )
+  })
+
   it('waits while any PR the message linked is unapproved', () => {
     const jobs = [
       frontendJob([approval]),
@@ -273,6 +288,19 @@ describe('heldBackMessages', () => {
     ]
 
     assert.deepEqual(heldBackMessages(jobs), new Set([messageTs]))
+  })
+
+  it('picks a message whose risky PR is approved without a sign-off', () => {
+    const risky = (reviews) => ({
+      ...frontendJob(reviews),
+      mergeDanger: riskyMergeDanger
+    })
+
+    assert.deepEqual(
+      heldBackMessages([risky([approvedReview])]),
+      new Set([messageTs])
+    )
+    assert.deepEqual(heldBackMessages([risky([signedOffReview])]), new Set())
   })
 
   it('leaves out merged PRs, whose reviews are no longer read', () => {

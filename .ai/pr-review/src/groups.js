@@ -1,3 +1,5 @@
+import { awaitsSignOff } from './merge-danger.js'
+
 const DEPENDS_ON_PATTERN =
   /^\s*Depends-On:\s*<?(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+)/gim
 
@@ -100,25 +102,29 @@ export function unresolvedBy(reviews) {
 /**
  * Whether a PR's reviews approve it: someone's latest review approves it,
  * nobody's asks for changes, as GitHub's own review decision would have it,
- * and no other reviewer still has comments open.
- * @param {import('./github-reviews.js').PeerReview[]} reviews - The PR's reviews
+ * no other reviewer still has comments open, and if its Merge Danger needs a
+ * sign-off, someone approved it with a comment.
+ * @param {import('./merge-danger.js').ApprovalState} pr - The PR's reviews and Merge Danger
  * @returns {boolean} Whether it's approved
  */
-export const reviewsApprove = (reviews) => {
+export const reviewsApprove = ({ reviews, mergeDanger }) => {
   const states = new Set(reviews.map((review) => review.state))
   return (
     states.has('APPROVED') &&
     !states.has('CHANGES_REQUESTED') &&
-    unresolvedBy(reviews).length === 0
+    unresolvedBy(reviews).length === 0 &&
+    !awaitsSignOff({ reviews, mergeDanger })
   )
 }
 
 /**
  * @param {import('./jobs.js').Job[]} prJobs - The PR's jobs, newest first
- * @returns {import('./github-reviews.js').PeerReview[]} The reviews on its newest job that has them
+ * @returns {import('./merge-danger.js').ApprovalState} The reviews and Merge Danger on its newest job that has reviews
  */
-const latestReviews = (prJobs) =>
-  prJobs.find((job) => job.reviews)?.reviews ?? []
+const latestApprovalState = (prJobs) => {
+  const job = prJobs.find(({ reviews }) => reviews)
+  return { reviews: job?.reviews ?? [], mergeDanger: job?.mergeDanger }
+}
 
 /**
  * Each Slack message's PRs, with each PR's jobs.
@@ -147,7 +153,7 @@ export const approvedMessages = (jobs) =>
   new Set(
     messagePullRequests(jobs)
       .filter(([, prs]) =>
-        prs.every((prJobs) => reviewsApprove(latestReviews(prJobs)))
+        prs.every((prJobs) => reviewsApprove(latestApprovalState(prJobs)))
       )
       .map(([messageTs]) => messageTs)
   )
@@ -163,11 +169,11 @@ export const approvedMessages = (jobs) =>
  */
 export function heldBackMessages(jobs) {
   const isHeldBack = (prJobs) => {
-    const reviews = latestReviews(prJobs)
+    const approval = latestApprovalState(prJobs)
     return (
       !prJobs.some((job) => job.prState) &&
-      reviews.some(({ state }) => state === 'APPROVED') &&
-      !reviewsApprove(reviews)
+      approval.reviews.some(({ state }) => state === 'APPROVED') &&
+      !reviewsApprove(approval)
     )
   }
   return new Set(

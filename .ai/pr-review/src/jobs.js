@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto'
  * @property {string} [threadTs] - The Slack thread that message is in: the message itself if it's top-level
  * @property {string} [groupId] - The feature it belongs to: PRs in a group are reviewed together
  * @property {string[]} [dependsOn] - PR URLs its description says it depends on
+ * @property {import('./merge-danger.js').MergeDanger} [mergeDanger] - Its description's Merge Danger section, if it has one
  * @property {JobStatus} status - Where it's got to
  * @property {string} [createdAt] - When the link was seen (ISO)
  * @property {string} [startedAt] - When the review started (ISO)

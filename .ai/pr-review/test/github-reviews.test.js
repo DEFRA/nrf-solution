@@ -19,6 +19,8 @@ import {
   pushedSha,
   questionBody,
   reviewerLogin,
+  riskyMergeDanger,
+  riskyMergeDangerBody,
   thirdReviewerLogin
 } from './fixtures.js'
 
@@ -50,6 +52,48 @@ describe('peerReviews', () => {
         nothingRaised: true
       }
     ])
+  })
+
+  it('marks an approval with a comment as a sign-off', () => {
+    const signedOff = (body) =>
+      peerReviews({
+        reviews: [
+          review({ login: otherReviewerLogin, state: 'APPROVED', body })
+        ],
+        author,
+        myLogin
+      })[0].signedOff
+
+    assert.equal(signedOff('Reviewed the migration and the rollback.'), true)
+    assert.equal(signedOff(' '), undefined)
+    assert.equal(
+      peerReviews({
+        reviews: [
+          review({
+            login: myLogin,
+            state: 'APPROVED',
+            body: `${AGENT_REVIEW_PREFIX}: nothing to raise`
+          })
+        ],
+        author,
+        myLogin
+      })[0].signedOff,
+      undefined
+    )
+  })
+
+  it("reads the PR description's Merge Danger into the view", () => {
+    const view = {
+      state: 'OPEN',
+      headRefOid: headSha,
+      title: 'A PR',
+      body: riskyMergeDangerBody
+    }
+
+    assert.deepEqual(
+      toPullRequestView({ view, comments: [], myLogin }).mergeDanger,
+      riskyMergeDanger
+    )
   })
 
   it('still counts comments your agent left before a review with nothing to raise', () => {
@@ -144,7 +188,8 @@ describe('peerReviews', () => {
         kind: myLogin,
         state: 'APPROVED',
         commit: headSha,
-        comments: 0
+        comments: 0,
+        signedOff: true
       }
     ])
   })

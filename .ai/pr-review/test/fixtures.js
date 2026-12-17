@@ -321,3 +321,22 @@ export const questionBody = 'Why?'
 
 /** Text that isn't JSON. */
 export const invalidJson = 'not json'
+
+/** A PR description's Merge Danger section, for a change that can't be undone. */
+export const riskyMergeDangerBody = `Adds a column.
+
+## Merge Danger
+**Reversible change:** no - the migration rewrites existing rows
+**Blast Radius:** High - every quote
+
+Depends-On: https://github.com/DEFRA/nrf-backend/pull/438`
+
+/** What riskyMergeDangerBody says. */
+export const riskyMergeDanger = {
+  reversible: false,
+  blastRadius: 'high',
+  needsSignOff: true
+}
+
+/** An approval with a comment: the sign-off a risky PR waits for. */
+export const signedOffReview = { ...approvedReview, signedOff: true }
