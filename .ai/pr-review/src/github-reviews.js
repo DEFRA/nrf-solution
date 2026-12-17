@@ -48,6 +48,7 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  * @property {string} body - Its summary
  * @property {number[]} findings - The numbers of its findings, as written
  * @property {'open' | 'replied' | 'settled'} status - Not answered yet; answered, waiting for the reviewer; or settled by the reviewer approving since
+ * @property {string} [answer] - The author's latest comment tagging the reviewer since, if any
  */
 
 /**
@@ -192,9 +193,9 @@ const isAfter = ({ item, time }) =>
  * @returns {SummaryReview[]} The reviews, oldest first
  */
 export function summaryReviews({ reviews, conversation = [], author }) {
-  return reviews
-    .filter((review) => isSummaryReview({ review, author }))
-    .map(({ id, author: { login: reviewer }, state, submittedAt, body }) => {
+  const found = reviews.filter((review) => isSummaryReview({ review, author }))
+  return found.map(
+    ({ id, author: { login: reviewer }, state, submittedAt, body }, index) => {
       const settled =
         state === 'APPROVED' ||
         reviews.some(
@@ -203,22 +204,43 @@ export function summaryReviews({ reviews, conversation = [], author }) {
             later.state === 'APPROVED' &&
             isAfter({ item: later, time: submittedAt })
         )
-      const replied = conversation.some(
-        (comment) =>
-          comment.author?.login === author &&
-          comment.body?.includes(`@${reviewer}`) &&
-          isAfter({ item: comment, time: submittedAt })
-      )
+      const nextReview = found
+        .slice(index + 1)
+        .find((later) => later.author?.login === reviewer)
+      const answer = answerTo({
+        conversation,
+        author,
+        reviewer,
+        from: submittedAt,
+        until: nextReview?.submittedAt
+      })
       return {
         id,
         reviewer,
         submittedAt,
         body,
         findings: findingNumbers(body),
-        status: settled ? 'settled' : replied ? 'replied' : 'open'
+        status: settled ? 'settled' : answer ? 'replied' : 'open',
+        ...(answer ? { answer: answer.body } : {})
       }
-    })
+    }
+  )
 }
+
+/**
+ * The author's latest comment tagging a reviewer between one of their reviews
+ * and their next, so each review is matched with its own answer.
+ * @param {{ conversation: ConversationComment[], author: string, reviewer: string, from: string, until?: string }} search - The PR's conversation comments, its author, the reviewer, when the review was submitted, and when their next review was, if any
+ * @returns {ConversationComment | undefined} The answer, if there is one
+ */
+const answerTo = ({ conversation, author, reviewer, from, until }) =>
+  conversation.findLast(
+    (comment) =>
+      comment.author?.login === author &&
+      comment.body?.includes(`@${reviewer}`) &&
+      isAfter({ item: comment, time: from }) &&
+      !(until && isAfter({ item: comment, time: until }))
+  )
 
 /**
  * People who've only commented, with no review: they still show, but don't

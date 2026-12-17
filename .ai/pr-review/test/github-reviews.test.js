@@ -537,6 +537,30 @@ describe('summaryReviews', () => {
     })
 
     assert.equal(found.status, 'replied')
+    assert.equal(found.answer, answer)
+  })
+
+  it("matches each of a reviewer's reviews with its own answer", () => {
+    const secondReviewAt = '2026-12-15T12:00:00Z'
+    const firstAnswer = `@${reviewerLogin}, on your first review`
+    const found = summaryReviews({
+      reviews: [
+        findingsReview,
+        { ...findingsReview, id: 'R2', submittedAt: secondReviewAt }
+      ],
+      conversation: [
+        { author: { login: author }, body: firstAnswer, createdAt: later },
+        {
+          author: { login: author },
+          body: `@${reviewerLogin}, on your second review`,
+          createdAt: '2026-12-15T13:00:00Z'
+        }
+      ],
+      author
+    })
+
+    assert.equal(found[0].answer, firstAnswer)
+    assert.match(found[1].answer, /second review/)
   })
 
   it("isn't replied to by a comment from the author that doesn't tag the reviewer", () => {

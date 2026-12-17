@@ -7,6 +7,7 @@ import {
   addressedMessage,
   commentsStatus,
   createOwnPullRequests,
+  decisionsWaiting,
   isReadyToMerge,
   newThreads,
   reviewActions
@@ -288,6 +289,61 @@ describe('reviewActions', () => {
   })
 })
 
+describe('decisionsWaiting', () => {
+  const flaggedThread = ({ isResolved = false, lastAuthor = myLogin } = {}) => {
+    const thread = reviewThread({
+      id: 'T1',
+      authors: [reviewerLogin, myLogin],
+      isResolved
+    })
+    thread.comments[1].body = `🤖 ${needsYourDecision} Rename it?`
+    if (lastAuthor !== myLogin) {
+      thread.comments.push({ ...thread.comments[0], author: lastAuthor })
+    }
+    return thread
+  }
+  const answeredReview = (status) => ({
+    ...summaryReview({ findings: [1, 2], status }),
+    answer: [
+      `🤖 @${reviewerLogin}, on your review:`,
+      '',
+      `1. Fixed in \`${pushedSha.slice(0, 7)}\`: ${fixedReply}`,
+      `2. ${needsYourDecision} ${designReply}`
+    ].join('\n')
+  })
+
+  it('lists a thread whose last word is the reply tagging you, and the points tagging you in an answer to a review', () => {
+    assert.deepEqual(
+      decisionsWaiting({
+        threads: [flaggedThread()],
+        summaryReviews: [answeredReview('replied')],
+        myLogin
+      }),
+      [
+        {
+          where: `${blockerFinding.file}:${blockerFinding.line}`,
+          reply: 'Rename it?'
+        },
+        { where: `${reviewerLogin}'s point 2`, reply: designReply }
+      ]
+    )
+  })
+
+  it('drops one once the thread is resolved or answered, or the reviewer approves', () => {
+    assert.deepEqual(
+      decisionsWaiting({
+        threads: [
+          flaggedThread({ isResolved: true }),
+          flaggedThread({ lastAuthor: reviewerLogin })
+        ],
+        summaryReviews: [answeredReview('settled')],
+        myLogin
+      }),
+      []
+    )
+  })
+})
+
 describe('commentsStatus', () => {
   it("counts each finding in a review's summary as a comment", () => {
     const incoming = {
@@ -502,6 +558,7 @@ describe('createOwnPullRequests', () => {
       from: [reviewerLogin],
       replied: 0,
       repliedFrom: [],
+      needsYou: [],
       readyToMerge: false
     })
     assert.equal(address.mock.callCount(), 0)
