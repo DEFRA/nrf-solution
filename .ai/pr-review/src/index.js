@@ -138,6 +138,9 @@ await pruneTokens({ file: config.usageFile }).catch((error) =>
   app.logger.warn(`Couldn't tidy the token log: ${error.message}`)
 )
 let queue = Promise.resolve()
+// Until startup has scanned Slack, searched GitHub and refreshed every PR
+// once, the review page says it's still loading rather than show a part list.
+let loading = true
 // PRs being looked up before they're added to the open PRs.
 const offering = new Set()
 // Changed from the review page, and saved so the bridge starts as you left
@@ -1400,6 +1403,7 @@ await startWebServer({
   insightsPageFile: INSIGHTS_PAGE_FILE,
   insightsReport: currentInsightsReport,
   rulesAnalysis: createRulesAnalyser({ enqueue, logger: app.logger }),
+  isLoading: () => loading,
   logger: app.logger
 })
 setInterval(
@@ -1481,6 +1485,10 @@ async function keepRefreshing(lastDelay) {
 await app.start()
 app.logger.info(`Listening for PR links in channel ${ALLOWED_CHANNEL_ID} only`)
 const { user_id: botUserId } = await app.client.auth.test()
-await offerUnfinishedLinks(botUserId)
-await trackPullRequestsFromGitHub()
-await keepRefreshing()
+try {
+  await offerUnfinishedLinks(botUserId)
+  await trackPullRequestsFromGitHub()
+  await keepRefreshing()
+} finally {
+  loading = false
+}

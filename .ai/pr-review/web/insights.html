@@ -10,12 +10,6 @@
       :root {
         --bar: var(--accent);
       }
-      /* Its own step for a dark background, not the light one flipped. */
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bar: #5694ca;
-        }
-      }
       .overview {
         margin: 0;
       }
@@ -82,13 +76,6 @@
       .report-link {
         margin-top: 12px;
       }
-      /* An action that reads as part of a sentence. */
-      button.link {
-        padding: 0;
-        border: 0;
-        color: var(--accent);
-        text-decoration: underline;
-      }
       .analyse-warning p {
         margin: 0 0 8px;
       }
@@ -111,18 +98,10 @@
         font-weight: 600;
       }
       .better {
-        color: #00703c;
+        color: var(--good);
       }
       .worse {
-        color: #d4351c;
-      }
-      @media (prefers-color-scheme: dark) {
-        .better {
-          color: #85d4a6;
-        }
-        .worse {
-          color: #f4998a;
-        }
+        color: var(--bad);
       }
       .outcomes {
         font-size: 13px;

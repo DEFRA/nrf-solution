@@ -1,22 +1,23 @@
-/* Styles every review page shares. */
+/* Styles every review page shares: a dark theme, after Graphite's. */
 :root {
-  color-scheme: light dark;
-  --muted: #6b7280;
-  --quiet: #374151;
-  --line: #d1d5db;
-  --accent: #1d70b8;
-}
-/* Dark grey can't be read on a dark background. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --quiet: #d1d5db;
-    --muted: #9ca3af;
-  }
+  color-scheme: dark;
+  --page: #161618;
+  --panel: #1f1f22;
+  --panel-raised: #26262a;
+  --text: #ececef;
+  --quiet: #c8c8cd;
+  --muted: #9a9aa2;
+  --line: #34343a;
+  --accent: #8b7cf6;
+  --good: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
 }
 /* Keeps room for the scrollbar on a page too short to scroll, so the
    layout doesn't shift between a short page and a long one. */
 html {
   scrollbar-gutter: stable;
+  background: var(--page);
 }
 body {
   font:
@@ -24,7 +25,9 @@ body {
     -apple-system,
     'Segoe UI',
     sans-serif;
-  max-width: 920px;
+  color: var(--text);
+  background: var(--page);
+  max-width: 1040px;
   margin: 0 auto;
   padding: 24px 16px 64px;
 }
@@ -36,44 +39,70 @@ header {
 }
 h1 {
   font-size: 22px;
+  font-weight: 600;
   margin: 0;
 }
 h2 {
   font-size: 16px;
+  font-weight: 500;
   margin: 32px 0 8px;
   border-bottom: 1px solid var(--line);
   padding-bottom: 4px;
+}
+/* Links, and buttons that read as links, are white and underlined. */
+a,
+button.link {
+  color: var(--text);
+  text-decoration: underline;
+}
+button.link {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .muted {
   color: var(--muted);
 }
 nav {
   display: flex;
-  gap: 16px;
+  gap: 8px;
   margin-top: 8px;
 }
+/* Every link has the same padding and weight, so they don't move when
+   the current page changes; only its background marks it. */
 nav a {
-  color: var(--accent);
+  padding: 2px 8px;
+  border-radius: 6px;
+  text-decoration: none;
 }
 nav a[aria-current='page'] {
-  color: inherit;
-  font-weight: 600;
-  text-decoration: none;
+  background: #3a3a41;
 }
 button {
   font: inherit;
+  color: var(--text);
   padding: 4px 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--line);
-  background: transparent;
+  background: var(--panel-raised);
   cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--muted);
 }
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+  border-color: var(--accent);
+}
 button:disabled {
   opacity: 0.6;
   cursor: default;
+}
+input[type='checkbox'] {
+  accent-color: var(--accent);
 }

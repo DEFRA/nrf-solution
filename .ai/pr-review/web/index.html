@@ -11,22 +11,25 @@
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 8px 0;
-        border-bottom: 1px solid var(--line);
+        padding: 10px 16px;
+        border-top: 1px solid var(--line);
+      }
+      .job:hover {
+        background: var(--panel-raised);
       }
       .group {
-        border-bottom: 1px solid var(--line);
+        border-top: 1px solid var(--line);
         padding-bottom: 8px;
       }
       .group .job {
-        border-bottom: none;
-        padding: 4px 0;
+        border-top: none;
+        padding: 4px 16px;
       }
       .group-heading {
         display: flex;
         align-items: center;
         gap: 12px;
-        padding-top: 8px;
+        padding: 8px 16px 0;
       }
       .group-heading .main {
         flex: 1;
@@ -36,10 +39,44 @@
         flex: 1;
         min-width: 0;
       }
+      /* The lines under a PR's title, a little smaller than it. */
+      .job .main > :not(.title) {
+        font-size: 13px;
+      }
       .job .title {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      /* A group's PRs: numbered for a stack, in the order to merge them, and
+         bulleted for PRs joined by Depends-On or linked together. */
+      .pr-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .pr-list .title::before {
+        display: inline-block;
+        min-width: 24px;
+        color: var(--muted);
+      }
+      /* The lines under a title line up with it, not its number. */
+      .pr-list .main > :not(.title) {
+        padding-left: 24px;
+      }
+      ol.pr-list .title::before {
+        content: counter(list-item) '.';
+      }
+      ul.pr-list .title::before {
+        content: '•';
+      }
+      /* PR titles are white, underlined only on hover or focus. */
+      .job .title a {
+        text-decoration: none;
+      }
+      .job .title a:hover,
+      .job .title a:focus-visible {
+        text-decoration: underline;
       }
       .emoji {
         font-size: 20px;
@@ -47,26 +84,70 @@
         flex-shrink: 0;
         text-align: center;
       }
-      a {
-        color: var(--accent);
-      }
       #status {
         font-size: 13px;
       }
-      /* A section's heading, with its setting on the right. */
+      /* A section: a card whose heading opens and closes it, with its
+         setting on the right. */
+      .section {
+        margin-top: 16px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .section:first-of-type {
+        margin-top: 24px;
+      }
       .section-heading {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 16px;
-        margin: 32px 0 8px;
-        border-bottom: 1px solid var(--line);
-        padding-bottom: 4px;
+        padding: 0 16px 0 4px;
       }
       .section-heading h2 {
+        flex: 1;
         margin: 0;
         border-bottom: 0;
         padding-bottom: 0;
+      }
+      .section-toggle {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        padding: 14px 12px;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        font-size: 17px;
+        font-weight: 500;
+        text-align: left;
+      }
+      .section-toggle:hover:not(:disabled) {
+        border-color: transparent;
+      }
+      .section-toggle::before {
+        content: '';
+        width: 7px;
+        height: 7px;
+        margin: 0 4px 4px;
+        border-right: 2px solid var(--muted);
+        border-bottom: 2px solid var(--muted);
+        transform: rotate(-45deg);
+        transition: transform 0.15s;
+      }
+      .section-toggle[aria-expanded='true']::before {
+        transform: rotate(45deg);
+      }
+      .section-toggle .count {
+        color: var(--muted);
+      }
+      .section > [id]:not([hidden]) > p {
+        margin: 0;
+        padding: 12px 16px;
+        border-top: 1px solid var(--line);
       }
       .setting {
         display: flex;
@@ -108,14 +189,14 @@
         color: var(--quiet);
       }
       .no-reviews {
-        color: #b45309;
+        color: var(--warn);
       }
       .ready {
-        color: #15803d;
+        color: var(--good);
         font-weight: 600;
       }
       .error {
-        color: #b91c1c;
+        color: var(--bad);
         overflow-wrap: anywhere;
       }
     </style>
@@ -137,29 +218,75 @@
       <a href="/insights">Insights</a>
     </nav>
 
-    <div class="section-heading">
-      <h2>Your PRs</h2>
-      <label class="setting">
-        <input type="checkbox" id="autoAddress" />
-        Auto-fix PR comments &amp; failing checks
-      </label>
-    </div>
-    <div id="yours"><p class="muted">None open.</p></div>
+    <section class="section">
+      <div class="section-heading">
+        <h2>
+          <button
+            class="section-toggle"
+            aria-expanded="false"
+            aria-controls="yours"
+          >
+            Your PRs <span class="count" id="yours-count"></span>
+          </button>
+        </h2>
+        <label class="setting">
+          <input type="checkbox" id="autoAddress" />
+          Auto-fix PR comments &amp; failing checks
+        </label>
+      </div>
+      <div id="yours" hidden><p class="muted">Data loading…</p></div>
+    </section>
 
-    <div class="section-heading">
-      <h2>PRs others have opened</h2>
-      <label class="setting">
-        <input type="checkbox" id="autoReview" />
-        Auto-review and post comments
-      </label>
-    </div>
-    <div id="pending"><p class="muted">None waiting for you.</p></div>
+    <section class="section">
+      <div class="section-heading">
+        <h2>
+          <button
+            class="section-toggle"
+            aria-expanded="false"
+            aria-controls="pending"
+          >
+            PRs others have opened
+            <span class="count" id="pending-count"></span>
+          </button>
+        </h2>
+        <label class="setting">
+          <input type="checkbox" id="autoReview" />
+          Auto-review and post comments
+        </label>
+      </div>
+      <div id="pending" hidden><p class="muted">Data loading…</p></div>
+    </section>
 
-    <h2>Ready to approve</h2>
-    <div id="ready"><p class="muted">None ready.</p></div>
+    <section class="section">
+      <div class="section-heading">
+        <h2>
+          <button
+            class="section-toggle"
+            aria-expanded="false"
+            aria-controls="ready"
+          >
+            Ready to approve <span class="count" id="ready-count"></span>
+          </button>
+        </h2>
+      </div>
+      <div id="ready" hidden><p class="muted">Data loading…</p></div>
+    </section>
 
-    <h2>Reviewed and unmerged</h2>
-    <div id="reviewed"><p class="muted">No reviewed PRs yet.</p></div>
+    <section class="section">
+      <div class="section-heading">
+        <h2>
+          <button
+            class="section-toggle"
+            aria-expanded="false"
+            aria-controls="reviewed"
+          >
+            Reviewed and unmerged
+            <span class="count" id="reviewed-count"></span>
+          </button>
+        </h2>
+      </div>
+      <div id="reviewed" hidden><p class="muted">Data loading…</p></div>
+    </section>
 
     <script src="/common.js"></script>
     <script>
@@ -278,7 +405,7 @@
 
       // Who has reviewed a PR: your agent, you, or other people. When your
       // agent's review is recorded here, its GitHub review isn't listed again.
-      // "No reviews yet" is a prompt to review on others' PRs, but on yours
+      // "0 reviews" is a prompt to review on others' PRs, but on yours
       // only something to wait for, so it's shown quietly there.
       const reviewersLine = ({ job, agentJob, quiet = false }) => {
         const reviews = (job.reviews ?? []).filter(
@@ -292,7 +419,7 @@
           return el({
             tag: 'div',
             className: quiet ? 'quiet' : 'no-reviews',
-            text: 'No reviews yet'
+            text: '0 reviews'
           })
         }
         return el({
@@ -346,7 +473,7 @@
         })
       }
 
-      const row = (job, { withButtons = true } = {}) => {
+      const row = (job, { withButtons = true, inList = false } = {}) => {
         const node = el({
           tag: 'div',
           className: 'job',
@@ -363,7 +490,7 @@
               className: 'main',
               children: [
                 el({ tag: 'div', className: 'title', children: [prLink(job)] }),
-                ...stackLines(job),
+                ...stackLines(job, { inList }),
                 el({ tag: 'div', className: 'muted', text: describe(job) }),
                 ...(job.status === 'pending' ? [reviewersLine({ job })] : []),
                 ...(job.error
@@ -405,7 +532,12 @@
               ...reviewButtons(group[0], node)
             ]
           }),
-          ...group.map((job) => row(job, { withButtons: false }))
+          prList({
+            stacked: group.some((job) => stacks.has(job.pr.url)),
+            rows: group.map((job) =>
+              row(job, { withButtons: false, inList: true })
+            )
+          })
         )
         return node
       }
@@ -631,7 +763,7 @@
       // One row per PR, newest first. Your agent's latest review of it and the
       // latest GitHub reviews can come from different jobs: a PR reviewed
       // earlier and skipped since, say.
-      const reviewedRow = (group, { ready = false } = {}) => {
+      const reviewedRow = (group, { ready = false, inList = false } = {}) => {
         const agentJob = group.find((job) => job.status === 'done')
         // The job holding the follow-up on the author's fixes: your agent's
         // review here, or a review you posted elsewhere.
@@ -665,7 +797,7 @@
                   className: 'title',
                   children: [prLink(latest)]
                 }),
-                ...stackLines(latest),
+                ...stackLines(latest, { inList }),
                 el({
                   tag: 'div',
                   className: 'muted',
@@ -928,7 +1060,7 @@
 
       // Stays under Your PRs, approved or not, until it's merged or
       // closed.
-      const yoursRow = (group) => {
+      const yoursRow = (group, { inList = false } = {}) => {
         const job = group.find((member) => member.status === 'yours')
         return el({
           tag: 'div',
@@ -947,7 +1079,7 @@
               className: 'main',
               children: [
                 el({ tag: 'div', className: 'title', children: [prLink(job)] }),
-                ...stackLines(job),
+                ...stackLines(job, { inList }),
                 reviewersLine({ job, quiet: true }),
                 ...heldBackLines(job.reviews),
                 ...signOffLines(job),
@@ -1090,13 +1222,25 @@ Approved, with no comments waiting for you and checks passed`,
                       className: 'main muted',
                       text: stacks.has(prGroups[0][0].pr.url)
                         ? `Stack of ${prGroups.length} PRs, bottom first`
-                        : `${prGroups.length} linked PRs for one feature`
+                        : `${prGroups.length} linked PRs`
                     })
                   ]
                 }),
-                ...prGroups.map(render)
+                prList({
+                  stacked: stacks.has(prGroups[0][0].pr.url),
+                  rows: prGroups.map((group) => render(group, { inList: true }))
+                })
               ]
             })
+
+      // A group's rows as a list: numbered, bottom first, for a stack, and
+      // bulleted otherwise.
+      const prList = ({ stacked, rows }) =>
+        el({
+          tag: stacked ? 'ol' : 'ul',
+          className: 'pr-list',
+          children: rows.map((node) => el({ tag: 'li', children: [node] }))
+        })
 
       // Whether a PR can be merged as far as the page knows: GitHub says so
       // for yours; for others', it's approved and its checks have passed.
@@ -1157,11 +1301,12 @@ Approved, with no comments waiting for you and checks passed`,
         return found
       }
 
-      // Under a stacked PR: where it sits, so the bottom one is reviewed and
-      // merged first.
-      const stackLines = (job) => {
+      // Under a stacked PR shown on its own: where it sits, so the bottom one
+      // is reviewed and merged first. In a stack's numbered list, the number
+      // says that instead.
+      const stackLines = (job, { inList = false } = {}) => {
         const place = stacks.get(job.pr.url)
-        if (!place) {
+        if (!place || inList) {
           return []
         }
         const text =
@@ -1217,7 +1362,15 @@ Approved, with no comments waiting for you and checks passed`,
             )
         )
 
-      const fill = (id, items, empty, render = row) => {
+      // A section's items, and the number of PRs in it beside its heading.
+      const fill = ({
+        id,
+        items,
+        count = items.length,
+        empty,
+        render = row
+      }) => {
+        document.getElementById(`${id}-count`).textContent = count
         const container = document.getElementById(id)
         container.replaceChildren(
           ...(items.length
@@ -1257,50 +1410,63 @@ Approved, with no comments waiting for you and checks passed`,
 
       const refresh = async () => {
         try {
-          const { jobs, settings, recentTokens, tokenWindowHours } = await (
-            await api({ path: '/api/jobs' })
-          ).json()
+          const { jobs, loading, settings, recentTokens, tokenWindowHours } =
+            await (await api({ path: '/api/jobs' })).json()
           applySettings(settings)
+          // A part list would show sections empty, or PRs missing, so each
+          // stays on "Data loading…", with no count, until it's complete.
+          if (loading) {
+            document.getElementById('status').textContent =
+              'Finding PRs in Slack and GitHub…'
+            return
+          }
           const pending = jobs.filter((job) => job.status === 'pending')
           const followUps = jobs.filter(isFollowUpWaiting)
           allJobs = jobs
           stacks = stacksOf(jobs)
-          fill(
-            'yours',
-            byFeature(yoursGroups(jobs)),
-            'None open.',
-            featureBlock(yoursRow)
-          )
+          const yours = yoursGroups(jobs)
+          fill({
+            id: 'yours',
+            items: byFeature(yours),
+            count: yours.length,
+            empty: 'None open.',
+            render: featureBlock(yoursRow)
+          })
           // Reviews running come first, then those queued behind them.
-          fill(
-            'pending',
-            [
-              ...jobs
-                .filter(isActive)
-                .sort((a, b) => isQueued(a) - isQueued(b)),
-              ...waitingGroups(pending),
-              ...followUps
-            ],
-            'None waiting for you.',
-            waitingItem
-          )
+          const active = jobs
+            .filter(isActive)
+            .sort((a, b) => isQueued(a) - isQueued(b))
+          fill({
+            id: 'pending',
+            items: [...active, ...waitingGroups(pending), ...followUps],
+            count: active.length + pending.length + followUps.length,
+            empty: 'None waiting for you.',
+            render: waitingItem
+          })
           const reviewed = reviewedGroups(jobs)
           // Worked out by the bridge.
           const ready = reviewed.filter((group) =>
             group.some((job) => job.readyToApprove)
           )
-          fill(
-            'ready',
-            byFeature(ready),
-            'None ready.',
-            featureBlock((group) => reviewedRow(group, { ready: true }))
-          )
-          fill(
-            'reviewed',
-            byFeature(reviewed.filter((group) => !ready.includes(group))),
-            'No reviewed PRs yet.',
-            featureBlock((group) => reviewedRow(group))
-          )
+          fill({
+            id: 'ready',
+            items: byFeature(ready),
+            count: ready.length,
+            empty: 'None ready.',
+            render: featureBlock((group, options) =>
+              reviewedRow(group, { ...options, ready: true })
+            )
+          })
+          const unmerged = reviewed.filter((group) => !ready.includes(group))
+          fill({
+            id: 'reviewed',
+            items: byFeature(unmerged),
+            count: unmerged.length,
+            empty: 'No reviewed PRs yet.',
+            render: featureBlock((group, options) =>
+              reviewedRow(group, options)
+            )
+          })
           notifyReady(ready)
           notifyNew(pending)
           notifyOwn(jobs)
@@ -1321,44 +1487,104 @@ Approved, with no comments waiting for you and checks passed`,
         }
       }
 
-      const saveSetting = async (changes) => {
-        await api({
-          path: '/api/settings',
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(changes)
-        })
+      // Everything you choose on this page, kept in one cookie: the auto
+      // settings, and which sections are open (all closed until you open
+      // them). E.g. {"autoReview":true,"autoAddress":false,"openSections":["yours"]}
+      const SETTINGS_COOKIE = 'prReviewSettings'
+      const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365
+      const readPageSettings = () => {
+        const raw = document.cookie
+          .split('; ')
+          .find((cookie) => cookie.startsWith(`${SETTINGS_COOKIE}=`))
+          ?.slice(SETTINGS_COOKIE.length + 1)
+        try {
+          return raw ? JSON.parse(decodeURIComponent(raw)) : {}
+        } catch {
+          return {}
+        }
+      }
+      const pageSettings = readPageSettings()
+      const savePageSettings = () => {
+        document.cookie = `${SETTINGS_COOKIE}=${encodeURIComponent(JSON.stringify(pageSettings))}; path=/; max-age=${ONE_YEAR_SECONDS}; SameSite=Strict`
       }
 
-      // The bridge saves the settings; the page only shows and changes them.
-      // Each is off unless you turned it on.
+      // The cookie decides the auto settings. The bridge keeps its own copy,
+      // so it can act on them when no page is open, and is sent the cookie's
+      // whenever they differ, such as after it restarts.
       const SETTING_NAMES = ['autoReview', 'autoAddress']
       const settingBoxes = Object.fromEntries(
         SETTING_NAMES.map((name) => [name, document.getElementById(name)])
       )
-      // Settings being saved, so a poll in between doesn't undo the tick.
-      const saving = new Set()
+      // Settings being sent, so a poll in between doesn't send them again.
+      const sending = new Set()
 
-      const applySettings = (settings) => {
-        for (const name of SETTING_NAMES) {
-          if (!saving.has(name)) {
-            settingBoxes[name].checked = settings[name]
-          }
+      const sendSetting = async (name) => {
+        sending.add(name)
+        try {
+          await api({
+            path: '/api/settings',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ [name]: pageSettings[name] })
+          })
+        } finally {
+          sending.delete(name)
         }
+      }
+
+      // A cookie saved before it held a setting starts from the bridge's.
+      const applySettings = (bridgeSettings) => {
+        for (const name of SETTING_NAMES) {
+          if (sending.has(name)) continue
+          if (typeof pageSettings[name] !== 'boolean') {
+            pageSettings[name] = bridgeSettings[name]
+            savePageSettings()
+          } else if (pageSettings[name] !== bridgeSettings[name]) {
+            sendSetting(name).catch((error) =>
+              console.error(`Couldn't send ${name} to the bridge`, error)
+            )
+          }
+          settingBoxes[name].checked = pageSettings[name]
+        }
+      }
+
+      // Shown from the cookie straight away, not after the first poll.
+      for (const [name, box] of Object.entries(settingBoxes)) {
+        box.checked = pageSettings[name] === true
       }
 
       for (const [name, box] of Object.entries(settingBoxes)) {
         box.onchange = async () => {
-          const value = box.checked
-          saving.add(name)
+          const before = pageSettings[name]
+          pageSettings[name] = box.checked
+          savePageSettings()
           try {
-            await saveSetting({ [name]: value })
+            await sendSetting(name)
           } catch (error) {
-            box.checked = !value
+            pageSettings[name] = before
+            savePageSettings()
+            box.checked = before
             alert(`Couldn't change ${name}: ${error.message}`)
-          } finally {
-            saving.delete(name)
           }
+        }
+      }
+
+      const openSections = new Set(pageSettings.openSections ?? [])
+      for (const toggle of document.querySelectorAll('.section-toggle')) {
+        const id = toggle.getAttribute('aria-controls')
+        const body = document.getElementById(id)
+        const show = (open) => {
+          toggle.setAttribute('aria-expanded', String(open))
+          body.hidden = !open
+        }
+        show(openSections.has(id))
+        toggle.onclick = () => {
+          const open = body.hidden
+          show(open)
+          if (open) openSections.add(id)
+          else openSections.delete(id)
+          pageSettings.openSections = [...openSections]
+          savePageSettings()
         }
       }
 
