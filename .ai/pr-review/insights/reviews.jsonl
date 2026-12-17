@@ -59,3 +59,5 @@
 {"date":"2026-12-17","ref":"nrf-solution#178","stage":"pr","source":"skill","findings":2}
 {"date":"2026-12-17","ref":"nrf-backend#444","stage":"pr","source":"review","findings":1}
 {"date":"2026-12-17","ref":"nrf-backend#444","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-17","ref":"nrf-backend@nrf2-1435-capacity-check","stage":"coding","source":"skill","findings":0}
+{"date":"2026-12-17","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":3}
