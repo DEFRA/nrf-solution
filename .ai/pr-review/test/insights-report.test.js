@@ -8,6 +8,7 @@ import {
   branchRef,
   headSha,
   nitFinding,
+  prRef,
   reviewDate
 } from './fixtures.js'
 
@@ -39,6 +40,39 @@ describe('insightsReport', () => {
     assert.equal(report.by.stage.coding.count, 2)
     assert.equal(report.rulesRun, rulesRun)
     assert.equal(report.effect, null)
+  })
+
+  it('sums up the comparisons of agent reviews of the same commit', () => {
+    const report = insightsReport({
+      patterns: { reviews: 0, codingReviews: 0 },
+      findings: [],
+      reviews: [],
+      outcomes: [],
+      rulesRun: { due: false, message: 'Not due yet.' },
+      lastRun: null,
+      overlaps: [
+        {
+          date: reviewDate,
+          ref: prRef,
+          headSha,
+          blockers: 1,
+          otherBlockers: 1,
+          both: 0,
+          onlyThis: 1,
+          onlyOther: 1,
+          severityDiffers: 0
+        }
+      ]
+    })
+
+    assert.deepEqual(report.overlap, {
+      comparisons: 1,
+      prs: 1,
+      blockers: 2,
+      caughtByOne: 2,
+      both: 0,
+      severityDiffers: 0
+    })
   })
 
   it('adds how findings changed after the last applied changes', () => {

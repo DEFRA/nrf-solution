@@ -26,6 +26,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
 - **Insights:** each finding is classified (severity, concern, area, rule broken, preventable by lint or a rule) and logged in `insights/`.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
   - The `review-nrf-code` skill logs its findings there too.
+  - When a teammate's agent has already reviewed the same commit, the two reviews' blockers are compared (`insights/overlaps.jsonl`). The Insights page shows how many only one review caught, to judge whether more than one AI review is worth it. The earlier review counts only what it posted, after leaving out points already raised, so the share is an upper bound.
 
 ## Setup
 

@@ -20,6 +20,7 @@ export const config = {
   // Append-only, so git merges everyone's additions.
   findingsFile: join(prReviewDir, 'insights', 'findings.jsonl'),
   outcomesFile: join(prReviewDir, 'insights', 'outcomes.jsonl'),
+  overlapsFile: join(prReviewDir, 'insights', 'overlaps.jsonl'),
   // One line per review, so reviews that found nothing still count. Patterns
   // are worked out from this and the findings log when needed, never saved,
   // so there's no shared summary file for people's commits to conflict on.

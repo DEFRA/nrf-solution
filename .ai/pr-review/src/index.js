@@ -42,6 +42,7 @@ import {
   heldBackMessages,
   messagesWithFindings
 } from './groups.js'
+import { compareWithOthers, fetchOtherAgentReviews } from './overlap.js'
 import { createOwnPullRequests } from './own-prs.js'
 import { createPeople } from './people.js'
 import { findPullRequests } from './pr-links.js'
@@ -454,6 +455,41 @@ async function saveInsights({ results, source }) {
   }
 }
 
+/** Commits already compared with other agent reviews, as `<PR URL>@<sha>`. */
+const comparedCommits = new Set()
+
+/**
+ * Compares a review's blockers with other people's agent reviews of the same
+ * commit, and records which blockers each caught, to learn whether more than
+ * one AI review of a PR is worth it. Best effort: it only logs a failure.
+ * Each commit is compared once, so reviewing it again adds no records.
+ * @param {import('./types.js').ReviewToPost} reviewed - The PR, the commit reviewed and its findings
+ */
+async function saveOverlaps({ pr, headSha, findings }) {
+  const commit = `${pr.url}@${headSha}`
+  if (comparedCommits.has(commit)) {
+    return
+  }
+  comparedCommits.add(commit)
+  try {
+    const others = await fetchOtherAgentReviews({ pr, headSha, myLogin })
+    if (others.length === 0) {
+      return
+    }
+    const date = localDateOf(new Date())
+    const ref = prRefOf(pr)
+    const counts = await compareWithOthers({ findings, others })
+    await appendRecords({
+      file: config.overlapsFile,
+      records: counts.map((compared) => ({ date, ref, headSha, ...compared }))
+    })
+  } catch (error) {
+    app.logger.warn(
+      `Couldn't compare ${pr.url} with other agent reviews: ${error.message}`
+    )
+  }
+}
+
 /**
  * Records what authors did about the agent's findings, as a follow-up check
  * judged it. Best effort: it only logs a failure.
@@ -497,6 +533,7 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
       alreadyRaised
     })
     results.push({ pr: job.pr, messageTs: job.messageTs, findings, headSha })
+    await saveOverlaps({ pr: job.pr, headSha, findings })
   }
   await saveInsights({ results, source: 'review' })
   return results

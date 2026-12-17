@@ -32,6 +32,22 @@ const REPEATS_SCHEMA = {
  */
 
 /**
+ * Reads every item a GitHub API endpoint lists, across its pages.
+ * @param {{ endpoint: string, jq: string, run: typeof runCommand }} query - The endpoint, what to pick from each item, and how to run gh
+ * @returns {Promise<unknown[]>} One parsed object per item
+ */
+export const readApiLines = async ({ endpoint, jq, run }) =>
+  (
+    await run({
+      command: 'gh',
+      args: ['api', endpoint, '--paginate', '--jq', jq]
+    })
+  )
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+
+/**
  * Reads every comment on a PR as it is now: inline review comments, review
  * summaries, and the conversation.
  * @param {{ pr: import('./types.js').PullRequest, run?: typeof runCommand }} lookup - The PR, and how to run gh
@@ -39,16 +55,7 @@ const REPEATS_SCHEMA = {
  */
 export async function fetchExistingComments({ pr, run = runCommand }) {
   const base = `repos/${pr.owner}/${pr.repo}`
-  const lines = ({ endpoint, jq }) =>
-    run({
-      command: 'gh',
-      args: ['api', endpoint, '--paginate', '--jq', jq]
-    }).then((output) =>
-      output
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line))
-    )
+  const lines = ({ endpoint, jq }) => readApiLines({ endpoint, jq, run })
   const [inline, reviews, conversation] = await Promise.all([
     lines({
       endpoint: `${base}/pulls/${pr.number}/comments`,
@@ -95,12 +102,18 @@ const repeatsPrompt = ({ findings, comments }) =>
   })
 
 /**
- * Asks a quick, tool-free Claude run which findings repeat an existing
- * comment.
- * @param {{ findings: import('./types.js').Finding[], comments: ExistingComment[], run?: typeof runCommand }} check - The findings, the PR's comments, and how to run claude
- * @returns {Promise<Set<number>>} Indexes of the findings that repeat a comment
+ * @typedef {object} Repeat
+ * @property {number} index - The finding's index
+ * @property {number} comment - The index of the comment it repeats
  */
-export async function findRepeats({ findings, comments, run = runCommand }) {
+
+/**
+ * Asks a quick, tool-free Claude run which findings repeat an existing
+ * comment, and which comment each repeats.
+ * @param {{ findings: import('./types.js').Finding[], comments: ExistingComment[], run?: typeof runCommand }} check - The findings, the PR's comments, and how to run claude
+ * @returns {Promise<Repeat[]>} Each finding that repeats a comment, with that comment
+ */
+export async function matchFindings({ findings, comments, run = runCommand }) {
   const prompt = await repeatsPrompt({ findings, comments })
   const stdout = await runClaudeCode({
     args: [
@@ -121,10 +134,12 @@ export async function findRepeats({ findings, comments, run = runCommand }) {
     run
   })
   const { repeats } = parseClaudeOutput(stdout)
-  return new Set(
-    repeats
-      .map(({ index }) => index)
-      .filter((index) => Number.isInteger(index) && findings[index])
+  return repeats.filter(
+    ({ index, comment }) =>
+      Number.isInteger(index) &&
+      findings[index] &&
+      Number.isInteger(comment) &&
+      comments[comment]
   )
 }
 
@@ -141,7 +156,11 @@ export async function withoutRepeats({ pr, findings, logger, run }) {
     if (comments.length === 0) {
       return { toPost: findings, repeated: [] }
     }
-    const repeats = await findRepeats({ findings, comments, run })
+    const repeats = new Set(
+      (await matchFindings({ findings, comments, run })).map(
+        ({ index }) => index
+      )
+    )
     return {
       toPost: findings.filter((_, index) => !repeats.has(index)),
       repeated: findings.filter((_, index) => repeats.has(index))

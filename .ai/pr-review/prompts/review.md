@@ -9,6 +9,7 @@ These PRs belong to one feature. They were linked together in Slack or depend on
 - Read each PR's `## Merge Danger` section (`gh pr view <url> --json body`): **Reversible change:** yes or no, and **Blast Radius:** one word, each with optional detail. A PR that isn't marked reversible with a Low or Medium blast radius waits for a person to approve it with a comment.
   - If the section, or either field, is missing, raise a Blocker on that PR with a null `line`, asking for it.
   - If the diff contradicts it, raise a Blocker saying why. For example, a migration that drops, renames or rewrites data marked reversible, or a change to auth, payments, shared config or another repo's contract marked Low.
+- Don't read the PRs' comments or reviews (`gh pr view --comments`): review the code on its own. The bridge leaves out points already raised before posting, and compares your blockers with other agents' reviews, which only works if you didn't see them.
 - An nrf-solution PR (checked out at `./`) changes the rules, skills or docs. The rules you're reading are as that PR changes them. Review its changes too: are they clear, and consistent with the code PRs?
 
 Follow `.ai/skills/review-nrf-code/SKILL.md` for each PR being reviewed, with its URL as the parameter, and with these changes:

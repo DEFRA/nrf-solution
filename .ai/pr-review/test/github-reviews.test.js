@@ -10,6 +10,7 @@ import {
   withOpenThreads
 } from '../src/github-reviews.js'
 import {
+  approvalComment,
   frontendRepo,
   headSha,
   myLogin,
@@ -172,7 +173,7 @@ describe('peerReviews', () => {
         state: 'COMMENTED',
         body: `${AGENT_REVIEW_PREFIX}: 1 blocker`
       }),
-      review({ login: myLogin, state: 'APPROVED', body: 'Looks good' })
+      review({ login: myLogin, state: 'APPROVED', body: approvalComment })
     ]
 
     assert.deepEqual(peerReviews({ reviews, author, myLogin }), [
