@@ -47,6 +47,7 @@ const UNDELIVERABLE = /HTTP (404|422)/
  * @property {string[]} from - Who left the unanswered comments
  * @property {number} replied - Unresolved comments you've replied to, waiting for whoever left them to resolve them
  * @property {string[]} repliedFrom - Who left those
+ * @property {Array<Pick<NeedsYou, 'where' | 'reply'>>} [needsYou] - Comments the bridge left for you to decide that are still waiting: its reply tagging you is the thread's last word, or it's in its answer to a review not yet settled
  * @property {boolean} readyToMerge - Approved, every comment resolved, and mergeable
  */
 
@@ -241,6 +242,58 @@ function firstDecisions({ decisions, keyOf }) {
   return first
 }
 
+/**
+ * How a reply leaving a comment for you starts, after the bridge's 🤖.
+ * @param {string} myLogin - Your login
+ * @returns {string} "@you, this needs your decision: "
+ */
+const decisionTag = (myLogin) => `@${myLogin}, this needs your decision: `
+
+/**
+ * Where a thread is, as the dashboard and Slack name it: "app/x.py:12".
+ * @param {Pick<import('./threads.js').AgentThread, 'path' | 'line'>} thread - The thread
+ * @returns {string} Where it is
+ */
+const threadWhere = ({ path, line }) => `${path}${line ? `:${line}` : ''}`
+
+/**
+ * The comments the bridge left for you to decide that are still waiting,
+ * read from GitHub so they survive a restart: an unresolved thread whose last
+ * word is its reply tagging you, and each point tagging you in its answer to
+ * a review not yet settled. Your reply after it, or the reviewer approving,
+ * clears one.
+ * @param {{ threads: import('./threads.js').ReviewThread[], summaryReviews?: import('./github-reviews.js').SummaryReview[], myLogin: string }} pr - The PR's threads and reviews with numbered findings, and your login
+ * @returns {Array<Pick<NeedsYou, 'where' | 'reply'>>} Where each is, and what you need to decide
+ */
+export function decisionsWaiting({ threads, summaryReviews = [], myLogin }) {
+  const tag = decisionTag(myLogin)
+  const reply = `🤖 ${tag}`
+  const inThreads = threads
+    .filter(({ isResolved }) => !isResolved)
+    .flatMap((thread) => {
+      const last = thread.comments.at(-1)
+      return last?.author === myLogin && last.body.startsWith(reply)
+        ? [
+            {
+              where: threadWhere(thread),
+              reply: last.body.slice(reply.length)
+            }
+          ]
+        : []
+    })
+  const inAnswers = summaryReviews
+    .filter(({ status, answer }) => status === 'replied' && answer)
+    .flatMap(({ reviewer, answer }) =>
+      [...answer.matchAll(/^(\d+)\. (.*)$/gm)]
+        .filter(([, , text]) => text.startsWith(tag))
+        .map(([, number, text]) => ({
+          where: `${reviewer}'s point ${number}`,
+          reply: text.slice(tag.length)
+        }))
+    )
+  return [...inThreads, ...inAnswers]
+}
+
 const NO_DECISION = {
   status: 'needs-you',
   reply: 'No decision was made on this.'
@@ -260,10 +313,7 @@ function replyText({ decision: { status, reply }, headSha, myLogin }) {
     }
   }
   if (status === 'needs-you') {
-    return {
-      text: `@${myLogin}, this needs your decision: ${reply}`,
-      outcome: 'flagged'
-    }
+    return { text: `${decisionTag(myLogin)}${reply}`, outcome: 'flagged' }
   }
   return { text: reply, outcome: 'answered' }
 }
@@ -284,7 +334,7 @@ export function addressActions({ decisions, threads, headSha, myLogin }) {
     const { text, outcome } = replyText({ decision, headSha, myLogin })
     if (outcome === 'flagged') {
       needsYou.push({
-        where: `${thread.path}${thread.line ? `:${thread.line}` : ''}`,
+        where: threadWhere(thread),
         path: thread.path,
         line: thread.line,
         reply: decision.reply
@@ -644,6 +694,11 @@ export function createOwnPullRequests({
       own: {
         headSha: view.headSha,
         ...counts,
+        needsYou: decisionsWaiting({
+          threads,
+          summaryReviews: view.summaryReviews,
+          myLogin
+        }),
         waiting: waitingCount(waiting),
         readyToMerge
       }

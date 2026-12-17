@@ -112,9 +112,10 @@
   <body>
     <header>
       <h1>
-        <!-- The favicon's GitHub mark (Octicons mark-github, MIT licence): a
-             block of the heading's green with the octocat cut out. -->
-        <svg class="logo" viewBox="0 0 16 16" aria-hidden="true">
+        <!-- The GitHub mark (Octicons mark-github, MIT licence), as in the favicon: a
+             rounded block of the heading's green with the octocat cut out,
+             cropped so the octocat's body meets the bottom edge. -->
+        <svg class="logo" viewBox="0.69 0.69 14.62 14.62" aria-hidden="true">
           <mask id="logo-cutout">
             <rect width="16" height="16" fill="#fff" />
             <g transform="translate(0.2 0.1) scale(0.975)">
@@ -126,8 +127,11 @@
             </g>
           </mask>
           <rect
-            width="16"
-            height="16"
+            x="0.69"
+            y="0.69"
+            width="14.62"
+            height="14.62"
+            rx="2.6"
             fill="currentColor"
             mask="url(#logo-cutout)"
           />

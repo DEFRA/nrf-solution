@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-  <!-- The GitHub mark (Octicons mark-github, MIT licence) as the page
-       heading draws it: a block of its green (sage at 85% on the page) with
+  <!-- The GitHub mark (Octicons mark-github, MIT licence) in the page
+       heading's colours: a block of its green (sage at 85% on the page) with
        the cat in the page's near-black, a dark disc behind the mark filled
-       green. Solid colours, so it looks the same on a light or dark tab. -->
+       green. Solid colours, so it looks the same on a light or dark tab. The
+       heading's own copy is rounded and cropped; this stays full size. -->
   <rect width="16" height="16" fill="#669c7a"/>
   <g transform="translate(0.2 0.1) scale(0.975)">
     <circle cx="8" cy="8" r="7.6" fill="#161618"/>
