@@ -117,6 +117,17 @@
       .job .title a:focus-visible {
         text-decoration: underline;
       }
+      /* Needs a person to review it: lilac, so it catches the eye. */
+      .emoji.human-review {
+        display: flex;
+        justify-content: center;
+        color: var(--lilac);
+      }
+      .human-review svg {
+        width: 22px;
+        height: 22px;
+        fill: currentColor;
+      }
       .emoji {
         font-size: 20px;
         width: 28px;
@@ -141,11 +152,6 @@
         line-height: 18px;
         text-align: center;
         color: var(--lilac);
-      }
-      .title-row {
-        display: flex;
-        align-items: center;
-        gap: 12px;
       }
       #status {
         font-size: 13px;
@@ -303,11 +309,7 @@
   </head>
   <body>
     <header>
-      <div class="title-row">
-        <h1>Nature Restoration Fund PR reviews</h1>
-        <!-- TEMPORARY: checks the heading pulse. Remove once it's agreed. -->
-        <button id="test-pulse" type="button">Test pulse</button>
-      </div>
+      <h1>Nature Restoration Fund PR reviews</h1>
       <div>
         <span
           id="status"
@@ -596,13 +598,7 @@
           tag: 'div',
           className: 'job',
           children: [
-            isActive(job)
-              ? activeTag(job)
-              : el({
-                  tag: 'span',
-                  className: 'emoji',
-                  text: EMOJI[job.status] ?? ''
-                }),
+            isActive(job) ? activeTag(job) : gutter(job, EMOJI[job.status]),
             el({
               tag: 'div',
               className: 'main',
@@ -752,7 +748,7 @@
           tag: 'div',
           className: 'job',
           children: [
-            el({ tag: 'span', className: 'emoji', text: '' }),
+            gutter(job),
             el({
               tag: 'div',
               className: 'main',
@@ -830,25 +826,54 @@
         )
       }
 
-      // "Not reversible, high blast radius: needs an approval with a
-      // comment saying the code was reviewed".
-      const signOffLines = (job) => {
-        if (!awaitsSignOff(job)) return []
-        const { reversible, blastRadius } = job.mergeDanger
-        const danger = [
+      // "Not reversible, high blast radius", from a PR's Merge Danger.
+      const mergeDangerText = ({ mergeDanger: { reversible, blastRadius } }) =>
+        [
           reversible === false && 'not reversible',
           blastRadius && `${blastRadius} blast radius`
         ]
           .filter(Boolean)
           .join(', ')
           .replace(/^./, (first) => first.toUpperCase())
-        return [
-          el({
-            tag: 'div',
-            className: 'no-reviews',
-            text: `${danger}: needs an approval with a comment saying the code was reviewed`
-          })
+
+      // A person's head and shoulders with an exclamation mark, drawn in the
+      // text colour.
+      const SVG = 'http://www.w3.org/2000/svg'
+      const humanReviewIcon = () => {
+        const svg = document.createElementNS(SVG, 'svg')
+        svg.setAttribute('viewBox', '0 0 24 24')
+        svg.setAttribute('aria-hidden', 'true')
+        const shapes = [
+          ['circle', { cx: 9, cy: 7.5, r: 3.5 }],
+          ['path', { d: 'M2 20.5c0-4.2 3.1-7 7-7s7 2.8 7 7z' }],
+          ['rect', { x: 18.9, y: 3.5, width: 2.4, height: 10, rx: 1.2 }],
+          ['circle', { cx: 20.1, cy: 17.6, r: 1.5 }]
         ]
+        for (const [tag, attrs] of shapes) {
+          const shape = document.createElementNS(SVG, tag)
+          for (const [name, value] of Object.entries(attrs)) {
+            shape.setAttribute(name, value)
+          }
+          svg.append(shape)
+        }
+        return svg
+      }
+
+      // The gutter to the left of a PR: a person with an exclamation mark if
+      // its Merge Danger needs a person to review it and nobody has signed it
+      // off yet, otherwise what's happening on it, such as 👀 while it's
+      // being reviewed.
+      const gutter = (job, text = '') => {
+        if (!awaitsSignOff(job)) {
+          return el({ tag: 'span', className: 'emoji', text })
+        }
+        const label = `${mergeDangerText(job)}: needs an approval with a comment saying the code was reviewed`
+        return el({
+          tag: 'span',
+          className: 'emoji human-review',
+          attrs: { title: label, role: 'img', 'aria-label': label },
+          children: [humanReviewIcon()]
+        })
       }
 
       // "alice approved, but bob still has 2 comments open": an approval
@@ -893,11 +918,7 @@
           tag: 'div',
           className: 'job',
           children: [
-            el({
-              tag: 'span',
-              className: 'emoji',
-              text: ready ? '👍' : ''
-            }),
+            gutter(latest, ready ? '👍' : ''),
             el({
               tag: 'div',
               className: 'main',
@@ -921,7 +942,6 @@
                   : []),
                 ...reviewersLines({ job: latest, agentJob }),
                 ...heldBackLines(latest.reviews),
-                ...signOffLines(latest),
                 ...(ready
                   ? [readyLine(group), ...dependencyLines(group)]
                   : checksLines(group)),
@@ -1171,14 +1191,10 @@
           tag: 'div',
           className: 'job',
           children: [
-            el({
-              tag: 'span',
-              className: 'emoji',
-              text:
-                EMOJI[
-                  job.addressing ?? job.branchUpdating ?? job.checksFixing
-                ] ?? ''
-            }),
+            gutter(
+              job,
+              EMOJI[job.addressing ?? job.branchUpdating ?? job.checksFixing]
+            ),
             el({
               tag: 'div',
               className: 'main',
@@ -1187,7 +1203,6 @@
                 ...stackLines(job, { inList }),
                 ...reviewersLines({ job }),
                 ...heldBackLines(job.reviews),
-                ...signOffLines(job),
                 ...ownLines(job),
                 ...(job.own?.readyToMerge ? dependencyLines(group) : []),
                 ...checksLines(group)
@@ -1789,16 +1804,6 @@ Approved, with no comments waiting for you and checks passed`,
           else openSections.delete(id)
           pageSettings.openSections = [...openSections]
           savePageSettings()
-        }
-      }
-
-      // TEMPORARY: pulses every section heading, and the first PR or group
-      // in each, to check the effects.
-      document.getElementById('test-pulse').onclick = () => {
-        for (const id of ['yours', 'pending', 'ready', 'reviewed']) {
-          pulseHeading(id)
-          const first = document.getElementById(id).firstElementChild
-          if (first?.matches('.job, .group')) pulseItem(first)
         }
       }
 
