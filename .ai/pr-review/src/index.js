@@ -710,6 +710,7 @@ const linkedJobDetails = ({ view, groupId, messageTs, threadTs, status }) => ({
   baseBranch: view.baseBranch,
   title: view.title,
   author: view.author,
+  openedAt: view.openedAt,
   reviews: view.reviews,
   mergeDanger: view.mergeDanger,
   messageTs,
@@ -806,6 +807,7 @@ async function refreshPullRequest({ snapshot, group }) {
       dependsOn: view.dependsOn,
       branch: view.branch,
       baseBranch: view.baseBranch,
+      openedAt: view.openedAt,
       ...(view.state === 'OPEN'
         ? reviewedChanges({ job, view })
         : closedChanges({ job, state: view.state }))

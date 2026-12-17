@@ -31,25 +31,28 @@
         gap: 12px;
         padding: 8px 16px 0;
       }
+      /* "Stack of 4 PRs", "4 linked PRs": a small label over the group. */
       .group-heading .main {
         flex: 1;
         padding-left: 40px;
+        font-size: 11px;
+        text-transform: uppercase;
       }
       .job .main {
         flex: 1;
         min-width: 0;
       }
-      /* The lines under a PR's title, a little smaller than it. */
+      /* The lines under a PR's title, smaller than it. */
       .job .main > :not(.title) {
-        font-size: 13px;
+        font-size: 11px;
       }
       .job .title {
+        font-size: 14px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      /* A group's PRs: numbered for a stack, in the order to merge them, and
-         bulleted for PRs joined by Depends-On or linked together. */
+      /* PRs joined by Depends-On or linked together, bulleted. */
       .pr-list {
         list-style: none;
         margin: 0;
@@ -60,17 +63,53 @@
         min-width: 24px;
         color: var(--muted);
       }
-      /* The lines under a title line up with it, not its number. */
+      /* The lines under a title line up with it, not its bullet. */
       .pr-list .main > :not(.title) {
         padding-left: 24px;
       }
-      ol.pr-list .title::before {
-        content: counter(list-item) '.';
+      /* A stack: its bottom PR, with the rest behind "+ 3 stacked PRs". */
+      .group.stack {
+        padding-top: 6px;
+      }
+      .stack-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 2px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+      }
+      .stack-toggle:hover:not(:disabled) {
+        border-color: transparent;
+        color: var(--text);
+      }
+      .stack-toggle::before {
+        content: '';
+        width: 5px;
+        height: 5px;
+        margin: 0 2px 2px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(-45deg);
+        transition: transform 0.15s;
+      }
+      .stack-toggle[aria-expanded='true']::before {
+        transform: rotate(45deg);
+      }
+      .stack-rest {
+        padding-left: 24px;
       }
       ul.pr-list .title::before {
         content: '•';
       }
       /* PR titles are white, underlined only on hover or focus. */
+      /* The repo and author after a PR's title, a little smaller, on the
+         same baseline. */
+      .pr-meta {
+        font-size: 12px;
+      }
       .job .title a {
         text-decoration: none;
       }
@@ -83,6 +122,30 @@
         width: 28px;
         flex-shrink: 0;
         text-align: center;
+      }
+      /* Above the sections while the bridge is still finding PRs. */
+      /* The sections, with "Data loading…" in the gap above them. */
+      .sections {
+        position: relative;
+        display: block;
+        margin-top: 24px;
+      }
+      /* Out of the page flow, so nothing moves when it goes. */
+      .loading {
+        position: absolute;
+        top: -21px;
+        left: 0;
+        right: 0;
+        margin: 0;
+        font-size: 13px;
+        line-height: 18px;
+        text-align: center;
+        color: var(--lilac);
+      }
+      .title-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
       }
       #status {
         font-size: 13px;
@@ -97,7 +160,38 @@
         overflow: hidden;
       }
       .section:first-of-type {
-        margin-top: 24px;
+        margin-top: 0;
+      }
+      /* A section's count changed: up to 30% lilac, then fading out over 1s. */
+      @keyframes pulse {
+        0% {
+          background: transparent;
+        }
+        13% {
+          background: color-mix(in srgb, var(--lilac) 30%, transparent);
+        }
+        100% {
+          background: transparent;
+        }
+      }
+      .section-heading.pulse,
+      .pulse-item {
+        animation: pulse 1.15s ease-out;
+      }
+      /* Its count turns white with the same timing, then back to lilac. */
+      @keyframes pulse-count {
+        0% {
+          color: var(--lilac);
+        }
+        13% {
+          color: var(--text);
+        }
+        100% {
+          color: var(--lilac);
+        }
+      }
+      .section-heading.pulse .count {
+        animation: pulse-count 1.15s ease-out;
       }
       .section-heading {
         display: flex;
@@ -114,14 +208,16 @@
       }
       .section-toggle {
         display: flex;
-        align-items: center;
+        /* The title and its bigger count share a baseline. */
+        align-items: baseline;
         gap: 12px;
         width: 100%;
         padding: 14px 12px;
         border: 0;
         border-radius: 0;
         background: transparent;
-        font-size: 17px;
+        color: var(--quiet);
+        font-size: 16px;
         font-weight: 500;
         text-align: left;
       }
@@ -130,6 +226,7 @@
       }
       .section-toggle::before {
         content: '';
+        align-self: center;
         width: 7px;
         height: 7px;
         margin: 0 4px 4px;
@@ -142,7 +239,8 @@
         transform: rotate(45deg);
       }
       .section-toggle .count {
-        color: var(--muted);
+        font-size: 18px;
+        color: var(--lilac);
       }
       .section > [id]:not([hidden]) > p {
         margin: 0;
@@ -185,25 +283,31 @@
         color: var(--accent);
         border: 1px solid var(--accent);
       }
-      .quiet {
-        color: var(--quiet);
+      .reviewed-by {
+        color: var(--lilac);
       }
-      .no-reviews {
-        color: var(--warn);
+      /* Lines that need your attention, such as failing checks, SonarCloud
+         warnings or comments waiting for you, stand out in lilac. */
+      .no-reviews,
+      .error {
+        color: var(--lilac);
+      }
+      .error {
+        overflow-wrap: anywhere;
       }
       .ready {
         color: var(--good);
         font-weight: 600;
       }
-      .error {
-        color: var(--bad);
-        overflow-wrap: anywhere;
-      }
     </style>
   </head>
   <body>
     <header>
-      <h1>Nature Restoration Fund PR reviews</h1>
+      <div class="title-row">
+        <h1>Nature Restoration Fund PR reviews</h1>
+        <!-- TEMPORARY: checks the heading pulse. Remove once it's agreed. -->
+        <button id="test-pulse" type="button">Test pulse</button>
+      </div>
       <div>
         <span
           id="status"
@@ -217,76 +321,79 @@
       <a href="/" aria-current="page">Reviews dashboard</a>
       <a href="/insights">Insights</a>
     </nav>
+    <main class="sections">
+      <p id="loading" class="loading">Data loading…</p>
 
-    <section class="section">
-      <div class="section-heading">
-        <h2>
-          <button
-            class="section-toggle"
-            aria-expanded="false"
-            aria-controls="yours"
-          >
-            Your PRs <span class="count" id="yours-count"></span>
-          </button>
-        </h2>
-        <label class="setting">
-          <input type="checkbox" id="autoAddress" />
-          Auto-fix PR comments &amp; failing checks
-        </label>
-      </div>
-      <div id="yours" hidden><p class="muted">Data loading…</p></div>
-    </section>
+      <section class="section">
+        <div class="section-heading">
+          <h2>
+            <button
+              class="section-toggle"
+              aria-expanded="false"
+              aria-controls="yours"
+            >
+              Your PRs <span class="count" id="yours-count"></span>
+            </button>
+          </h2>
+          <label class="setting">
+            <input type="checkbox" id="autoAddress" />
+            Auto-fix PR comments &amp; failing checks
+          </label>
+        </div>
+        <div id="yours" hidden></div>
+      </section>
 
-    <section class="section">
-      <div class="section-heading">
-        <h2>
-          <button
-            class="section-toggle"
-            aria-expanded="false"
-            aria-controls="pending"
-          >
-            PRs others have opened
-            <span class="count" id="pending-count"></span>
-          </button>
-        </h2>
-        <label class="setting">
-          <input type="checkbox" id="autoReview" />
-          Auto-review and post comments
-        </label>
-      </div>
-      <div id="pending" hidden><p class="muted">Data loading…</p></div>
-    </section>
+      <section class="section">
+        <div class="section-heading">
+          <h2>
+            <button
+              class="section-toggle"
+              aria-expanded="false"
+              aria-controls="pending"
+            >
+              PRs others have opened
+              <span class="count" id="pending-count"></span>
+            </button>
+          </h2>
+          <label class="setting">
+            <input type="checkbox" id="autoReview" />
+            Auto-review and post comments
+          </label>
+        </div>
+        <div id="pending" hidden></div>
+      </section>
 
-    <section class="section">
-      <div class="section-heading">
-        <h2>
-          <button
-            class="section-toggle"
-            aria-expanded="false"
-            aria-controls="ready"
-          >
-            Ready to approve <span class="count" id="ready-count"></span>
-          </button>
-        </h2>
-      </div>
-      <div id="ready" hidden><p class="muted">Data loading…</p></div>
-    </section>
+      <section class="section">
+        <div class="section-heading">
+          <h2>
+            <button
+              class="section-toggle"
+              aria-expanded="false"
+              aria-controls="ready"
+            >
+              Ready to approve <span class="count" id="ready-count"></span>
+            </button>
+          </h2>
+        </div>
+        <div id="ready" hidden></div>
+      </section>
 
-    <section class="section">
-      <div class="section-heading">
-        <h2>
-          <button
-            class="section-toggle"
-            aria-expanded="false"
-            aria-controls="reviewed"
-          >
-            Reviewed and unmerged
-            <span class="count" id="reviewed-count"></span>
-          </button>
-        </h2>
-      </div>
-      <div id="reviewed" hidden><p class="muted">Data loading…</p></div>
-    </section>
+      <section class="section">
+        <div class="section-heading">
+          <h2>
+            <button
+              class="section-toggle"
+              aria-expanded="false"
+              aria-controls="reviewed"
+            >
+              Reviewed and unmerged
+              <span class="count" id="reviewed-count"></span>
+            </button>
+          </h2>
+        </div>
+        <div id="reviewed" hidden></div>
+      </section>
+    </main>
 
     <script src="/common.js"></script>
     <script>
@@ -294,19 +401,11 @@
       const POLL_MS = 3000
       // The tab's title, with the number of PRs waiting for you added in front.
       const PAGE_TITLE = document.title
+      // What's running or waiting on a PR. Who has reviewed it and what
+      // needs your attention are in the lines under its title instead.
       const EMOJI = {
         queued: '⏳',
-        running: '👀',
-        white_check_mark: '✅',
-        speech_balloon: '💬',
-        // Reviews saved before 💬 replaced ❓.
-        question: '💬',
-        reviewed: '💬'
-      }
-      const REVIEW_STATES = {
-        APPROVED: 'approved',
-        CHANGES_REQUESTED: 'changes requested',
-        COMMENTED: 'commented'
+        running: '👀'
       }
       const seenPending = new Set()
       // Each of your PRs' unanswered comments and readiness at the last poll,
@@ -323,8 +422,21 @@
           ? Math.max(1, Math.round((new Date(to) - new Date(from)) / 60000))
           : null
 
+      // How long a PR has been open: "45m", "3h", "4d".
+      const formatAge = (iso) => {
+        const minutes = Math.max(
+          0,
+          Math.floor((Date.now() - new Date(iso)) / 60000)
+        )
+        if (minutes < 60) return `${minutes}m`
+        const hours = Math.floor(minutes / 60)
+        return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
+      }
+
       // The PR's title (its ticket number and description) links to it on
-      // GitHub, where the comments are, followed by its repo.
+      // GitHub, where the comments are, followed by its repo, who opened it
+      // unless it's yours, and how long it's been open: "NRF2-1 Fix ·
+      // nrf-backend · alice · 3h".
       const prLink = (job) =>
         el({
           tag: 'span',
@@ -334,7 +446,16 @@
               text: job.title ?? `#${job.pr.number}`,
               attrs: { href: job.pr.url, target: '_blank', rel: 'noopener' }
             }),
-            el({ tag: 'span', className: 'muted', text: ` · ${job.pr.repo}` })
+            el({
+              tag: 'span',
+              className: 'muted pr-meta',
+              text: [
+                '',
+                job.pr.repo,
+                ...(job.author && job.status !== 'yours' ? [job.author] : []),
+                ...(job.openedAt ? [formatAge(job.openedAt)] : [])
+              ].join(' · ')
+            })
           ]
         })
 
@@ -350,10 +471,10 @@
           return job.followUp === 'replied'
             ? 'Checking the replies'
             : 'Reviewing the new commits'
-        if (job.rechecking === 'queued') return `by ${job.author}`
+        if (job.rechecking === 'queued') return ''
         if (job.status === 'running') return `Started ${timeOf(job.startedAt)}`
-        if (job.status === 'queued') return `by ${job.author}`
-        return `by ${job.author} · posted ${timeOf(job.createdAt)}`
+        if (job.status === 'queued') return ''
+        return `Posted ${timeOf(job.createdAt)}`
       }
 
       // How many findings your agent's review had. Reviews saved before nits
@@ -361,72 +482,69 @@
       const findingCount = (job) =>
         (job.blockers ?? 0) + (job.suggestions ?? 0) + (job.nits ?? 0)
 
-      // What your agent found, from its own record of the review.
+      // What your agent found, from its own record of the review: how many
+      // comments, not what kind. "Your agent reviewed (2 comments)".
       const agentLabel = (job) => {
-        const counts =
-          findingCount(job) === 0
-            ? 'no comments'
-            : `${plural({ count: job.blockers, noun: 'blocker' })}, ${plural({ count: job.suggestions, noun: 'suggestion' })}${job.nits ? `, ${plural({ count: job.nits, noun: 'nit' })}` : ''}`
-        const notPosted = job.posted === false ? ', not posted' : ''
-        const alreadyRaised = job.alreadyRaised
-          ? `, ${job.alreadyRaised} already raised`
-          : ''
-        return `🤖 Your agent (${counts}${notPosted}${alreadyRaised}, ${timeOf(job.finishedAt)})`
+        const details = [
+          plural({ count: findingCount(job), noun: 'comment' }),
+          ...(job.posted === false ? ['not posted'] : []),
+          ...(job.alreadyRaised ? [`${job.alreadyRaised} already raised`] : [])
+        ]
+        return `Your agent reviewed (${details.join(', ')})`
       }
 
+      // A reviewer at the start of a sentence: "You", "Your agent", "alice".
       const reviewerName = ({ reviewer, kind }) =>
-        kind === 'agent' ? '🤖 Your agent' : kind === 'me' ? 'You' : reviewer
+        kind === 'agent' ? 'Your agent' : kind === 'me' ? 'You' : reviewer
 
-      const reviewLabel = ({
-        reviewer,
-        kind,
-        state,
-        comments,
-        nothingRaised,
-        openThreads
-      }) => {
-        const who = reviewerName({ reviewer, kind })
-        if (nothingRaised && !comments) return `${who} (no comments)`
-        // A plain comment review shows how many comments; an approval or
-        // change request keeps its state, with any comments after it. Until
-        // they approve, their unresolved threads are counted too.
-        const commentCount = comments
-          ? plural({ count: comments, noun: 'comment' })
-          : ''
+      // A reviewer later in a sentence: "you", "your agent", "alice".
+      const reviewerInSentence = ({ reviewer, kind }) =>
+        kind === 'agent' ? 'your agent' : kind === 'me' ? 'you' : reviewer
+
+      // Reviewers listed at the start of a sentence: "alice, you and bob".
+      const reviewersList = (reviews) => {
+        const names = reviews.map((review, index) =>
+          index === 0 ? reviewerName(review) : reviewerInSentence(review)
+        )
+        return names.length > 1
+          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+          : names.join('')
+      }
+
+      // "alice approved", "You approved (2 comments)", "bob reviewed (2
+      // comments, 1 unresolved)", "carol requested changes (3 comments)".
+      // Until a reviewer approves, their unresolved threads are counted.
+      const reviewLabel = (review) => {
+        const { state, comments, nothingRaised, openThreads } = review
+        const who = reviewerName(review)
+        const commentCount = plural({ count: comments ?? 0, noun: 'comment' })
         const open =
-          state !== 'APPROVED' && openThreads
-            ? `, ${openThreads} unresolved`
-            : ''
-        if (state === 'COMMENTED' && commentCount)
-          return `${who} (${commentCount}${open})`
-        const extra = commentCount ? `, ${commentCount}` : ''
-        return `${who} (${REVIEW_STATES[state]}${extra}${open})`
+          state !== 'APPROVED' && openThreads ? `${openThreads} unresolved` : ''
+        const details = (parts) =>
+          parts.some(Boolean) ? ` (${parts.filter(Boolean).join(', ')})` : ''
+        if (state === 'APPROVED') {
+          return `${who} approved${details([comments ? commentCount : ''])}`
+        }
+        if (state === 'CHANGES_REQUESTED') {
+          return `${who} requested changes${details([comments ? commentCount : '', open])}`
+        }
+        return comments || nothingRaised
+          ? `${who} reviewed${details([commentCount, open])}`
+          : `${who} reviewed${details([open])}`
       }
 
       // Who has reviewed a PR: your agent, you, or other people. When your
       // agent's review is recorded here, its GitHub review isn't listed again.
-      // "0 reviews" is a prompt to review on others' PRs, but on yours
-      // only something to wait for, so it's shown quietly there.
-      const reviewersLine = ({ job, agentJob, quiet = false }) => {
+      // Nothing is shown before anyone has reviewed it.
+      const reviewersLines = ({ job, agentJob }) => {
         const reviews = (job.reviews ?? []).filter(
           (review) => !(agentJob && review.kind === 'agent')
         )
-        const labels = [
+        // One line per reviewer.
+        return [
           ...(agentJob ? [agentLabel(agentJob)] : []),
           ...reviews.map(reviewLabel)
-        ]
-        if (labels.length === 0) {
-          return el({
-            tag: 'div',
-            className: quiet ? 'quiet' : 'no-reviews',
-            text: '0 reviews'
-          })
-        }
-        return el({
-          tag: 'div',
-          className: 'muted',
-          text: `Reviewed by ${labels.join(' · ')}`
-        })
+        ].map((text) => el({ tag: 'div', className: 'reviewed-by', text }))
       }
 
       const decide = async (job, action, row) => {
@@ -491,8 +609,16 @@
               children: [
                 el({ tag: 'div', className: 'title', children: [prLink(job)] }),
                 ...stackLines(job, { inList }),
-                el({ tag: 'div', className: 'muted', text: describe(job) }),
-                ...(job.status === 'pending' ? [reviewersLine({ job })] : []),
+                ...(describe(job)
+                  ? [
+                      el({
+                        tag: 'div',
+                        className: 'muted',
+                        text: describe(job)
+                      })
+                    ]
+                  : []),
+                ...(job.status === 'pending' ? reviewersLines({ job }) : []),
                 ...(job.error
                   ? [
                       el({
@@ -532,8 +658,8 @@
               ...reviewButtons(group[0], node)
             ]
           }),
-          prList({
-            stacked: group.some((job) => stacks.has(job.pr.url)),
+          ...stackOrList({
+            jobs: group,
             rows: group.map((job) =>
               row(job, { withButtons: false, inList: true })
             )
@@ -635,9 +761,9 @@
                 el({
                   tag: 'div',
                   className: 'no-reviews',
-                  text: `by ${job.author} · ${FOLLOW_UP_REASONS[job.followUp]}`
+                  text: FOLLOW_UP_REASONS[job.followUp]
                 }),
-                reviewersLine({
+                ...reviewersLines({
                   job,
                   agentJob: job.status === 'done' ? job : undefined
                 }),
@@ -725,12 +851,11 @@
         ]
       }
 
-      // "Approved by alice, but bob still has 2 comments open": an approval
+      // "alice approved, but bob still has 2 comments open": an approval
       // that another reviewer's open comments hold back.
       const heldBackLines = (reviews = []) => {
-        const approvers = approversOf(reviews)
         const holding = unresolvedBy(reviews)
-        if (approvers.length === 0 || holding.length === 0) return []
+        if (approversOf(reviews).length === 0 || holding.length === 0) return []
         const waiting = holding
           .map(
             (review) =>
@@ -741,23 +866,11 @@
           el({
             tag: 'div',
             className: 'no-reviews',
-            text: `Approved by ${approvers.join(', ')}, but ${waiting}`
+            text: `${reviewersList(
+              reviews.filter(({ state }) => state === 'APPROVED')
+            )} approved, but ${waiting}`
           })
         ]
-      }
-
-      // ✅ only once someone has approved the PR and no other reviewer's
-      // comments are still open. Otherwise 💬 if anyone, your
-      // agent included, has left comments, and no icon if nobody has. Your
-      // agent's note that it found nothing to raise isn't a comment.
-      const reviewedEmoji = (job, agentJob) => {
-        const states = (job.reviews ?? [])
-          .filter((review) => !(review.nothingRaised && !review.comments))
-          .map(({ state }) => state)
-        if (isApproved(job)) return EMOJI.white_check_mark
-        const agentCommented =
-          agentJob !== undefined && agentJob.outcome !== 'white_check_mark'
-        return states.length > 0 || agentCommented ? EMOJI.speech_balloon : ''
       }
 
       // One row per PR, newest first. Your agent's latest review of it and the
@@ -776,9 +889,6 @@
             job.followUpError
         )
         const latest = group.find((job) => job.reviews) ?? group[0]
-        const merged = latest.prState
-          ? ` · ${latest.prState.toLowerCase()}`
-          : ''
         const node = el({
           tag: 'div',
           className: 'job',
@@ -786,7 +896,7 @@
             el({
               tag: 'span',
               className: 'emoji',
-              text: ready ? '👍' : reviewedEmoji(latest, agentJob)
+              text: ready ? '👍' : ''
             }),
             el({
               tag: 'div',
@@ -798,12 +908,18 @@
                   children: [prLink(latest)]
                 }),
                 ...stackLines(latest, { inList }),
-                el({
-                  tag: 'div',
-                  className: 'muted',
-                  text: `by ${latest.author}${merged}`
-                }),
-                reviewersLine({ job: latest, agentJob }),
+                ...(latest.prState
+                  ? [
+                      el({
+                        tag: 'div',
+                        className: 'muted',
+                        text: latest.prState
+                          .toLowerCase()
+                          .replace(/^./, (first) => first.toUpperCase())
+                      })
+                    ]
+                  : []),
+                ...reviewersLines({ job: latest, agentJob }),
                 ...heldBackLines(latest.reviews),
                 ...signOffLines(latest),
                 ...(ready
@@ -1047,17 +1163,6 @@
         return []
       }
 
-      // One of your open PRs: who's reviewed it, and where its comments stand.
-      // ✅ once approved, with nobody asking for changes or with comments
-      // still open; otherwise 💬 if
-      // anyone has commented, and no icon if nobody has.
-      const yoursEmoji = (job) => {
-        if (isApproved(job)) return EMOJI.white_check_mark
-        const commented =
-          (job.own?.total ?? 0) > 0 || (job.reviews ?? []).length > 0
-        return commented ? EMOJI.speech_balloon : ''
-      }
-
       // Stays under Your PRs, approved or not, until it's merged or
       // closed.
       const yoursRow = (group, { inList = false } = {}) => {
@@ -1072,7 +1177,7 @@
               text:
                 EMOJI[
                   job.addressing ?? job.branchUpdating ?? job.checksFixing
-                ] ?? yoursEmoji(job)
+                ] ?? ''
             }),
             el({
               tag: 'div',
@@ -1080,7 +1185,7 @@
               children: [
                 el({ tag: 'div', className: 'title', children: [prLink(job)] }),
                 ...stackLines(job, { inList }),
-                reviewersLine({ job, quiet: true }),
+                ...reviewersLines({ job }),
                 ...heldBackLines(job.reviews),
                 ...signOffLines(job),
                 ...ownLines(job),
@@ -1206,41 +1311,87 @@ Approved, with no comments waiting for you and checks passed`,
 
       // One feature's PRs in a section, boxed together when there's more
       // than one.
-      const featureBlock = (render) => (prGroups) =>
-        prGroups.length === 1
-          ? render(prGroups[0])
-          : el({
+      const featureBlock = (render) => (prGroups) => {
+        if (prGroups.length === 1) return render(prGroups[0])
+        const rows = prGroups.map((group) => render(group, { inList: true }))
+        const bottom = stacks.get(prGroups[0][0].pr.url)?.bottom
+        if (bottom) {
+          return el({
+            tag: 'div',
+            className: 'group stack',
+            children: collapsedStack({ bottom, rows })
+          })
+        }
+        return el({
+          tag: 'div',
+          className: 'group',
+          children: [
+            el({
               tag: 'div',
-              className: 'group',
+              className: 'group-heading',
               children: [
                 el({
                   tag: 'div',
-                  className: 'group-heading',
-                  children: [
-                    el({
-                      tag: 'div',
-                      className: 'main muted',
-                      text: stacks.has(prGroups[0][0].pr.url)
-                        ? `Stack of ${prGroups.length} PRs, bottom first`
-                        : `${prGroups.length} linked PRs`
-                    })
-                  ]
-                }),
-                prList({
-                  stacked: stacks.has(prGroups[0][0].pr.url),
-                  rows: prGroups.map((group) => render(group, { inList: true }))
+                  className: 'main muted',
+                  text: `${prGroups.length} linked PRs`
                 })
               ]
-            })
+            }),
+            prList(rows)
+          ]
+        })
+      }
 
-      // A group's rows as a list: numbered, bottom first, for a stack, and
-      // bulleted otherwise.
-      const prList = ({ stacked, rows }) =>
+      // Linked PRs' rows as a bulleted list.
+      const prList = (rows) =>
         el({
-          tag: stacked ? 'ol' : 'ul',
+          tag: 'ul',
           className: 'pr-list',
           children: rows.map((node) => el({ tag: 'li', children: [node] }))
         })
+
+      // Stacks you've opened, by their bottom PR's URL, kept as the page
+      // refreshes.
+      const openStacks = new Set()
+
+      // A stack's rows, bottom first: the bottom PR as normal, with
+      // "+ 3 stacked PRs" under its title to show the rest, indented.
+      const collapsedStack = ({ bottom, rows }) => {
+        const [first, ...rest] = rows
+        const restRows = el({
+          tag: 'div',
+          className: 'stack-rest',
+          children: rest
+        })
+        const toggle = el({
+          tag: 'button',
+          className: 'stack-toggle',
+          text: `+ ${plural({ count: rest.length, noun: 'stacked PR' })}`,
+          attrs: { type: 'button' }
+        })
+        const show = (open) => {
+          toggle.setAttribute('aria-expanded', String(open))
+          restRows.hidden = !open
+        }
+        show(openStacks.has(bottom))
+        toggle.onclick = () => {
+          const open = restRows.hidden
+          show(open)
+          if (open) openStacks.add(bottom)
+          else openStacks.delete(bottom)
+        }
+        first.querySelector('.main').append(toggle)
+        return [first, restRows]
+      }
+
+      // A group waiting for review: collapsed if it's a stack, bulleted if
+      // its PRs are linked.
+      const stackOrList = ({ jobs, rows }) => {
+        const bottom = jobs
+          .map((job) => stacks.get(job.pr.url)?.bottom)
+          .find(Boolean)
+        return bottom ? collapsedStack({ bottom, rows }) : [prList(rows)]
+      }
 
       // Whether a PR can be merged as far as the page knows: GitHub says so
       // for yours; for others', it's approved and its checks have passed.
@@ -1302,7 +1453,7 @@ Approved, with no comments waiting for you and checks passed`,
       }
 
       // Under a stacked PR shown on its own: where it sits, so the bottom one
-      // is reviewed and merged first. In a stack's numbered list, the number
+      // is reviewed and merged first. Shown with its stack, the stack's order
       // says that instead.
       const stackLines = (job, { inList = false } = {}) => {
         const place = stacks.get(job.pr.url)
@@ -1362,6 +1513,42 @@ Approved, with no comments waiting for you and checks passed`,
             )
         )
 
+      // Flashes a section's heading bar lilac and fades it, to show its count
+      // changed. Removing the class and reading the layout restarts the
+      // animation if it's still running.
+      const pulseHeading = (id) => {
+        const heading = document
+          .getElementById(id)
+          .parentElement.querySelector('.section-heading')
+        heading.classList.remove('pulse')
+        void heading.offsetWidth
+        heading.classList.add('pulse')
+      }
+
+      // Flashes a PR's or a group's panel the same way, to show it's new.
+      const pulseItem = (node) => {
+        node.classList.remove('pulse-item')
+        void node.offsetWidth
+        node.classList.add('pulse-item')
+      }
+
+      // Every job in a section's item: a job, a group of jobs, or a feature's
+      // groups.
+      const jobsIn = (item) =>
+        Array.isArray(item) ? item.flatMap(jobsIn) : [item]
+
+      // Which PRs an item holds, so a PR joining a group makes the group new.
+      const itemKey = (item) =>
+        [...new Set(jobsIn(item).map((job) => job.pr.url))].sort().join(' ')
+
+      // Each section's items at the last full list, by section.
+      const seenItems = new Map()
+
+      // Whether the bridge is still finding PRs at startup. PRs are shown as
+      // they're found, but a section with none yet may still get some, so
+      // it's left blank rather than called empty.
+      let loading = true
+
       // A section's items, and the number of PRs in it beside its heading.
       const fill = ({
         id,
@@ -1370,13 +1557,33 @@ Approved, with no comments waiting for you and checks passed`,
         empty,
         render = row
       }) => {
-        document.getElementById(`${id}-count`).textContent = count
+        const countNode = document.getElementById(`${id}-count`)
+        const before = countNode.textContent
+        countNode.textContent = loading && count === 0 ? '' : count
+        // Not when a count first appears, only when one changes.
+        if (before !== '' && countNode.textContent !== before) {
+          pulseHeading(id)
+        }
         const container = document.getElementById(id)
-        container.replaceChildren(
-          ...(items.length
-            ? items.map((item) => render(item))
-            : [el({ tag: 'p', className: 'muted', text: empty })])
-        )
+        const seen = seenItems.get(id)
+        // Compared from the first full list after startup, so a page load
+        // or the PRs startup finds don't all flash.
+        seenItems.set(id, loading ? undefined : new Set(items.map(itemKey)))
+        if (items.length) {
+          container.replaceChildren(
+            ...items.map((item) => {
+              const node = render(item)
+              if (seen && !seen.has(itemKey(item))) pulseItem(node)
+              return node
+            })
+          )
+        } else {
+          container.replaceChildren(
+            ...(loading
+              ? []
+              : [el({ tag: 'p', className: 'muted', text: empty })])
+          )
+        }
       }
 
       // PRs that have just become ready for you to approve.
@@ -1410,16 +1617,11 @@ Approved, with no comments waiting for you and checks passed`,
 
       const refresh = async () => {
         try {
-          const { jobs, loading, settings, recentTokens, tokenWindowHours } =
-            await (await api({ path: '/api/jobs' })).json()
+          const body = await (await api({ path: '/api/jobs' })).json()
+          const { jobs, settings, recentTokens, tokenWindowHours } = body
+          loading = body.loading
+          document.getElementById('loading').hidden = !loading
           applySettings(settings)
-          // A part list would show sections empty, or PRs missing, so each
-          // stays on "Data loading…", with no count, until it's complete.
-          if (loading) {
-            document.getElementById('status').textContent =
-              'Finding PRs in Slack and GitHub…'
-            return
-          }
           const pending = jobs.filter((job) => job.status === 'pending')
           const followUps = jobs.filter(isFollowUpWaiting)
           allJobs = jobs
@@ -1478,7 +1680,9 @@ Approved, with no comments waiting for you and checks passed`,
               : ` · ${formatTokens(recentTokens)} tokens in the last ${tokenWindowHours} hours`
           document.getElementById('status').textContent =
             `Updated ${timeOf(new Date().toISOString())}${tokens}`
-          firstLoad = false
+          // PRs found during startup aren't news, so notifications start
+          // once it's done.
+          if (!loading) firstLoad = false
         } catch (error) {
           // A bug drawing the page lands here too, so it's logged.
           console.error("Couldn't refresh the dashboard", error)
@@ -1585,6 +1789,16 @@ Approved, with no comments waiting for you and checks passed`,
           else openSections.delete(id)
           pageSettings.openSections = [...openSections]
           savePageSettings()
+        }
+      }
+
+      // TEMPORARY: pulses every section heading, and the first PR or group
+      // in each, to check the effects.
+      document.getElementById('test-pulse').onclick = () => {
+        for (const id of ['yours', 'pending', 'ready', 'reviewed']) {
+          pulseHeading(id)
+          const first = document.getElementById(id).firstElementChild
+          if (first?.matches('.job, .group')) pulseItem(first)
         }
       }
 

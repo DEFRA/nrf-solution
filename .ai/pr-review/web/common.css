@@ -9,6 +9,7 @@
   --muted: #9a9aa2;
   --line: #34343a;
   --accent: #8b7cf6;
+  --lilac: #a99cff;
   --good: #4ade80;
   --warn: #fbbf24;
   --bad: #f87171;
@@ -21,7 +22,7 @@ html {
 }
 body {
   font:
-    15px/1.5 system-ui,
+    14px/1.5 system-ui,
     -apple-system,
     'Segoe UI',
     sans-serif;
@@ -38,8 +39,9 @@ header {
   gap: 16px;
 }
 h1 {
-  font-size: 22px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: normal;
+  color: color-mix(in srgb, var(--lilac) 80%, transparent);
   margin: 0;
 }
 h2 {
@@ -66,11 +68,14 @@ button.link {
 nav {
   display: flex;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 18px;
 }
 /* Every link has the same padding and weight, so they don't move when
    the current page changes; only its background marks it. */
 nav a {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--quiet);
   padding: 2px 8px;
   border-radius: 6px;
   text-decoration: none;
@@ -103,6 +108,7 @@ button:disabled {
   opacity: 0.6;
   cursor: default;
 }
+/* Settings are rarely changed, so their ticks are quiet: light grey. */
 input[type='checkbox'] {
-  accent-color: var(--accent);
+  accent-color: var(--quiet);
 }

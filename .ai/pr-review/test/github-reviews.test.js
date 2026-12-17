@@ -11,12 +11,14 @@ import {
 } from '../src/github-reviews.js'
 import {
   approvalComment,
+  findingsSummaryBody,
   frontendRepo,
   headSha,
   myLogin,
   otherReviewerLogin,
   owner,
   prDetails,
+  prOpenedAt,
   pushedSha,
   questionBody,
   reviewerLogin,
@@ -83,6 +85,20 @@ describe('peerReviews', () => {
     )
   })
 
+  it('reads when the PR was opened into the view', () => {
+    const view = {
+      state: 'OPEN',
+      headRefOid: headSha,
+      title: 'A PR',
+      createdAt: prOpenedAt
+    }
+
+    assert.equal(
+      toPullRequestView({ view, comments: [], myLogin }).openedAt,
+      prOpenedAt
+    )
+  })
+
   it("reads the PR description's Merge Danger into the view", () => {
     const view = {
       state: 'OPEN',
@@ -111,6 +127,46 @@ describe('peerReviews', () => {
       peerReviews({ reviews, comments, author, myLogin })[0].comments,
       1
     )
+  })
+
+  it("counts each top-level numbered finding in a person's review summary as a comment", () => {
+    const reviews = [
+      review({
+        login: reviewerLogin,
+        state: 'COMMENTED',
+        body: findingsSummaryBody
+      })
+    ]
+
+    assert.equal(peerReviews({ reviews, author, myLogin })[0].comments, 3)
+  })
+
+  it("adds a person's inline comments to the findings in their summary", () => {
+    const reviews = [
+      review({
+        login: reviewerLogin,
+        state: 'COMMENTED',
+        body: findingsSummaryBody
+      })
+    ]
+    const comments = [{ login: reviewerLogin, body: questionBody }]
+
+    assert.equal(
+      peerReviews({ reviews, comments, author, myLogin })[0].comments,
+      4
+    )
+  })
+
+  it("doesn't count a numbered list in your agent's review, as its findings are inline comments", () => {
+    const reviews = [
+      review({
+        login: myLogin,
+        state: 'COMMENTED',
+        body: `${AGENT_REVIEW_PREFIX}\n\n${findingsSummaryBody}`
+      })
+    ]
+
+    assert.equal(peerReviews({ reviews, author, myLogin })[0].comments, 0)
   })
 
   it("doesn't mark your own review that happens to start the same way", () => {

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { appendFile, copyFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { after, afterEach, before, describe, it, mock } from 'node:test'
 
@@ -19,6 +21,7 @@ import {
   silentLogger,
   staleAnalysisId
 } from './fixtures.js'
+import { useTempDir } from './helpers.js'
 
 const port = 40_000 + Math.floor(Math.random() * 20_000)
 const base = `http://127.0.0.1:${port}`
@@ -87,6 +90,9 @@ describe('startWebServer', () => {
   const settings = { ...initialSettings }
   // Whether the bridge is still finding PRs at startup.
   let loading = false
+  // A copy of the review page, so a test can edit it.
+  const tempDir = useTempDir({ prefix: 'web-page-' })
+  let pageFile
   let server
   let store
   let job
@@ -95,10 +101,12 @@ describe('startWebServer', () => {
   before(async () => {
     store = createJobStore({ reports: [] })
     job = store.add({ ...prDetails, messageTs })
+    pageFile = join(tempDir(), 'index.html')
+    await copyFile(PAGE_FILE, pageFile)
     server = await startWebServer({
       store,
       port,
-      pageFile: PAGE_FILE,
+      pageFile,
       onDecision,
       onPost,
       onRecheck,
@@ -134,6 +142,15 @@ describe('startWebServer', () => {
 
   it('serves the page with a token', () => {
     assert.match(pageToken, /^[0-9a-f]{48}$/)
+  })
+
+  it('serves a page as it is now, so an edit shows without a restart', async () => {
+    await appendFile(pageFile, '<!-- edited -->')
+
+    const page = await (await fetch(`${base}/`)).text()
+
+    assert.ok(page.includes('<!-- edited -->'))
+    assert.ok(page.includes(`const TOKEN = '${pageToken}'`))
   })
 
   it('serves the tab icon', async () => {

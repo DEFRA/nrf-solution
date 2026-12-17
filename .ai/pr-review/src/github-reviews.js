@@ -21,11 +21,15 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  * @property {ReviewerKind} kind - Whose review it is
  * @property {'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED'} state - Their latest review
  * @property {string} [commit] - The commit their latest review was of
- * @property {number} comments - How many comments they've left on the PR: on lines and in its conversation
+ * @property {number} comments - How many comments they've left on the PR: on lines, in its conversation, and as numbered findings in their review summaries
  * @property {boolean} [commentsOnly] - Set when they've only commented in the conversation, with no review
  * @property {boolean} [nothingRaised] - Set when it's your agent's review saying it found nothing to raise
  * @property {number} [openThreads] - How many unresolved threads they started on the PR, once its threads are read
  * @property {boolean} [signedOff] - Set when a person's approval has a comment, which a PR whose Merge Danger needs a sign-off waits for
+ */
+
+/**
+ * @typedef {{ author?: { login?: string }, state: string, body?: string, commit?: { oid: string } }} GitHubReview - A review as GitHub returns it
  */
 
 /**
@@ -43,14 +47,16 @@ const AGENT_MARK = '🤖'
  * your agent's (they start with AGENT_REVIEW_PREFIX) and your own. A later
  * comment doesn't hide an earlier approval or change request: GitHub treats
  * those as standing. Each carries how many inline comments that reviewer has
- * left, with your account's split the same way (the agent's start with 🤖).
- * @param {{ reviews: Array<{ author?: { login?: string }, state: string, body?: string }>, comments?: InlineComment[], author: string, myLogin: string }} pr - The PR's reviews, oldest first, its inline comments, its author's login, and yours
+ * left, with your account's split the same way (the agent's start with 🤖),
+ * plus the numbered findings a person wrote in their review summaries.
+ * @param {{ reviews: GitHubReview[], comments?: InlineComment[], author: string, myLogin: string }} pr - The PR's reviews, oldest first, its inline comments, its author's login, and yours
  * @returns {PeerReview[]} One entry per reviewer
  */
 export function peerReviews({ reviews, comments = [], author, myLogin }) {
   const counts = commentCounts({ comments, myLogin })
   const isPeer = (reviewer) =>
     Boolean(reviewer) && reviewer !== author && !reviewer.endsWith('[bot]')
+  const summaryFindings = summaryFindingCounts({ reviews, myLogin })
   const latest = new Map()
   for (const { author: reviewAuthor, state, body = '', commit } of reviews) {
     const reviewer = reviewAuthor?.login
@@ -68,7 +74,7 @@ export function peerReviews({ reviews, comments = [], author, myLogin }) {
         kind,
         state,
         commit: commit?.oid,
-        comments: counts.get(key) ?? 0,
+        comments: 0,
         ...(state === 'APPROVED' && kind !== 'agent' && body.trim()
           ? { signedOff: true }
           : {}),
@@ -78,10 +84,44 @@ export function peerReviews({ reviews, comments = [], author, myLogin }) {
       })
     }
   }
+  for (const [key, review] of latest) {
+    review.comments = (counts.get(key) ?? 0) + (summaryFindings.get(key) ?? 0)
+  }
   return [
     ...latest.values(),
     ...commentersOnly({ counts, isPeer, reviewed: latest })
   ]
+}
+
+/**
+ * How many numbered findings each person wrote in their review summaries,
+ * across all their submitted reviews of the PR. Your agent's are left out: its
+ * findings are inline comments, counted already.
+ * @param {{ reviews: GitHubReview[], myLogin: string }} pr - The PR's reviews, and your login
+ * @returns {Map<string, number>} How many, keyed by kind:login
+ */
+function summaryFindingCounts({ reviews, myLogin }) {
+  const counts = new Map()
+  for (const { author: reviewAuthor, state, body = '' } of reviews) {
+    const reviewer = reviewAuthor?.login
+    const kind = kindOf({ reviewer, body, myLogin })
+    if (reviewer && kind !== 'agent' && COUNTED_STATES.has(state)) {
+      const key = `${kind}:${reviewer}`
+      counts.set(key, (counts.get(key) ?? 0) + numberedFindings(body))
+    }
+  }
+  return counts
+}
+
+/**
+ * How many findings a review's summary lists: its top-level numbered items,
+ * such as "1. **The levy is priced from an unverified id**". Numbered steps
+ * indented under one aren't counted.
+ * @param {string} body - The review's summary
+ * @returns {number} How many there are
+ */
+function numberedFindings(body) {
+  return body.match(/^\d+\.\s+\S/gm)?.length ?? 0
 }
 
 /**
@@ -225,6 +265,7 @@ export async function fetchMyLogin() {
  * @property {boolean} isFromFork - Whether its branch is in another repo
  * @property {string} title - Its title
  * @property {string} author - Its author's login
+ * @property {string} [openedAt] - When it was opened (ISO)
  * @property {PeerReview[]} reviews - Each reviewer's latest review
  * @property {string[]} dependsOn - PR URLs its description depends on
  * @property {import('./merge-danger.js').MergeDanger} [mergeDanger] - Its description's Merge Danger section, if it has one
@@ -248,7 +289,7 @@ export async function fetchPullRequest({ url, myLogin }) {
         'view',
         url,
         '--json',
-        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,body,reviewDecision,mergeStateStatus'
+        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,body,reviewDecision,mergeStateStatus,createdAt'
       ]
     })
   )
@@ -262,7 +303,7 @@ export async function fetchPullRequest({ url, myLogin }) {
 
 /**
  * Builds what the bridge needs to know about a PR from GitHub's fields.
- * @param {{ view: { state: string, headRefOid: string, headRefName: string, baseRefName: string, isCrossRepository?: boolean, title: string, author?: { login?: string }, reviews?: Array<{ author?: { login?: string }, state: string, body?: string, commit?: { oid: string } }>, body?: string, reviewDecision?: string | null, mergeStateStatus?: string | null }, comments: InlineComment[], myLogin: string, threads?: import('./threads.js').ReviewThread[] }} pr - The PR's fields, who wrote each of its comments, your login, and its review threads if read (to count each reviewer's open ones)
+ * @param {{ view: { state: string, headRefOid: string, headRefName: string, baseRefName: string, isCrossRepository?: boolean, title: string, author?: { login?: string }, reviews?: GitHubReview[], body?: string, reviewDecision?: string | null, mergeStateStatus?: string | null, createdAt?: string }, comments: InlineComment[], myLogin: string, threads?: import('./threads.js').ReviewThread[] }} pr - The PR's fields, who wrote each of its comments, your login, and its review threads if read (to count each reviewer's open ones)
  * @returns {PullRequestView} The PR
  */
 export function toPullRequestView({ view, comments, myLogin, threads }) {
@@ -283,6 +324,7 @@ export function toPullRequestView({ view, comments, myLogin, threads }) {
     mergeStateStatus: view.mergeStateStatus,
     title: view.title,
     author,
+    openedAt: view.createdAt,
     reviews: threads ? withOpenThreads({ reviews, threads, myLogin }) : reviews,
     dependsOn: parseDependsOn(view.body),
     mergeDanger: parseMergeDanger(view.body)

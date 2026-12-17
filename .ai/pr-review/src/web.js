@@ -152,8 +152,7 @@ export async function startWebServer({
   logger
 }) {
   const token = randomBytes(24).toString('hex')
-  const pages = await readPages({ token, pageFile, insightsPageFile })
-  const assets = await readAssets()
+  const pages = pageFiles({ pageFile, insightsPageFile })
 
   const listJobs = async ({ response }) =>
     send({
@@ -342,12 +341,17 @@ export async function startWebServer({
    * server in its Host header.
    * @param {{ request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse, pathname: string }} exchange - The request, its response, and the page's path
    */
-  const servePage = ({ request, response, pathname }) => {
+  const servePage = async ({ request, response, pathname }) => {
     const allowed = isAllowedHost({ request, port })
     send({
       response,
       status: allowed ? HTTP.ok : HTTP.forbidden,
-      body: allowed ? pages.get(pathname) : 'Forbidden',
+      body: allowed
+        ? (await readFile(pages.get(pathname), 'utf8')).replace(
+            '{{token}}',
+            token
+          )
+        : 'Forbidden',
       type: allowed ? 'text/html' : 'text/plain'
     })
   }
@@ -378,10 +382,16 @@ export async function startWebServer({
     const isGet = request.method === 'GET'
     if (pathname === '/favicon.ico') {
       response.writeHead(HTTP.noContent).end()
-    } else if (isGet && assets.has(pathname)) {
-      send({ response, status: HTTP.ok, ...assets.get(pathname) })
+    } else if (isGet && ASSETS.has(pathname)) {
+      const { file, type } = ASSETS.get(pathname)
+      send({
+        response,
+        status: HTTP.ok,
+        body: await readFile(file, 'utf8'),
+        type
+      })
     } else if (isGet && pages.has(pathname)) {
-      servePage({ request, response, pathname })
+      await servePage({ request, response, pathname })
     } else {
       await serveApi({ request, response, pathname })
     }
@@ -432,38 +442,17 @@ function send({ response, status, body, type = 'application/json' }) {
 }
 
 /**
- * Reads each page, with this server's token in it.
- * @param {{ token: string, pageFile: string, insightsPageFile: string }} pages - The token, and the review and Insights pages' templates
- * @returns {Promise<Map<string, string>>} Each page, by its path
+ * Where each page comes from. Pages and their assets are read from disk on
+ * each request, so an edit to one shows on the next reload, without
+ * restarting the bridge.
+ * @param {{ pageFile: string, insightsPageFile: string }} pages - The review and Insights pages' templates
+ * @returns {Map<string, string>} Each page's template, by its path
  */
-async function readPages({ token, pageFile, insightsPageFile }) {
-  const withToken = async (file) =>
-    (await readFile(file, 'utf8')).replace('{{token}}', token)
+function pageFiles({ pageFile, insightsPageFile }) {
   return new Map([
-    ['/', await withToken(pageFile)],
-    ['/insights', await withToken(insightsPageFile)],
-    ['/rules-report', await withToken(RULES_REPORT_PAGE_FILE)]
-  ])
-}
-
-/**
- * Reads the files every page loads, served to anyone: they hold no token.
- * @returns {Promise<Map<string, { body: string, type: string }>>} Each file and its type, by its path
- */
-async function readAssets() {
-  return new Map([
-    [
-      '/favicon.svg',
-      { body: await readFile(FAVICON_FILE, 'utf8'), type: 'image/svg+xml' }
-    ],
-    [
-      '/common.css',
-      { body: await readFile(STYLES_FILE, 'utf8'), type: 'text/css' }
-    ],
-    [
-      '/common.js',
-      { body: await readFile(SCRIPT_FILE, 'utf8'), type: 'text/javascript' }
-    ]
+    ['/', pageFile],
+    ['/insights', insightsPageFile],
+    ['/rules-report', RULES_REPORT_PAGE_FILE]
   ])
 }
 
@@ -493,6 +482,13 @@ const SCRIPT_FILE = join(import.meta.dirname, '..', 'web', 'common.js')
 
 /** The tab icon: the GitHub mark in white on green. */
 const FAVICON_FILE = join(import.meta.dirname, '..', 'web', 'favicon.svg')
+
+/** The files every page loads, and their types, by path. */
+const ASSETS = new Map([
+  ['/favicon.svg', { file: FAVICON_FILE, type: 'image/svg+xml' }],
+  ['/common.css', { file: STYLES_FILE, type: 'text/css' }],
+  ['/common.js', { file: SCRIPT_FILE, type: 'text/javascript' }]
+])
 
 /**
  * @typedef {(exchange: { request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse, match: RegExpExecArray }) => Promise<void>} RouteHandler
