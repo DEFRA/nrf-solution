@@ -1,0 +1,63 @@
+# NRF PR review dashboard
+
+Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your own PRs. Runs on your machine, with your Claude Code and `gh` logins.
+
+## What it does
+
+- **Others' PRs:** PRs linked in the channel appear at http://localhost:4747.
+  - **Review** runs the `review-nrf-code` skill. Linked or `Depends-On:` PRs are reviewed together.
+  - Findings are posted as one GitHub review of 🤖 comments, never an approval. Points already raised are skipped.
+  - **Auto-review** reviews and posts without asking.
+- **Follow-ups:** after new commits or replies to its comments, it checks only what's new, resolves fixed threads and replies on the rest.
+- **Slack reactions:**
+  - 👀 reviewing, 💬 comments, ❌ failed, nothing if there's nothing to raise.
+  - ✅ once every linked PR is approved and no reviewer still has comments open.
+  - Back to 💬 if comments or a change request arrive after the ✅.
+- **Ready to approve:** your comments resolved, checks, journey tests and SonarCloud passed, and you haven't approved yet.
+- **Your PRs:**
+  - **Address comments** has Claude fix or answer comments, push, reply and tag the reviewers in Slack.
+  - **Auto-fix** also fixes failed CI checks and new SonarCloud issues caused by the PR, at most twice in a row, and says what it left.
+  - Keeps PRs up to date with main: merges (never rebases or force-pushes), with Claude resolving conflicts.
+  - Notifies you when a PR is approved, and when it's ready to merge: approved, no comments waiting, checks passed.
+- **Missed links:** at startup it rescans the channel (up to a week). Every 15 minutes it also finds your team's open PRs on GitHub.
+- **Insights:** each finding is classified (severity, concern, area, rule broken, preventable by lint or a rule) and logged in `insights/`.
+  - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
+  - The `review-nrf-code` skill logs its findings there too.
+
+## Setup
+
+1. Put `SLACK_BOT_TOKEN` (`xoxb-`) and `SLACK_APP_TOKEN` (`xapp-`) in `.ai/pr-review/.env` (git-ignored).
+2. In `.ai/pr-review`, on Node 24 or later:
+
+   ```sh
+   npm ci      # once, and after the lockfile changes
+   npm start   # the bridge and review page
+   ```
+
+3. Every 15 or so reviews, or two weeks, analyse the findings for rule changes. The review page says when it's due.
+
+   ```sh
+   npm run insights                # findings by classification and outcome
+   npm run update-rules            # proposes rule changes (or the Insights page button)
+   npm run update-rules -- --apply # makes them (or **Apply recommended changes**)
+   ```
+
+   - Pull main first to include teammates' findings.
+   - The analysis weighs findings since each rule last changed, so it can tell which changes worked, and proposes cuts too.
+   - Applying needs `.ai/rules/` clean and matching main. It edits the rules, and turns on lint settings in each clean submodule on latest main, fixing the code they flag.
+   - Review with `git diff`, then commit `.ai/rules/` and `insights/` together. Raise a PR for each submodule's lint changes.
+   - If it fails part way: `git restore .ai/rules` (and `git restore .` in changed submodules), then apply again.
+   - Don't run the scripts while the bridge is reviewing or analysing.
+
+- Slack tags: someone is tagged when the name on their GitHub profile matches their Slack name. Anyone who can't be matched is named by their GitHub login, and the Slack reply asks them to set their GitHub name.
+- Changing the bridge: `npm test`, `npm run lint` and `npm run format`. Lint and format use the frontend's ESLint and Prettier and their configs, so run `npm ci` in `frontend` first. On top of the frontend's lint, it checks two of the team's rules: one object param on named functions, and functions under 40 lines of their own (functions inside them are counted on their own, so a factory passes). They're in `eslint-rules/`.
+- Optional environment variables: `REVIEW_WEB_PORT` (4747), `REVIEW_CACHE_DIR` (`~/.cache/nrf-pr-review`), `REVIEW_MODEL` (`opus`), `REVIEW_REPEATS_MODEL` (`haiku`).
+
+## How it works
+
+- **Slack:** Bolt in Socket Mode, restricted in code to channel `C0AE2HMMRQD` only (`src/channel.js`).
+- **Workspace:** PRs are checked out in a clone of nrf-solution in the cache folder. Repos that aren't submodules are cloned under `.pr-review-repos/`. Git runs with hooks off.
+- **Claude runs:** headless `claude -p` runs on your Claude Code login (your plan's allowance), with a tool allowlist, and no Slack tokens or Anthropic API key, so nothing is billed to an API account. The page shows the tokens they used in the last 5 hours. Reviews are read-only. Addressing comments can edit and commit in the PR's repo only, and only acts on comments from people with write access. The bridge does all posting and pushing itself, never forced.
+- **GitHub:** every tracked PR is read in one GraphQL query every 5 seconds, slowing down to stay within half your hourly API allowance.
+- **State:** jobs are kept in memory. Reviews are saved in `~/.cache/nrf-pr-review/reports/`, the page's settings in `settings.json` and token counts in `usage.jsonl` there, so the bridge starts as you left it.
+- **Review page:** served on 127.0.0.1 only. Its settings are kept by the bridge, not the browser. API calls need the page's token and its own origin. Its Insights page (`/insights`) counts the findings by each classification and category, with what authors did about them, and says when the rules are next due an update.

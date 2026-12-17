@@ -1,0 +1,349 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import {
+  applyRepos,
+  changedRepos,
+  changesIn,
+  repoTools
+} from './apply-repos.js'
+import { askModel } from './ask-model.js'
+import { config } from './config.js'
+import { appendRecords, localDateOf } from './insights.js'
+import { categoriesOf, currentPatterns } from './patterns.js'
+import { loadPrompt } from './prompt.js'
+import {
+  RULES_PATH,
+  latestRulesAnalysis,
+  saveAnalysis
+} from './rules-analysis.js'
+import { run } from './run.js'
+
+/** Why an analysis can't be applied now: something the person can act on, not a fault. A class so callers can tell it apart with instanceof. */
+export class AnalysisRefused extends Error {}
+
+/** The insights logs, which the bridge writes to while reviews run. */
+const INSIGHTS_PATH = join('.ai', 'pr-review', 'insights')
+
+/** What the model answers in once it's applied the proposals. */
+const APPLY_SCHEMA = {
+  type: 'object',
+  required: ['made', 'notDone', 'targets'],
+  properties: {
+    made: { type: 'string' },
+    notDone: { type: 'string' },
+    targets: {
+      type: 'object',
+      required: ['rules', 'categories'],
+      properties: {
+        rules: { type: 'array', items: { type: 'string' } },
+        categories: { type: 'array', items: { type: 'string' } }
+      }
+    }
+  }
+}
+
+/** The tools applying may use anywhere: reading anything, and editing the rules. Submodules add their own. */
+const APPLY_TOOLS = [
+  'Read(./**)',
+  'Grep(./**)',
+  'Glob(./**)',
+  `Edit(./${RULES_PATH}/**)`,
+  `Write(./${RULES_PATH}/**)`
+]
+
+/**
+ * The latest analysis, if it's the one the person read and it hasn't been
+ * applied.
+ * @param {{ id: string }} read - The analysis the person read
+ * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} It
+ */
+async function applicableAnalysis({ id }) {
+  const analysis = await latestRulesAnalysis()
+  if (!analysis) throw new AnalysisRefused('There is no analysis to apply.')
+  if (analysis.id !== id) {
+    throw new AnalysisRefused(
+      'A newer analysis has finished: read that one first.'
+    )
+  }
+  if (analysis.appliedOn) {
+    throw new AnalysisRefused(
+      `That analysis was applied on ${analysis.appliedOn}.`
+    )
+  }
+  return analysis
+}
+
+/**
+ * Checks the rules in this checkout can take the proposals: nothing in them
+ * is uncommitted, so the edits can be reviewed on their own, and they're the
+ * rules the analysis read.
+ * @param {{ readSha?: string, cwd?: string, git?: typeof run }} [checkout] - The commit of main the analysis read (latest main if not known), the checkout, and how to run git
+ */
+export async function checkRulesCheckout({
+  readSha,
+  cwd = config.solutionDir,
+  git = run
+} = {}) {
+  const uncommitted = await git({
+    command: 'git',
+    args: ['status', '--porcelain', '--', RULES_PATH],
+    cwd
+  })
+  if (uncommitted.trim()) {
+    throw new AnalysisRefused(
+      `${RULES_PATH} in your checkout has uncommitted changes: commit or stash them first, or if a failed apply left them, discard them with git restore ${RULES_PATH}.`
+    )
+  }
+  // Fetched so the commit the analysis read is here to compare with.
+  await git({ command: 'git', args: ['fetch', 'origin', 'main'], cwd }).catch(
+    (failure) => {
+      throw new AnalysisRefused(
+        `Couldn't fetch main to compare the rules with: ${failure.message.slice(0, 200)}`
+      )
+    }
+  )
+  // Exits 1 when they differ.
+  const matchesRead = await git({
+    command: 'git',
+    args: ['diff', '--quiet', readSha ?? 'origin/main', '--', RULES_PATH],
+    cwd
+  }).then(
+    () => true,
+    () => false
+  )
+  if (!matchesRead) {
+    throw new AnalysisRefused(
+      `${RULES_PATH} in your checkout differs from the rules the analysis read: bring your branch up to date with main, and analyse again if main's rules have changed since.`
+    )
+  }
+}
+
+/**
+ * Checks an analysis can be applied now, before the model starts.
+ * @param {{ id: string, check?: typeof checkRulesCheckout }} read - The analysis the person read, and how to check the checkout's rules
+ * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis
+ */
+export async function prepareToApply({ id, check = checkRulesCheckout }) {
+  const analysis = await applicableAnalysis({ id })
+  await check({ readSha: analysis.mainSha })
+  return analysis
+}
+
+/**
+ * Everything uncommitted in the checkout but the rules and the insights
+ * logs, to see whether the model changed anything else.
+ * @param {{ cwd?: string, git?: typeof run }} [checkout] - The checkout, and how to run git
+ * @returns {Promise<string>} The changes, as git shows them
+ */
+export async function changesOutsideRules({
+  cwd = config.solutionDir,
+  git = run
+} = {}) {
+  const outside = [
+    '--',
+    '.',
+    `:(exclude)${RULES_PATH}`,
+    `:(exclude)${INSIGHTS_PATH}`
+  ]
+  const [changed, untracked] = await Promise.all([
+    // Submodules are left out: their own work goes on while it runs.
+    git({
+      command: 'git',
+      args: ['diff', 'HEAD', '--ignore-submodules', ...outside],
+      cwd
+    }),
+    git({
+      command: 'git',
+      args: ['ls-files', '--others', '--exclude-standard', ...outside],
+      cwd
+    })
+  ])
+  return `${changed}${untracked}`
+}
+
+/**
+ * The repos applying may change, as the prompt lists them.
+ * @param {import('./apply-repos.js').ApplyRepo[]} repos - The repos
+ * @returns {string} One line each, with the lint commands it may run there
+ */
+const describeRepos = (repos) =>
+  repos
+    .map(({ path, lint }) =>
+      lint.length
+        ? `- \`${path}\`: run lint with ${lint.map((tool) => `\`${tool.slice('Bash('.length, -1)}\``).join(' or ')}`
+        : `- \`${path}\`: no lint commands`
+    )
+    .join('\n') || 'none'
+
+/**
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, clean: import('./apply-repos.js').ApplyRepo[], skipped: import('./apply-repos.js').SkippedRepo[], categories: string[] }} apply - The analysis, the submodules on the latest main and those left alone, and the findings' categories
+ * @returns {Promise<string>} The prompt to make the analysis's proposals
+ */
+const applyPrompt = ({ analysis, clean, skipped, categories }) =>
+  loadPrompt({
+    name: 'apply-rules',
+    values: {
+      report: analysis.report,
+      renames: JSON.stringify(analysis.renames, null, 2),
+      repos: describeRepos(clean),
+      skippedRepos:
+        skipped
+          .map(({ path, reason }) => `\`${path}\` (${reason})`)
+          .join(', ') || 'none',
+      categories: categories.map((name) => `\`${name}\``).join(', ')
+    }
+  })
+
+/**
+ * Has the model make an analysis's proposals: the rules in the checkout,
+ * and lint settings, with the code they flag fixed, in each submodule once
+ * it's on the latest main. Makes sure it changed nothing else, including
+ * submodules it couldn't switch to main.
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: (step: string) => void, ask?: typeof askModel, repos?: typeof applyRepos, outside?: typeof changesOutsideRules, inRepos?: typeof changesIn, changed?: typeof changedRepos, categories?: () => Promise<string[]> }} edit - The analysis, what to call with each step the model takes, how to ask the model, switch the submodules to the latest main, see changes outside them and the rules, see changes in submodules, see which submodules changed, and list the findings' categories
+ * @returns {Promise<import('./rules-analysis.js').RuleChanges>} What it changed, where, and what it left
+ */
+export async function editRules({
+  analysis,
+  onStep,
+  ask = askModel,
+  repos = applyRepos,
+  outside = changesOutsideRules,
+  inRepos = changesIn,
+  changed = changedRepos,
+  categories = async () => categoriesOf(await currentPatterns())
+}) {
+  onStep('Switching the submodules to the latest main')
+  const { clean, skipped } = await repos()
+  const busy = skipped.map(({ path }) => path)
+  const untouchable = async () =>
+    `${await outside()}${await inRepos({ paths: busy })}`
+  const before = await untouchable()
+  onStep('Starting the model')
+  /** @type {Pick<import('./rules-analysis.js').RuleChanges, 'made' | 'notDone' | 'targets'>} */
+  const answer = await ask({
+    cwd: config.solutionDir,
+    schema: APPLY_SCHEMA,
+    tools: [...APPLY_TOOLS, ...repoTools(clean)],
+    onStep,
+    prompt: await applyPrompt({
+      analysis,
+      clean,
+      skipped,
+      categories: await categories()
+    })
+  })
+  // Tools allowed in Claude Code's own settings could let it edit more.
+  if ((await untouchable()) !== before) {
+    throw new Error(
+      `Files it may not change changed while the model ran, so the analysis isn't recorded as applied. Check git status in the checkout and in ${busy.length ? busy.join(', ') : 'the submodules'}: discard anything the model shouldn't have changed, then apply again. If you changed them yourself, discard its edits with git restore ${RULES_PATH} (and in each submodule it changed) and apply again.`
+    )
+  }
+  return {
+    ...answer,
+    repos: await changed({ paths: clean.map(({ path }) => path) }),
+    skipped
+  }
+}
+
+/**
+ * Records an analysis as applied: saves its snapshot as the last rules run,
+ * so the next analysis compares with it and the reminder counts from today,
+ * and its renames, so findings citing an old rule count under the new one.
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, changes: import('./rules-analysis.js').RuleChanges, now?: Date }} applied - The analysis, what applying it changed, and the time now
+ * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis, marked applied
+ */
+export async function recordApplied({ analysis, changes, now = new Date() }) {
+  const date = localDateOf(now)
+  await writeFile(
+    config.lastRulesRunFile,
+    // Its targets, for the Insights page to measure the changes against.
+    `${JSON.stringify({ ...analysis.snapshot, date, targets: changes.targets }, null, 2)}\n`
+  )
+  await appendRecords({
+    file: config.ruleRenamesFile,
+    records: analysis.renames.map(({ from, to }) => ({ date, from, to }))
+  })
+  const applied = { ...analysis, appliedOn: date, changes }
+  await saveAnalysis(applied)
+  await mkdir(config.appliedAnalysesDir, { recursive: true })
+  await writeFile(
+    join(config.appliedAnalysesDir, `${applied.id}.md`),
+    appliedReport(applied)
+  )
+  return applied
+}
+
+/**
+ * A report's headings moved down to sit under a second-level heading: its
+ * top level becomes the third.
+ * @param {string} report - The report, in markdown
+ * @returns {string} It, with its headings moved down
+ */
+const underHeading = (report) => {
+  const levels = [...report.matchAll(/^(#+) /gm)].map(
+    ([, marks]) => marks.length
+  )
+  const shift = Math.max(0, 3 - Math.min(...levels))
+  return report.replaceAll(
+    /^(#+) /gm,
+    (_, marks) => `${marks}${'#'.repeat(shift)} `
+  )
+}
+
+/**
+ * An applied analysis as markdown, to commit with the changes it made.
+ * @param {import('./rules-analysis.js').RulesAnalysis} analysis - The analysis, applied
+ * @returns {string} Its report, with what applying it changed first
+ */
+export function appliedReport(analysis) {
+  const { changes } = analysis
+  const repos = changes?.repos ?? []
+  const renames = analysis.renames.map(
+    ({ from, to }) => `- \`${from}\` → ${to ? `\`${to}\`` : 'dropped'}`
+  )
+  return [
+    `# Reviews analysis of ${analysis.generatedAt.slice(0, 10)}`,
+    '',
+    [
+      `- Made ${analysis.generatedAt}, from ${analysis.reviews} PR reviews`,
+      analysis.mainSha && `- Read the rules at main ${analysis.mainSha}`,
+      `- Applied on ${analysis.appliedOn}`,
+      repos.length &&
+        `- Lint changes in ${repos.join(', ')}, each in its own PR`,
+      ...(changes?.skipped ?? []).map(
+        ({ path, reason }) => `- Left ${path} alone: ${reason}`
+      )
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    '',
+    '## Changes made',
+    '',
+    changes?.made || 'None.',
+    '',
+    ...(changes?.notDone ? ['## Not done', '', changes.notDone, ''] : []),
+    ...(renames.length ? ['## Rule renames', '', ...renames, ''] : []),
+    '## Report',
+    '',
+    underHeading(analysis.report),
+    ''
+  ].join('\n')
+}
+
+/**
+ * Makes an analysis's proposals in the checkout's rules, then records it as
+ * applied, so the rule edits and the insights they came from go in one
+ * commit.
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: (step: string) => void, edit?: typeof editRules, now?: Date }} apply - The analysis, what to call with each step, how to edit the rules, and the time now
+ * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis, marked applied
+ */
+export async function applyRuleChanges({
+  analysis,
+  onStep,
+  edit = editRules,
+  now = new Date()
+}) {
+  const changes = await edit({ analysis, onStep })
+  return recordApplied({ analysis, changes, now })
+}

@@ -1,0 +1,393 @@
+import assert from 'node:assert/strict'
+import { describe, it, mock } from 'node:test'
+
+import {
+  AGENT_REVIEW_PREFIX,
+  isReviewedByYou,
+  peerReviews,
+  searchTrackedPullRequests,
+  toPullRequestView,
+  withOpenThreads
+} from '../src/github-reviews.js'
+import {
+  frontendRepo,
+  headSha,
+  myLogin,
+  otherReviewerLogin,
+  owner,
+  prDetails,
+  pushedSha,
+  questionBody,
+  reviewerLogin,
+  thirdReviewerLogin
+} from './fixtures.js'
+
+const { author } = prDetails
+const review = ({ login, state, body = '' }) => ({
+  author: { login },
+  state,
+  body,
+  commit: { oid: headSha }
+})
+
+describe('peerReviews', () => {
+  it("marks your agent's note that it found nothing to raise, with no comments counted", () => {
+    const reviews = [
+      review({
+        login: myLogin,
+        state: 'COMMENTED',
+        body: '🤖 Review agent: nothing to raise at `1a2b3c4`.'
+      })
+    ]
+
+    assert.deepEqual(peerReviews({ reviews, author, myLogin }), [
+      {
+        reviewer: myLogin,
+        kind: 'agent',
+        state: 'COMMENTED',
+        commit: headSha,
+        comments: 0,
+        nothingRaised: true
+      }
+    ])
+  })
+
+  it('still counts comments your agent left before a review with nothing to raise', () => {
+    const reviews = [
+      review({
+        login: myLogin,
+        state: 'COMMENTED',
+        body: '🤖 Review agent: nothing to raise at `1a2b3c4`.'
+      })
+    ]
+    const comments = [{ login: myLogin, body: '🤖 **Sug' }]
+
+    assert.equal(
+      peerReviews({ reviews, comments, author, myLogin })[0].comments,
+      1
+    )
+  })
+
+  it("doesn't mark your own review that happens to start the same way", () => {
+    const reviews = [
+      review({
+        login: myLogin,
+        state: 'COMMENTED',
+        body: 'Review agent: nothing to raise'
+      })
+    ]
+
+    assert.equal(
+      peerReviews({ reviews, author, myLogin })[0].nothingRaised,
+      undefined
+    )
+  })
+
+  it('is empty when nobody has reviewed', () => {
+    assert.deepEqual(peerReviews({ reviews: [], author, myLogin }), [])
+  })
+
+  it("keeps each reviewer's latest review", () => {
+    const reviews = [
+      review({ login: reviewerLogin, state: 'CHANGES_REQUESTED' }),
+      review({ login: reviewerLogin, state: 'APPROVED' })
+    ]
+
+    assert.deepEqual(peerReviews({ reviews, author, myLogin }), [
+      {
+        reviewer: reviewerLogin,
+        kind: 'human',
+        state: 'APPROVED',
+        commit: headSha,
+        comments: 0
+      }
+    ])
+  })
+
+  it('keeps an approval standing when the reviewer comments later', () => {
+    const reviews = [
+      review({ login: reviewerLogin, state: 'APPROVED' }),
+      review({ login: reviewerLogin, state: 'COMMENTED' })
+    ]
+
+    assert.deepEqual(peerReviews({ reviews, author, myLogin }), [
+      {
+        reviewer: reviewerLogin,
+        kind: 'human',
+        state: 'APPROVED',
+        commit: headSha,
+        comments: 0
+      }
+    ])
+  })
+
+  it("tells your agent's reviews apart from your own", () => {
+    const reviews = [
+      review({
+        login: myLogin,
+        state: 'COMMENTED',
+        body: `${AGENT_REVIEW_PREFIX}: 1 blocker`
+      }),
+      review({ login: myLogin, state: 'APPROVED', body: 'Looks good' })
+    ]
+
+    assert.deepEqual(peerReviews({ reviews, author, myLogin }), [
+      {
+        reviewer: myLogin,
+        kind: 'agent',
+        state: 'COMMENTED',
+        commit: headSha,
+        comments: 0
+      },
+      {
+        reviewer: myLogin,
+        kind: myLogin,
+        state: 'APPROVED',
+        commit: headSha,
+        comments: 0
+      }
+    ])
+  })
+
+  it('leaves out the author, bots, and dismissed or pending reviews', () => {
+    const reviews = [
+      review({ login: author, state: 'COMMENTED' }),
+      review({ login: 'github-actions[bot]', state: 'COMMENTED' }),
+      review({ login: otherReviewerLogin, state: 'DISMISSED' }),
+      review({ login: thirdReviewerLogin, state: 'PENDING' }),
+      review({ login: 'dave', state: 'COMMENTED' })
+    ]
+
+    assert.deepEqual(peerReviews({ reviews, author, myLogin }), [
+      {
+        reviewer: 'dave',
+        kind: 'human',
+        state: 'COMMENTED',
+        commit: headSha,
+        comments: 0
+      }
+    ])
+  })
+})
+
+describe('peerReviews comment counts', () => {
+  it("counts each reviewer's inline comments, splitting your agent's from yours", () => {
+    const reviews = [
+      review({ login: reviewerLogin, state: 'COMMENTED' }),
+      review({
+        login: myLogin,
+        state: 'COMMENTED',
+        body: `${AGENT_REVIEW_PREFIX}: 1 blocker`
+      }),
+      review({ login: myLogin, state: 'COMMENTED', body: 'A thought' })
+    ]
+    const comments = [
+      { login: reviewerLogin, body: questionBody },
+      { login: reviewerLogin, body: 'Typo' },
+      { login: myLogin, body: '🤖 **Bl' },
+      { login: myLogin, body: 'Also' }
+    ]
+
+    const counts = peerReviews({ reviews, comments, author, myLogin }).map(
+      ({ kind, comments: count }) => [kind, count]
+    )
+
+    assert.deepEqual(counts, [
+      ['human', 2],
+      ['agent', 1],
+      [myLogin, 1]
+    ])
+  })
+})
+
+describe('peerReviews conversation comments', () => {
+  it('lists someone who has only commented in the conversation', () => {
+    const comments = [
+      { login: myLogin, body: 'test' },
+      { login: author, body: 'Thanks' },
+      { login: 'sonarqubecloud[bot]', body: 'Quality' }
+    ]
+
+    assert.deepEqual(peerReviews({ reviews: [], comments, author, myLogin }), [
+      {
+        reviewer: myLogin,
+        kind: myLogin,
+        state: 'COMMENTED',
+        comments: 1,
+        commentsOnly: true
+      }
+    ])
+  })
+
+  it("doesn't count a comment alone as you having reviewed the PR", () => {
+    const reviews = peerReviews({
+      reviews: [],
+      comments: [{ login: myLogin, body: 'test' }],
+      author,
+      myLogin
+    })
+
+    assert.equal(isReviewedByYou({ reviews, headSha, anyCommit: true }), false)
+  })
+})
+
+describe('withOpenThreads', () => {
+  const thread = ({ author, body = 'A comment', isResolved = false }) => ({
+    isResolved,
+    comments: [
+      { author, body },
+      { author: 'someone', body: 'A reply' }
+    ]
+  })
+  const reviews = [
+    { reviewer: reviewerLogin, kind: 'human', state: 'APPROVED', comments: 1 },
+    {
+      reviewer: otherReviewerLogin,
+      kind: 'human',
+      state: 'COMMENTED',
+      comments: 2
+    },
+    { reviewer: myLogin, kind: 'agent', state: 'COMMENTED', comments: 1 },
+    { reviewer: myLogin, kind: myLogin, state: 'COMMENTED', comments: 1 }
+  ]
+
+  it("counts each reviewer's unresolved threads by who started them", () => {
+    const threads = [
+      thread({ author: otherReviewerLogin }),
+      thread({ author: otherReviewerLogin }),
+      thread({ author: reviewerLogin, isResolved: true }),
+      thread({ author: myLogin, body: '🤖 **Suggestion**' }),
+      thread({ author: myLogin, body: 'Mine', isResolved: true })
+    ]
+
+    assert.deepEqual(
+      withOpenThreads({ reviews, threads, myLogin }).map(
+        ({ reviewer, kind, openThreads }) => [reviewer, kind, openThreads]
+      ),
+      [
+        [reviewerLogin, 'human', 0],
+        [otherReviewerLogin, 'human', 2],
+        [myLogin, 'agent', 1],
+        [myLogin, myLogin, 0]
+      ]
+    )
+  })
+
+  it('is added by toPullRequestView only once the threads are read', () => {
+    const view = {
+      state: 'OPEN',
+      headRefOid: headSha,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      title: 'A PR',
+      author: { login: thirdReviewerLogin },
+      reviews: [review({ login: otherReviewerLogin, state: 'COMMENTED' })]
+    }
+    const read = (threads) =>
+      toPullRequestView({ view, comments: [], myLogin, threads }).reviews[0]
+        .openThreads
+
+    assert.equal(read(undefined), undefined)
+    assert.equal(read([thread({ author: otherReviewerLogin })]), 1)
+  })
+})
+
+describe('isReviewedByYou', () => {
+  const olderSha = pushedSha
+  const yours = ({ kind, commit }) => ({
+    reviewer: myLogin,
+    kind,
+    state: 'COMMENTED',
+    commit
+  })
+
+  it('is true when you or your agent reviewed the head commit', () => {
+    assert.equal(
+      isReviewedByYou({
+        reviews: [yours({ kind: myLogin, commit: headSha })],
+        headSha
+      }),
+      true
+    )
+    assert.equal(
+      isReviewedByYou({
+        reviews: [yours({ kind: 'agent', commit: headSha })],
+        headSha
+      }),
+      true
+    )
+  })
+
+  it('is false when only someone else has reviewed it', () => {
+    const reviews = [
+      {
+        reviewer: reviewerLogin,
+        kind: 'human',
+        state: 'APPROVED',
+        commit: headSha,
+        comments: 0
+      }
+    ]
+
+    assert.equal(isReviewedByYou({ reviews, headSha }), false)
+  })
+
+  it('is false when your review is of an older commit', () => {
+    assert.equal(
+      isReviewedByYou({
+        reviews: [yours({ kind: myLogin, commit: olderSha })],
+        headSha
+      }),
+      false
+    )
+  })
+
+  it('counts a review of any commit when asked to', () => {
+    assert.equal(
+      isReviewedByYou({
+        reviews: [yours({ kind: myLogin, commit: olderSha })],
+        headSha,
+        anyCommit: true
+      }),
+      true
+    )
+  })
+})
+
+describe('searchTrackedPullRequests', () => {
+  it('finds your PRs and those you review, each once, in the repos wanted', async () => {
+    const hit = ({ repo, number }) => ({
+      url: `https://github.com/DEFRA/${repo}/pull/${number}`,
+      number,
+      repository: { name: repo }
+    })
+    const answers = [
+      [hit({ repo: frontendRepo, number: 673 })],
+      [
+        hit({ repo: 'nrf-admin-frontend', number: 204 }),
+        hit({ repo: 'other-repo', number: 1 })
+      ],
+      [hit({ repo: 'nrf-admin-frontend', number: 204 })]
+    ]
+    const gh = mock.fn(async () => JSON.stringify(answers.shift()))
+
+    const found = await searchTrackedPullRequests({
+      owner,
+      isWanted: (repo) => repo.startsWith('nrf-'),
+      gh
+    })
+
+    assert.deepEqual(
+      found.map(({ repo, number }) => `${repo}#${number}`),
+      ['nrf-frontend#673', 'nrf-admin-frontend#204']
+    )
+    assert.deepEqual(
+      gh.mock.calls.map(({ arguments: [{ args }] }) => args.slice(6, 8)),
+      [
+        ['--author', '@me'],
+        ['--reviewed-by', '@me'],
+        ['--review-requested', '@me']
+      ]
+    )
+  })
+})

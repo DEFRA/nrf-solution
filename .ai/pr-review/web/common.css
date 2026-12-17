@@ -1,0 +1,79 @@
+/* Styles every review page shares. */
+:root {
+  color-scheme: light dark;
+  --muted: #6b7280;
+  --quiet: #374151;
+  --line: #d1d5db;
+  --accent: #1d70b8;
+}
+/* Dark grey can't be read on a dark background. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --quiet: #d1d5db;
+    --muted: #9ca3af;
+  }
+}
+/* Keeps room for the scrollbar on a page too short to scroll, so the
+   layout doesn't shift between a short page and a long one. */
+html {
+  scrollbar-gutter: stable;
+}
+body {
+  font:
+    15px/1.5 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+h1 {
+  font-size: 22px;
+  margin: 0;
+}
+h2 {
+  font-size: 16px;
+  margin: 32px 0 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+}
+.muted {
+  color: var(--muted);
+}
+nav {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+nav a {
+  color: var(--accent);
+}
+nav a[aria-current='page'] {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+button {
+  font: inherit;
+  padding: 4px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: transparent;
+  cursor: pointer;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

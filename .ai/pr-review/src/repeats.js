@@ -1,0 +1,155 @@
+import { config } from './config.js'
+import { loadPrompt } from './prompt.js'
+import { parseClaudeOutput } from './review.js'
+import { runClaudeCode } from './claude.js'
+import { run as runCommand } from './run.js'
+
+const MAX_COMMENT_CHARS = 1500
+
+const REPEATS_SCHEMA = {
+  type: 'object',
+  required: ['repeats'],
+  properties: {
+    repeats: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['index', 'comment'],
+        properties: {
+          index: { type: 'integer' },
+          comment: { type: 'integer' }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * @typedef {object} ExistingComment
+ * @property {string} author - GitHub login
+ * @property {string} where - The file and line it's on, or where on the PR it is
+ * @property {string} body - What it says, shortened
+ */
+
+/**
+ * Reads every comment on a PR as it is now: inline review comments, review
+ * summaries, and the conversation.
+ * @param {{ pr: import('./types.js').PullRequest, run?: typeof runCommand }} lookup - The PR, and how to run gh
+ * @returns {Promise<ExistingComment[]>} The comments
+ */
+export async function fetchExistingComments({ pr, run = runCommand }) {
+  const base = `repos/${pr.owner}/${pr.repo}`
+  const lines = ({ endpoint, jq }) =>
+    run({
+      command: 'gh',
+      args: ['api', endpoint, '--paginate', '--jq', jq]
+    }).then((output) =>
+      output
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    )
+  const [inline, reviews, conversation] = await Promise.all([
+    lines({
+      endpoint: `${base}/pulls/${pr.number}/comments`,
+      jq: '.[] | {author: .user.login, where: "\\(.path):\\(.line // .original_line)", body}'
+    }),
+    lines({
+      endpoint: `${base}/pulls/${pr.number}/reviews`,
+      jq: '.[] | select(.body != "") | {author: .user.login, where: "review summary", body}'
+    }),
+    lines({
+      endpoint: `${base}/issues/${pr.number}/comments`,
+      jq: '.[] | {author: .user.login, where: "conversation", body}'
+    })
+  ])
+  return [...inline, ...reviews, ...conversation].map((comment) => ({
+    ...comment,
+    body: comment.body.slice(0, MAX_COMMENT_CHARS)
+  }))
+}
+
+/**
+ * @param {{ findings: import('./types.js').Finding[], comments: ExistingComment[] }} check - The findings, and the PR's comments
+ * @returns {Promise<string>} The prompt asking which findings repeat a comment, each numbered
+ */
+const repeatsPrompt = ({ findings, comments }) =>
+  loadPrompt({
+    name: 'repeats',
+    values: {
+      findings: JSON.stringify(
+        findings.map(({ file, line, comment }, index) => ({
+          index,
+          where: `${file}:${line ?? 'no line'}`,
+          comment
+        })),
+        null,
+        2
+      ),
+      comments: JSON.stringify(
+        comments.map((comment, index) => ({ index, ...comment })),
+        null,
+        2
+      )
+    }
+  })
+
+/**
+ * Asks a quick, tool-free Claude run which findings repeat an existing
+ * comment.
+ * @param {{ findings: import('./types.js').Finding[], comments: ExistingComment[], run?: typeof runCommand }} check - The findings, the PR's comments, and how to run claude
+ * @returns {Promise<Set<number>>} Indexes of the findings that repeat a comment
+ */
+export async function findRepeats({ findings, comments, run = runCommand }) {
+  const prompt = await repeatsPrompt({ findings, comments })
+  const stdout = await runClaudeCode({
+    args: [
+      '--print',
+      '--output-format',
+      'json',
+      '--json-schema',
+      JSON.stringify(REPEATS_SCHEMA),
+      '--no-session-persistence',
+      '--model',
+      config.repeatsModel,
+      '--tools',
+      ''
+    ],
+    cwd: config.workspaceDir,
+    input: prompt,
+    timeoutMs: config.repeatsTimeoutMs,
+    run
+  })
+  const { repeats } = parseClaudeOutput(stdout)
+  return new Set(
+    repeats
+      .map(({ index }) => index)
+      .filter((index) => Number.isInteger(index) && findings[index])
+  )
+}
+
+/**
+ * Leaves out findings that someone has already raised on the PR, checked
+ * against its comments as they are just before posting. If the check can't
+ * run, every finding is kept: posting a repeat is better than losing a point.
+ * @param {{ pr: import('./types.js').PullRequest, findings: import('./types.js').Finding[], logger: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand }} check - The PR, the findings, a logger, and how to run commands
+ * @returns {Promise<{ toPost: import('./types.js').Finding[], repeated: import('./types.js').Finding[] }>} The findings to post, and those already raised
+ */
+export async function withoutRepeats({ pr, findings, logger, run }) {
+  try {
+    const comments = await fetchExistingComments({ pr, run })
+    if (comments.length === 0) {
+      return { toPost: findings, repeated: [] }
+    }
+    const repeats = await findRepeats({ findings, comments, run })
+    return {
+      toPost: findings.filter((_, index) => !repeats.has(index)),
+      repeated: findings.filter((_, index) => repeats.has(index))
+    }
+  } catch (error) {
+    logger.warn(
+      `Couldn't check ${pr.url} for comments already raised, so posting every finding: ${error.message}`
+    )
+    return { toPost: findings, repeated: [] }
+  }
+}

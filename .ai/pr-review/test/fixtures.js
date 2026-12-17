@@ -1,0 +1,323 @@
+import { AnalysisRefused } from '../src/rules-apply.js'
+import {
+  branchRefOf,
+  findingMarker,
+  findingRecords,
+  prRefOf,
+  reviewRecord
+} from '../src/insights.js'
+
+/** The GitHub owner of the team's repos. */
+export const owner = 'DEFRA'
+export const frontendRepo = 'nrf-frontend'
+export const backendRepo = 'nrf-backend'
+export const libraryRepo = 'nrf-library'
+/** Where the repos are checked out in nrf-solution. */
+export const frontendPath = 'frontend'
+export const backendPath = 'backend'
+export const pythonRepoPath = 'impact-assessor'
+
+/** @type {import('../src/types.js').PullRequest} */
+export const pullRequest = {
+  owner,
+  repo: frontendRepo,
+  number: 412,
+  url: 'https://github.com/DEFRA/nrf-frontend/pull/412'
+}
+
+export const headSha = '3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a'
+
+export const messageTs = '1765880000.000100'
+
+/** A PR as a job or report records it. */
+export const prDetails = {
+  pr: pullRequest,
+  title: 'Bind the Node inspector to localhost',
+  author: 'octocat'
+}
+
+export const reviewTimes = {
+  startedAt: '2026-12-16T10:00:00.000Z',
+  finishedAt: '2026-12-16T10:06:00.000Z'
+}
+
+export const repoPaths = new Map([
+  [frontendRepo, frontendPath],
+  [backendRepo, backendPath]
+])
+
+/** The rules file the blocker finding's rule is in. */
+export const rulesFile = 'javascript.md'
+
+/** @type {import('../src/types.js').Finding} */
+export const blockerFinding = {
+  file: 'src/server/quote/controller.js',
+  line: 12,
+  severity: 'blocker',
+  concern: 'correctness',
+  ruleNotFollowed: true,
+  area: 'javascript',
+  detectedBy: 'judgement',
+  preventableBy: 'rule',
+  category: 'error-logging',
+  rule: `${rulesFile} > Logging`,
+  ruleStatus: 'covered',
+  summary: 'logger.error is given a string instead of an error',
+  proposedRule: null,
+  comment: 'Pass the error itself, so its stack trace is logged.',
+  startLine: null
+}
+
+/** @type {import('../src/types.js').Finding} */
+export const suggestionFinding = {
+  file: 'src/server/quote/controller.test.js',
+  line: null,
+  severity: 'suggestion',
+  concern: 'readability',
+  ruleNotFollowed: false,
+  area: 'tests',
+  detectedBy: 'judgement',
+  preventableBy: 'rule',
+  category: 'test-naming',
+  rule: null,
+  ruleStatus: 'missing',
+  summary: 'test name describes the implementation rather than the behaviour',
+  proposedRule: 'Name tests after the behaviour they check.',
+  comment: "Name this test after what the user sees, e.g. 'shows the quote'.",
+  startLine: null
+}
+
+/** @type {import('../src/types.js').Finding} */
+export const nitFinding = {
+  file: blockerFinding.file,
+  line: 3,
+  severity: 'nit',
+  concern: 'readability',
+  ruleNotFollowed: false,
+  area: 'javascript',
+  detectedBy: 'judgement',
+  preventableBy: 'lint',
+  category: 'import-order',
+  rule: null,
+  ruleStatus: 'missing',
+  summary: "imports aren't grouped as the other files group them",
+  proposedRule: 'ESLint `import/order`: `error`',
+  comment: 'Put the node: imports first, as the other files do.',
+  startLine: null
+}
+
+/** @type {import('../src/types.js').ReviewResult} */
+export const review = {
+  summary: 'One logging problem to fix before merge.',
+  report:
+    '### src/server/quote/controller.js\n\n**Blockers**\n- Line 12: string passed to logger.error',
+  findings: [blockerFinding, suggestionFinding]
+}
+
+/** Your GitHub login, in tests. */
+export const myLogin = 'me'
+
+/**
+ * A review thread on a PR, as threads.js reads it.
+ * @param {{ id: string, authors: string[], isResolved?: boolean }} thread - Its ID, who wrote each comment in order, and whether it's resolved
+ * @returns {import('../src/threads.js').ReviewThread} The thread
+ */
+export const reviewThread = ({ id, authors, isResolved = false }) => ({
+  id,
+  isResolved,
+  path: blockerFinding.file,
+  line: blockerFinding.line,
+  comments: authors.map((login, index) => ({
+    databaseId: Number(`${id.replaceAll(/\D/g, '')}${index}`),
+    author: login,
+    body: blockerFinding.comment,
+    createdAt: commentedAt
+  }))
+})
+
+/** The PR, as insights refer to it. */
+export const prRef = prRefOf(pullRequest)
+
+/** A branch reviewed while coding, as insights refer to it. */
+export const branchRef = branchRefOf({
+  repo: pullRequest.repo,
+  branch: 'NRF2-123-quote-email'
+})
+
+/** The date of a review, as insights record it. */
+export const reviewDate = '2026-12-16'
+
+/** The day after the review. */
+export const nextDay = '2026-12-17'
+
+/**
+ * What one review adds to the findings and reviews logs.
+ * @param {{ ref?: string | null, stage?: import('../src/insights.js').Stage, source?: import('../src/insights.js').FindingSource, findings: import('../src/types.js').Finding[], date?: string }} review - Where and when it ran, which run it was, and what it found
+ * @returns {import('../src/insights.js').InsightLogs} Its lines in each log
+ */
+export const loggedReview = ({
+  ref = prRef,
+  stage = 'pr',
+  source = 'review',
+  findings,
+  date = reviewDate
+}) => ({
+  findings: findingRecords({
+    findings,
+    ref,
+    stage,
+    headSha,
+    rulesVersion: null,
+    source,
+    date
+  }),
+  reviews: [reviewRecord({ date, ref, stage, source, findings })]
+})
+
+/**
+ * @param {import('../src/insights.js').InsightLogs[]} reviews - What each review added to the logs
+ * @returns {import('../src/insights.js').InsightLogs} The logs with all of them, in order
+ */
+export const logsOf = (reviews) => ({
+  findings: reviews.flatMap(({ findings }) => findings),
+  reviews: reviews.flatMap(({ reviews: lines }) => lines)
+})
+
+/** A finding's ID, as posted hidden in its comment. */
+export const findingId = 'a1b2c3'
+
+/**
+ * One of the agent's threads, answered by the PR's author.
+ * @param {{ id: string, findingId?: string }} thread - The thread's ID, and the finding its first comment was posted from
+ * @returns {import('../src/threads.js').AgentThread} The thread
+ */
+export const agentThread = ({ id, findingId: postedFrom }) => {
+  const thread = reviewThread({ id, authors: [myLogin, prDetails.author] })
+  if (postedFrom) {
+    thread.comments[0].body = `🤖 **Blocker:** ${blockerFinding.comment}\n\n${findingMarker(postedFrom)}`
+  }
+  return thread
+}
+
+/**
+ * The error Slack's client throws for a missing scope.
+ * @returns {Error & { data: { error: string } }} The error
+ */
+export const slackScopeError = () =>
+  Object.assign(new Error('An API error occurred'), {
+    data: { error: 'missing_scope' }
+  })
+
+/** The review page's settings as the bridge starts with none saved. */
+export const allSettingsOff = {
+  autoReview: false,
+  autoAddress: false
+}
+
+/** A commit pushed to a PR after the one it was reviewed at. */
+export const pushedSha = 'b'.repeat(40)
+
+/** Someone else on the team, reviewing a PR. */
+export const reviewerLogin = 'alice'
+
+/** Their approval of a PR. */
+export const approvedReview = {
+  reviewer: reviewerLogin,
+  kind: 'human',
+  state: 'APPROVED',
+  comments: 0
+}
+
+/** The journey tests' check run on a PR. */
+export const journeyTestsCheck = 'Run Journey Tests'
+
+/** A PR's checks with every one passed. */
+export const passingChecks = { state: 'passing', failing: [], pending: [] }
+
+/** A logger that says nothing, for code that logs as it goes. */
+export const silentLogger = { info: () => {}, warn: () => {}, error: () => {} }
+
+/**
+ * A queue that holds work until the test runs it, as the bridge's queue
+ * holds it behind reviews.
+ * @returns {{ tasks: Array<() => Promise<void>>, enqueue: import('../src/types.js').Enqueue }} The work held, and how to queue more
+ */
+export const heldQueue = () => {
+  const tasks = []
+  return { tasks, enqueue: (task) => tasks.push(task) }
+}
+
+/** A rules analysis's ID, from when it was made. */
+export const analysisId = '2026-12-16T10-30-00.000Z'
+
+/** The ID of an analysis that's no longer the latest. */
+export const staleAnalysisId = '2026-12-01T09-00-00.000Z'
+
+/** A rule renamed: what the analysis renames the blocker finding's rule to. */
+export const renamedRule = `${rulesFile} > Logs`
+
+/** @type {import('../src/rules-analysis.js').RulesAnalysis} */
+export const savedAnalysis = {
+  id: analysisId,
+  generatedAt: '2026-12-16T10:30:00.000Z',
+  reviews: 15,
+  report: '# Themes',
+  renames: [{ from: blockerFinding.rule, to: renamedRule }],
+  snapshot: { date: reviewDate, reviews: 15 },
+  appliedOn: null,
+  changes: null
+}
+
+/**
+ * @param {RegExp} reason - What the refusal should say
+ * @returns {(error: Error) => boolean} Whether an error is a refusal saying it, so the page gets a 409, not a 500
+ */
+export const refusedWith = (reason) => (error) =>
+  error instanceof AnalysisRefused && reason.test(error.message)
+
+/** Other people who review or comment on PRs. */
+export const otherReviewerLogin = 'bob'
+export const thirdReviewerLogin = 'carol'
+/** Someone who can't push to the repo. */
+export const strangerLogin = 'stranger'
+export const botLogin = 'copilot[bot]'
+
+/** A PR's branch. */
+export const branchName = 'feature/nrf2-1'
+
+/** When a comment was left, and when a PR was later refreshed. */
+export const commentedAt = '2026-12-16T09:00:00Z'
+export const refreshedAt = '2026-12-16T12:00:00Z'
+
+/** The day before reviewDate. */
+export const previousDay = '2026-12-15'
+
+/** A PR check run that fails on lint and formatting. */
+export const staticChecks = 'Run Static Checks'
+
+/** The frontend's SonarCloud project, and a new issue in it. */
+export const sonarProject = 'DEFRA_nrf-frontend'
+export const sonarIssue = {
+  key: 'AaJ_45p9',
+  rule: 'javascript:S7776',
+  severity: 'MINOR',
+  type: 'CODE_SMELL',
+  file: 'src/server/common/helpers/csrf.js',
+  line: 15,
+  message: '`NO_CRUMB_PATHS` should be a `Set`.'
+}
+
+/** The end of a failed job's log, as the fix is given it. */
+export const failedLog = `[warn] ${sonarIssue.file}\n##[error]Process completed with exit code 1.`
+
+/** A Slack user's ID. */
+export const slackUserId = 'U1'
+
+/** A file a merge conflicts on. */
+export const conflictFile = 'a.js'
+
+/** A comment asking a question. */
+export const questionBody = 'Why?'
+
+/** Text that isn't JSON. */
+export const invalidJson = 'not json'

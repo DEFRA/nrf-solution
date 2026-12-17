@@ -1,0 +1,251 @@
+/**
+ * @typedef {object} Checks
+ * @property {'passing' | 'pending' | 'failing' | 'none'} state - All passed, some still running, any failed, or the PR has none
+ * @property {string[]} failing - What's failed, such as "Run Journey Tests" or "SonarCloud: 2 new issues"
+ * @property {string[]} pending - What's still running
+ * @property {string[]} [warnings] - What passed checks still found, such as "SonarCloud: 2 new issues" when its quality gate passed; these don't hold a PR back
+ * @property {SonarIssues} [sonar] - Where to read SonarCloud's new issues, when it found any
+ * @property {Array<{ name: string, jobId: number }>} [failedRuns] - The GitHub Actions jobs that failed, whose logs say why
+ */
+
+/**
+ * SonarCloud's new issues on a PR, and where to read them.
+ * @typedef {object} SonarIssues
+ * @property {string} project - SonarCloud's project key, e.g. DEFRA_nrf-frontend
+ * @property {number} pullRequest - The PR's number in SonarCloud
+ * @property {number} issues - How many new issues it found
+ */
+
+/** Fields for a PR's checks on its head commit, for the batched query. */
+export const CHECK_FIELDS = `
+  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 50) { pageInfo { hasNextPage } nodes {
+    __typename
+    ... on CheckRun { databaseId name status conclusion summary checkSuite { workflowRun { workflow { name } } } }
+    ... on StatusContext { context state }
+  } } } } } }`
+
+/**
+ * A check run or commit status, as CHECK_FIELDS reads it.
+ * @typedef {object} CheckContext
+ * @property {'CheckRun' | 'StatusContext'} __typename - Which it is
+ * @property {number} [databaseId] - A check run's ID (its Actions job ID)
+ * @property {string} [name] - A check run's name
+ * @property {string} [status] - A check run's status, such as COMPLETED
+ * @property {string | null} [conclusion] - A finished check run's result, such as SUCCESS
+ * @property {string | null} [summary] - A check run's summary
+ * @property {{ workflowRun?: { workflow?: { name: string } } | null } | null} [checkSuite] - The workflow a check run is in
+ * @property {string} [context] - A commit status's name
+ * @property {string} [state] - A commit status's state, such as SUCCESS
+ */
+
+/**
+ * A head commit's checks, as CHECK_FIELDS reads them.
+ * @typedef {object} StatusCheckRollup
+ * @property {{ pageInfo: { hasNextPage: boolean }, nodes: CheckContext[] }} contexts - The first page of checks
+ */
+
+/** Check run results that don't hold a PR back, such as a job skipped on PRs. */
+const PASSED_CONCLUSIONS = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL'])
+
+/** Commit status states still waiting for a result. */
+const PENDING_STATES = new Set(['PENDING', 'EXPECTED'])
+
+/** "[2 New issues](…)" in SonarCloud's check run summary. */
+const NEW_ISSUES = /\[(\d+) New issues?\]/i
+
+/** The project and PR in the summary's link to the new issues. */
+const ISSUES_LINK = /[?&]id=([\w.:-]+)&pullRequest=(\d+)/
+
+/** SonarCloud's check run, whose quality gate can pass with new issues. */
+const SONAR_CHECK = /^SonarCloud/
+
+/**
+ * Reads how many new issues and security hotspots SonarCloud's check found,
+ * from its summary ("[2 New issues](…)", "[1 Security Hotspot](…)").
+ * @param {string} [summary] - The check run's summary
+ * @returns {string[]} What it found, such as "SonarCloud: 2 new issues"
+ */
+export function sonarProblems(summary = '') {
+  const count = (pattern) => Number(pattern.exec(summary)?.[1] ?? 0)
+  // Fails safe if SonarCloud changes its summary.
+  if (!NEW_ISSUES.test(summary)) {
+    return ['SonarCloud: new issues not read']
+  }
+  const issues = count(NEW_ISSUES)
+  const hotspots = count(/\[(\d+) Security Hotspots?\]/i)
+  return [
+    ...(issues
+      ? [`SonarCloud: ${issues} new issue${issues === 1 ? '' : 's'}`]
+      : []),
+    ...(hotspots
+      ? [`SonarCloud: ${hotspots} security hotspot${hotspots === 1 ? '' : 's'}`]
+      : [])
+  ]
+}
+
+/**
+ * Where to read SonarCloud's new issues, from its check run's summary.
+ * @param {string} [summary] - The check run's summary
+ * @returns {SonarIssues | null} The project, PR and how many new issues, or null with none or no link to them
+ */
+export function sonarIssuesOf(summary = '') {
+  const issues = Number(NEW_ISSUES.exec(summary)?.[1] ?? 0)
+  const link = ISSUES_LINK.exec(summary)
+  return issues > 0 && link
+    ? { project: link[1], pullRequest: Number(link[2]), issues }
+    : null
+}
+
+/**
+ * @param {string} state - A commit status's state
+ * @returns {'passed' | 'pending' | 'failed'} What it means for the PR
+ */
+function statusResult(state) {
+  if (state === 'SUCCESS') {
+    return 'passed'
+  }
+  return PENDING_STATES.has(state) ? 'pending' : 'failed'
+}
+
+/**
+ * @param {CheckContext} context - A check run or commit status from the query
+ * @returns {string} The workflow a check run is in, or '' for a commit status
+ */
+const workflowOf = (context) =>
+  context.checkSuite?.workflowRun?.workflow?.name ?? ''
+
+/**
+ * Each check's newest run, per workflow. A workflow that runs again on the
+ * same commit (re-run, or triggered twice) leaves a check run per attempt
+ * with the same name; only the newest counts, so a passing re-run clears an
+ * earlier failure.
+ * @param {CheckContext[]} contexts - The check runs and commit statuses from the query
+ * @returns {CheckContext[]} One per check
+ */
+function latestRuns(contexts) {
+  const newest = new Map()
+  for (const context of contexts) {
+    // Two workflows can have a job with the same name.
+    const key = `${context.__typename}:${workflowOf(context)}:${context.name ?? context.context}`
+    const kept = newest.get(key)
+    if (!kept || (context.databaseId ?? 0) > (kept.databaseId ?? 0)) {
+      newest.set(key, context)
+    }
+  }
+  return [...newest.values()]
+}
+
+/**
+ * @typedef {object} CheckResult
+ * @property {string} name - The check's name
+ * @property {string} workflow - The workflow it's in, or '' for a commit status
+ * @property {'passed' | 'pending' | 'failed'} result - Where it stands
+ * @property {string[]} problems - Any SonarCloud findings
+ * @property {SonarIssues | null} [sonar] - Where to read SonarCloud's new issues, if it found any
+ * @property {number | null} [jobId] - A GitHub Actions job's ID, whose log says why it failed
+ */
+
+/**
+ * Where one check stands.
+ * @param {CheckContext} context - A check run or commit status from the query
+ * @returns {CheckResult} Where it stands
+ */
+function checkResult(context) {
+  if (context.__typename === 'StatusContext') {
+    return {
+      name: context.context,
+      workflow: '',
+      result: statusResult(context.state),
+      problems: []
+    }
+  }
+  const workflow = workflowOf(context)
+  if (context.status !== 'COMPLETED') {
+    return { name: context.name, workflow, result: 'pending', problems: [] }
+  }
+  const isSonar = SONAR_CHECK.test(context.name)
+  const problems = isSonar ? sonarProblems(context.summary) : []
+  const result = PASSED_CONCLUSIONS.has(context.conclusion)
+    ? 'passed'
+    : 'failed'
+  const sonar = isSonar ? sonarIssuesOf(context.summary) : null
+  // A check run in a workflow is a GitHub Actions job, with the same ID.
+  const jobId = workflow ? (context.databaseId ?? null) : null
+  return { name: context.name, workflow, result, problems, sonar, jobId }
+}
+
+/**
+ * Names checks that share a name and are both listed (failing or running) by
+ * their workflow too, such as "Check Pull Request / Run Journey Tests", so you
+ * can tell them apart.
+ * @param {CheckResult[]} results - Each check's result
+ * @returns {CheckResult[]} The results, renamed where needed
+ */
+function withWorkflowNames(results) {
+  const listed = results.filter(({ result }) => result !== 'passed')
+  const shared = (name) =>
+    listed.filter((result) => result.name === name).length > 1
+  return results.map((result) =>
+    result.workflow && result.result !== 'passed' && shared(result.name)
+      ? { ...result, name: `${result.workflow} / ${result.name}` }
+      : result
+  )
+}
+
+/**
+ * Where a PR's checks on its head commit stand: its PR checks, journey tests,
+ * SonarCloud and any others. SonarCloud fails only when its quality gate
+ * does; new issues or security hotspots on a passing gate are warnings.
+ * @param {StatusCheckRollup | null | undefined} rollup - The head commit's statusCheckRollup, or null if it has no checks
+ * @returns {Checks} Where they stand
+ */
+export function toChecks(rollup) {
+  const results = withWorkflowNames(
+    latestRuns(rollup?.contexts?.nodes ?? []).map(checkResult)
+  )
+  // A failed check with findings (SonarCloud's new issues) is named by them.
+  const failing = results
+    .filter(({ result }) => result === 'failed')
+    .flatMap(({ name, problems }) => (problems.length > 0 ? problems : [name]))
+  // Findings on a passed check (SonarCloud's quality gate passing with new
+  // issues) are shown, and fixed with auto-fix on, but don't hold a PR back.
+  const warnings = results
+    .filter(({ result }) => result === 'passed')
+    .flatMap(({ problems }) => problems)
+  const pending = results
+    .filter(({ result }) => result === 'pending')
+    .map(({ name }) => name)
+  // Checks past the first page aren't read, so they're treated as running.
+  if (rollup?.contexts?.pageInfo?.hasNextPage) {
+    pending.push('more checks')
+  }
+  let state = 'passing'
+  if (results.length === 0) {
+    state = 'none'
+  } else if (failing.length > 0) {
+    state = 'failing'
+  } else if (pending.length > 0) {
+    state = 'pending'
+  }
+  const sonar = results.find((result) => result.sonar)?.sonar
+  const failedRuns = results
+    .filter(({ result, jobId }) => result === 'failed' && jobId)
+    .map(({ name, jobId }) => ({ name, jobId }))
+  return {
+    state,
+    failing,
+    pending,
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(sonar ? { sonar } : {}),
+    ...(failedRuns.length > 0 ? { failedRuns } : {})
+  }
+}
+
+/** Check states that don't hold a PR back: all passed, or it has none. */
+const CHECKS_DONE = new Set(['passing', 'none'])
+
+/**
+ * @param {Checks | undefined} checks - A PR's checks, if they've been read
+ * @returns {boolean} Whether they've all passed (or there are none); false until they've been read
+ */
+export const checksPassed = (checks) => CHECKS_DONE.has(checks?.state)
