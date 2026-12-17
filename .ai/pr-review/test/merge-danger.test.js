@@ -26,10 +26,32 @@ describe('parseMergeDanger', () => {
     }
   })
 
-  it('needs a sign-off for any other blast radius, even a reversible change', () => {
-    const body = section('**Reversible change:** yes\n**Blast Radius:** Wide')
+  it('needs a sign-off for a high blast radius, even a reversible change', () => {
+    const body = section('**Reversible change:** yes\n**Blast Radius:** High')
 
     assert.equal(parseMergeDanger(body).needsSignOff, true)
+  })
+
+  it('needs a sign-off when one field says it is risky, whatever the other says', () => {
+    for (const lines of [
+      '**Blast Radius:** High',
+      '**Reversible change:** no',
+      '**Reversible change:** no\n**Blast Radius:** **Low**'
+    ]) {
+      assert.equal(parseMergeDanger(section(lines)).needsSignOff, true)
+    }
+  })
+
+  it('reads the older one-way or two-way door as whether the change is reversible', () => {
+    const door = (answer) =>
+      parseMergeDanger(section(`**Door:** ${answer}\n**Blast Radius:** Low`))
+
+    assert.deepEqual(door('two-way'), {
+      reversible: true,
+      blastRadius: 'low',
+      needsSignOff: false
+    })
+    assert.equal(door('one-way').needsSignOff, true)
   })
 
   it('accepts the colon outside the bold', () => {
@@ -42,23 +64,24 @@ describe('parseMergeDanger', () => {
     })
   })
 
-  it('needs a sign-off when a field is missing or unreadable', () => {
+  it("leaves a PR alone when a field is missing, unreadable or a word it doesn't know, as its risk isn't known", () => {
     for (const lines of [
       '**Blast Radius:** Low',
       '**Reversible change:** yes',
       '**Reversible change:** N/A\n**Blast Radius:** Low',
-      '**Reversible change:** yes\n**Blast Radius:** **Low**'
+      '**Reversible change:** yes\n**Blast Radius:** **High**',
+      '**Door:** two-way\n**Blast Radius:** local-dev'
     ]) {
-      assert.equal(parseMergeDanger(section(lines)).needsSignOff, true)
+      assert.equal(parseMergeDanger(section(lines)).needsSignOff, false)
     }
   })
 
   it('reads only the Merge Danger section', () => {
-    const body = `## Merge Danger\n**Reversible change:** yes\n\n## Notes\n**Blast Radius:** Low`
+    const body = `## Merge Danger\n**Reversible change:** yes\n\n## Notes\n**Blast Radius:** High`
 
     assert.deepEqual(parseMergeDanger(body), {
       reversible: true,
-      needsSignOff: true
+      needsSignOff: false
     })
   })
 
