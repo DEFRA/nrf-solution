@@ -7,7 +7,6 @@ description: Raise, update and stack pull requests in any nrf-* repo. TRIGGER be
 
 Read this before `gh pr create`, `gh pr edit` or `gh stack` in any nrf-* repo (frontend, backend, impact-assessor, journey-tests, admin-frontend, performance-tests, nrf-solution).
 
-Sections: PR descriptions (below), [Cross-repo PRs](#cross-repo-prs-depends-on), [Stacked PRs](#stacked-prs).
 
 ## PR descriptions
 
@@ -51,58 +50,8 @@ EOF
 )"
 ```
 
-## Cross-repo PRs: Depends-On
+## More detail, only when it applies
 
-If merging this PR alone would break anything, every PR in the group lists all the others.
-
-- Full PR URL only: `Depends-On: https://github.com/DEFRA/<repo>/pull/<n>`. The `owner/repo#n` shorthand fails the CI check with `ValueError: Invalid URL`.
-- `Depends-On` lines go last. Prose after them breaks the CI parsing.
-- The PR number of the second PR isn't known when the first is created: create the first with a placeholder, create the second, then `gh pr edit` the first with the real URL.
-
-## Stacked PRs
-
-Use GitHub's stacked PRs via the `gh stack` extension ([quickstart](https://docs.github.com/en/pull-requests/get-started/stacked-prs-quickstart)), not `gh pr create --base <other-branch>`. Each PR targets the branch below it and reviewers see only that layer's diff. A stack lives within one repo; stacking across repos is not possible, so use `Depends-On` for those.
-
-Needs GitHub CLI 2.90.0+, Git 2.20+ and `gh extension install github/gh-stack`.
-
-- New stack: `gh stack init <first-branch>`, commit, then `gh stack add <next-branch>` for each layer (`gh stack add -Am "message"` stages, commits and branches in one go).
-- Existing branches (including a branch whose PR is already open): `gh stack init <bottom-branch> <next-branch> ...`, listed bottom to top. Existing branches are adopted, missing ones created. Use `--base <branch>` if the bottom of the stack is not the default branch.
-- Check with `gh stack view`.
-- Push and create or update the PRs with `gh stack submit`. It opens an editor for titles and descriptions; `--auto` skips it with generated titles, so prefer the editor or `gh pr edit` afterwards to apply the description rules above.
-- Always pass `--open` with `--auto` (`gh stack submit --auto --open`): without it, `--auto` creates new PRs as drafts. Only leave PRs as drafts if the user asks. If some were created as drafts by mistake, run `gh pr ready <n>`.
-- After a lower layer merges or changes, `gh stack sync` fetches, cascade-rebases, pushes and updates the PRs.
-
-In each PR description, say where it sits in the stack ("part 1 of 2", "on top of #544") on the first line. Describe only that layer's changes, and say so if an earlier layer alone leaves something half-working.
-
-## Examples
-
-A single-repo PR:
-
-```
-[NRF2-1302](https://eaflood.atlassian.net/browse/NRF2-1302) - part 1 of 2 in a stack.
-
-## Summary
-
-- Continuing from the review page now recalculates the levy via the impact assessor and saves it to the session.
-- Any impact assessor failure is logged and shown as the 500 page.
-- The impact assessor URL and API key move to an `impactAssessor` config group; env var names are unchanged.
-
-## Notes
-
-- The redirect target is built in the next PR, so it 404s until that merges. Release them together.
-```
-
-A cross-repo PR, with the footer above the `Depends-On` lines:
-
-```
-[NRF2-1302](https://eaflood.atlassian.net/browse/NRF2-1302) - journey tests for the accept levy page.
-
-## Summary
-
-- Adds two scenarios covering the accept levy page.
-
-Generated with Claude Code
-
-Depends-On: https://github.com/DEFRA/nrf-frontend/pull/544
-Depends-On: https://github.com/DEFRA/nrf-frontend/pull/545
-```
+- **The PR depends on a PR in another repo** (merging alone would break something): read [depends-on.md](references/depends-on.md).
+- **Stacking PRs** (more than one layer of changes in one repo): read [stacked-prs.md](references/stacked-prs.md).
+- **Unsure how a description should look:** read [examples.md](references/examples.md).
