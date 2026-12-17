@@ -47,7 +47,7 @@ const UNDELIVERABLE = /HTTP (404|422)/
  * @property {string[]} from - Who left the unanswered comments
  * @property {number} replied - Unresolved comments you've replied to, waiting for whoever left them to resolve them
  * @property {string[]} repliedFrom - Who left those
- * @property {Array<Pick<NeedsYou, 'where' | 'reply'>>} [needsYou] - Comments the bridge left for you to decide that are still waiting: its reply tagging you is the thread's last word, or it's in its answer to a review not yet settled
+ * @property {DecisionWaiting[]} [needsYou] - Comments the bridge left for you to decide that are still waiting: its reply tagging you is the thread's last word, or it's in its answer to a review not yet settled
  * @property {boolean} readyToMerge - Approved, every comment resolved, and mergeable
  */
 
@@ -69,10 +69,13 @@ const UNDELIVERABLE = /HTTP (404|422)/
  * A comment left for you to decide, with a reply on the PR tagging you.
  * @typedef {object} NeedsYou
  * @property {string} [where] - Where it is, as the dashboard and Slack name it: "app/x.py:12", or "engingem's point 3"
+ * @property {string} [url] - The reply tagging you, on GitHub
  * @property {string} [path] - The file the thread is on, for a thread
  * @property {number | null} [line] - Its line
  * @property {string} reply - What you need to decide
  */
+
+/** @typedef {Pick<NeedsYou, 'where' | 'reply' | 'url'>} DecisionWaiting - A comment left for you that's still waiting, read from GitHub */
 
 /**
  * @typedef {object} AddressPlan
@@ -262,10 +265,15 @@ const threadWhere = ({ path, line }) => `${path}${line ? `:${line}` : ''}`
  * word is its reply tagging you, and each point tagging you in its answer to
  * a review not yet settled. Your reply after it, or the reviewer approving,
  * clears one.
- * @param {{ threads: import('./threads.js').ReviewThread[], summaryReviews?: import('./github-reviews.js').SummaryReview[], myLogin: string }} pr - The PR's threads and reviews with numbered findings, and your login
- * @returns {Array<Pick<NeedsYou, 'where' | 'reply'>>} Where each is, and what you need to decide
+ * @param {{ prUrl: string, threads: import('./threads.js').ReviewThread[], summaryReviews?: import('./github-reviews.js').SummaryReview[], myLogin: string }} pr - The PR's URL, its threads and reviews with numbered findings, and your login
+ * @returns {DecisionWaiting[]} Where each is, what you need to decide, and the reply tagging you
  */
-export function decisionsWaiting({ threads, summaryReviews = [], myLogin }) {
+export function decisionsWaiting({
+  prUrl,
+  threads,
+  summaryReviews = [],
+  myLogin
+}) {
   const tag = decisionTag(myLogin)
   const reply = `🤖 ${tag}`
   const inThreads = threads
@@ -276,19 +284,21 @@ export function decisionsWaiting({ threads, summaryReviews = [], myLogin }) {
         ? [
             {
               where: threadWhere(thread),
-              reply: last.body.slice(reply.length)
+              reply: last.body.slice(reply.length),
+              url: `${prUrl}#discussion_r${last.databaseId}`
             }
           ]
         : []
     })
   const inAnswers = summaryReviews
     .filter(({ status, answer }) => status === 'replied' && answer)
-    .flatMap(({ reviewer, answer }) =>
+    .flatMap(({ reviewer, answer, answerUrl }) =>
       [...answer.matchAll(/^(\d+)\. (.*)$/gm)]
         .filter(([, , text]) => text.startsWith(tag))
         .map(([, number, text]) => ({
           where: `${reviewer}'s point ${number}`,
-          reply: text.slice(tag.length)
+          reply: text.slice(tag.length),
+          url: answerUrl
         }))
     )
   return [...inThreads, ...inAnswers]
@@ -695,6 +705,7 @@ export function createOwnPullRequests({
         headSha: view.headSha,
         ...counts,
         needsYou: decisionsWaiting({
+          prUrl: job.pr.url,
           threads,
           summaryReviews: view.summaryReviews,
           myLogin

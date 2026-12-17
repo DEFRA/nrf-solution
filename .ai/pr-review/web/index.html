@@ -305,6 +305,15 @@
       .blocker {
         color: var(--blocker);
       }
+      /* A link making up a whole line: its colour, underlined on hover. */
+      a.line-link {
+        color: inherit;
+        text-decoration: none;
+      }
+      a.line-link:hover,
+      a.line-link:focus-visible {
+        text-decoration: underline;
+      }
       .ready {
         color: var(--good);
         font-weight: 600;
@@ -1123,9 +1132,14 @@
         if (own && own.total > 0) {
           lines.push(...commentsLines(own))
         }
-        // Read from GitHub on each refresh, so they outlast a restart.
-        for (const { where, reply } of own?.needsYou ?? []) {
-          lines.push(['blocker', `Needs your decision: ${where}: ${reply}`])
+        // Read from GitHub on each refresh, so they outlast a restart. Each
+        // links to the reply saying what's to decide.
+        for (const { where, reply, url } of own?.needsYou ?? []) {
+          lines.push([
+            'blocker',
+            `Needs your decision: ${where}`,
+            { href: url, title: reply }
+          ])
         }
         if (job.addressing === 'queued') {
           lines.push(['muted', 'Waiting to address comments'])
@@ -1157,8 +1171,22 @@
           ])
         }
         lines.push(...branchUpdateLines(job), ...checksFixLines(job))
-        return lines.map(([className, text]) =>
-          el({ tag: 'div', className, text })
+        // A line with a link is all link, in the line's colour.
+        return lines.map(([className, text, link]) =>
+          link
+            ? el({
+                tag: 'div',
+                className,
+                children: [
+                  el({
+                    tag: 'a',
+                    className: 'line-link',
+                    text,
+                    attrs: { ...link, target: '_blank', rel: 'noopener' }
+                  })
+                ]
+              })
+            : el({ tag: 'div', className, text })
         )
       }
 

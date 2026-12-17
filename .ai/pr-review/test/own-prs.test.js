@@ -302,8 +302,10 @@ describe('decisionsWaiting', () => {
     }
     return thread
   }
+  const answerUrl = `${pullRequest.url}#issuecomment-1`
   const answeredReview = (status) => ({
     ...summaryReview({ findings: [1, 2], status }),
+    answerUrl,
     answer: [
       `🤖 @${reviewerLogin}, on your review:`,
       '',
@@ -315,6 +317,7 @@ describe('decisionsWaiting', () => {
   it('lists a thread whose last word is the reply tagging you, and the points tagging you in an answer to a review', () => {
     assert.deepEqual(
       decisionsWaiting({
+        prUrl: pullRequest.url,
         threads: [flaggedThread()],
         summaryReviews: [answeredReview('replied')],
         myLogin
@@ -322,9 +325,14 @@ describe('decisionsWaiting', () => {
       [
         {
           where: `${blockerFinding.file}:${blockerFinding.line}`,
-          reply: 'Rename it?'
+          reply: 'Rename it?',
+          url: `${pullRequest.url}#discussion_r${flaggedThread().comments[1].databaseId}`
         },
-        { where: `${reviewerLogin}'s point 2`, reply: designReply }
+        {
+          where: `${reviewerLogin}'s point 2`,
+          reply: designReply,
+          url: answerUrl
+        }
       ]
     )
   })
@@ -332,6 +340,7 @@ describe('decisionsWaiting', () => {
   it('drops one once the thread is resolved or answered, or the reviewer approves', () => {
     assert.deepEqual(
       decisionsWaiting({
+        prUrl: pullRequest.url,
         threads: [
           flaggedThread({ isResolved: true }),
           flaggedThread({ lastAuthor: reviewerLogin })
