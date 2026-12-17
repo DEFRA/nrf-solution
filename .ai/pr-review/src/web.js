@@ -129,7 +129,7 @@ function parseAnalysisId(body) {
  * it's time to update the rules from the review insights. A second page,
  * Insights, summarises what kinds of problem the reviews are finding, with a
  * button to analyse them for rule changes.
- * @param {{ store: import('./jobs.js').JobStore, port: number, pageFile: string, onDecision: (decision: { id: string, review: boolean }) => Promise<void>, onPost: (request: { id: string }) => Promise<void>, onRecheck: (request: { id: string, headSha?: string }) => void, onSkipFollowUp: (request: { id: string }) => Promise<void>, onAddress: (request: { id: string }) => void, settings: import('./saved-settings.js').Settings, onSettingsChange?: (settings: import('./saved-settings.js').Settings) => Promise<void>, recentTokens?: () => Promise<number | undefined>, tokenWindowHours?: number, rulesRun?: () => Promise<import('./rules-run.js').RulesRunStatus | undefined>, insightsPageFile: string, insightsReport: () => Promise<import('./insights-report.js').InsightsReport>, rulesAnalysis: ReturnType<typeof import('./rules-analyser.js').createRulesAnalyser>, logger: Pick<import('./types.js').Logger, 'info' | 'error'> }} options - The job store, port, page template, what to do when you decide, how to post a review's comments, a follow-up or the replies from addressing comments, how to queue a follow-up check, how to skip one, how to queue addressing your PR's comments, the settings the page can change, how to save them when they change, how many tokens Claude runs used recently and over how many hours, whether it's time to update the rules from the review insights, the Insights page's template and report, the analysis of the findings for rule changes, and a logger
+ * @param {{ store: import('./jobs.js').JobStore, port: number, pageFile: string, onDecision: (decision: { id: string, review: boolean }) => Promise<void>, onPost: (request: { id: string }) => Promise<void>, onRecheck: (request: { id: string, headSha?: string }) => void, onSkipFollowUp: (request: { id: string }) => Promise<void>, onAddress: (request: { id: string }) => void, settings: import('./saved-settings.js').Settings, onSettingsChange?: (settings: import('./saved-settings.js').Settings) => Promise<void>, recentTokens?: () => Promise<number | undefined>, tokenWindowHours?: number, insightsPageFile: string, insightsReport: () => Promise<import('./insights-report.js').InsightsReport>, rulesAnalysis: ReturnType<typeof import('./rules-analyser.js').createRulesAnalyser>, logger: Pick<import('./types.js').Logger, 'info' | 'error'> }} options - The job store, port, page template, what to do when you decide, how to post a review's comments, a follow-up or the replies from addressing comments, how to queue a follow-up check, how to skip one, how to queue addressing your PR's comments, the settings the page can change, how to save them when they change, how many tokens Claude runs used recently and over how many hours, the Insights page's template and report, the analysis of the findings for rule changes, and a logger
  * @returns {Promise<import('node:http').Server>} The running server
  */
 export async function startWebServer({
@@ -145,7 +145,6 @@ export async function startWebServer({
   onSettingsChange = async () => {},
   recentTokens = async () => undefined,
   tokenWindowHours,
-  rulesRun = async () => undefined,
   insightsPageFile,
   insightsReport,
   rulesAnalysis,
@@ -163,8 +162,7 @@ export async function startWebServer({
         jobs: markReadyToApprove(store.list()),
         settings,
         recentTokens: await recentTokens().catch(() => undefined),
-        tokenWindowHours,
-        rulesRun: await rulesRun().catch(() => undefined)
+        tokenWindowHours
       }
     })
 

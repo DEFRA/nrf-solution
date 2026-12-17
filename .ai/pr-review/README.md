@@ -34,7 +34,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
    npm start   # the bridge and review page
    ```
 
-3. Every 15 or so reviews, or two weeks, analyse the findings for rule changes. The review page says when it's due.
+3. Every 15 or so reviews, or two weeks, analyse the findings for rule changes. The Insights page says when it's due.
 
    ```sh
    npm run insights                # findings by classification and outcome

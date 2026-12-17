@@ -14,7 +14,7 @@
 // .ai/pr-review/insights, and raise a PR for each submodule it changed.
 //
 // Run it every 15 or so PR reviews, or every two weeks, whichever comes
-// later; npm run insights and the review page say when it's due. Don't run
+// later; npm run insights and the Insights page say when it's due. Don't run
 // it while the bridge is reviewing: both use the workspace.
 //
 // Usage: npm run update-rules [-- --apply] (in .ai/pr-review)
