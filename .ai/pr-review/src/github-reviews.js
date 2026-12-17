@@ -33,7 +33,7 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  */
 
 /**
- * @typedef {{ author?: { login?: string }, body?: string, createdAt: string }} ConversationComment - A comment in a PR's conversation, as GitHub returns it
+ * @typedef {{ author?: { login?: string }, body?: string, createdAt: string, url?: string }} ConversationComment - A comment in a PR's conversation, as GitHub returns it
  */
 
 /**
@@ -49,6 +49,7 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  * @property {number[]} findings - The numbers of its findings, as written
  * @property {'open' | 'replied' | 'settled'} status - Not answered yet; answered, waiting for the reviewer; or settled by the reviewer approving since
  * @property {string} [answer] - The author's latest comment tagging the reviewer since, if any
+ * @property {string} [answerUrl] - Where that comment is on GitHub
  */
 
 /**
@@ -221,7 +222,7 @@ export function summaryReviews({ reviews, conversation = [], author }) {
         body,
         findings: findingNumbers(body),
         status: settled ? 'settled' : answer ? 'replied' : 'open',
-        ...(answer ? { answer: answer.body } : {})
+        ...(answer ? { answer: answer.body, answerUrl: answer.url } : {})
       }
     }
   )
