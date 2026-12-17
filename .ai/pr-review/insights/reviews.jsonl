@@ -49,3 +49,11 @@
 {"date":"2026-12-17","ref":"nrf-journey-tests#220","stage":"pr","source":"recheck","findings":0}
 {"date":"2026-12-17","ref":"nrf-backend#442","stage":"pr","source":"recheck","findings":0}
 {"date":"2026-12-17","ref":"nrf-journey-tests#221","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-17","ref":"nrf-admin-frontend#215","stage":"pr","source":"recheck","findings":1}
+{"date":"2026-12-17","ref":"nrf-admin-frontend#215","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-17","ref":"nrf-admin-frontend#215","stage":"pr","source":"recheck","findings":1}
+{"date":"2026-12-17","ref":"nrf-admin-frontend#215","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-17","ref":"nrf-solution#178","stage":"pr","source":"skill","findings":8}
+{"date":"2026-12-17","ref":"nrf-journey-tests@fix-glob-dependabot","stage":"coding","source":"skill","findings":0}
+{"date":"2026-12-17","ref":"nrf-solution#178","stage":"pr","source":"skill","findings":10}
+{"date":"2026-12-17","ref":"nrf-solution#178","stage":"pr","source":"skill","findings":2}

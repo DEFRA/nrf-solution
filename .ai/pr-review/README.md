@@ -14,7 +14,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - ✅ once every linked PR is approved and no reviewer still has comments open.
   - Back to 💬 if comments or a change request arrive after the ✅.
 - **Merge Danger:** each PR description has a `## Merge Danger` section (see the `manage-pull-requests` skill).
-  - A PR that isn't marked reversible with a Low or Medium blast radius needs an approval with a comment saying the code was reviewed. Until then it gets no ✅ and isn't ready to merge.
+  - A PR marked not reversible, or with a High blast radius, needs an approval with a comment saying the code was reviewed. Until then it gets no ✅ and isn't ready to merge.
   - The agent's review raises a Blocker if the section is missing or the diff contradicts it.
 - **Ready to approve:** your comments resolved, checks, journey tests and SonarCloud passed, and you haven't approved yet.
 - **Your PRs:**

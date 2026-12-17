@@ -550,9 +550,8 @@
           .filter(({ state }) => state === 'APPROVED')
           .map(({ reviewer }) => reviewer)
 
-      // A PR with a Merge Danger section that isn't marked reversible with
-      // a low or medium blast radius needs someone to approve it with a
-      // comment.
+      // A PR whose Merge Danger says it's not reversible, or has a high
+      // blast radius, needs someone to approve it with a comment.
       const awaitsSignOff = ({ reviews = [], mergeDanger }) =>
         Boolean(mergeDanger?.needsSignOff) &&
         !reviews.some(
@@ -573,14 +572,14 @@
         )
       }
 
-      // "Not marked reversible, high blast radius: needs an approval with a
+      // "Not reversible, high blast radius: needs an approval with a
       // comment saying the code was reviewed".
       const signOffLines = (job) => {
         if (!awaitsSignOff(job)) return []
         const { reversible, blastRadius } = job.mergeDanger
         const danger = [
-          reversible !== true && 'not marked reversible',
-          blastRadius ? `${blastRadius} blast radius` : 'no blast radius'
+          reversible === false && 'not reversible',
+          blastRadius && `${blastRadius} blast radius`
         ]
           .filter(Boolean)
           .join(', ')
