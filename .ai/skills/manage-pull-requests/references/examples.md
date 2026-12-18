@@ -28,5 +28,5 @@ A cross-repo PR, with the footer above the `Depends-On` lines:
 Generated with Claude Code
 
 Depends-On: https://github.com/DEFRA/nrf-frontend/pull/544
-Depends-On: https://github.com/DEFRA/nrf-frontend/pull/545
+Depends-On: https://github.com/DEFRA/nrf-backend/pull/412
 ```

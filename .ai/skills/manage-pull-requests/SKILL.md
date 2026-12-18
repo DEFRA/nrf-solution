@@ -52,6 +52,6 @@ EOF
 
 ## More detail, only when it applies
 
-- **The PR depends on a PR in another repo** (merging alone would break something): read [depends-on.md](references/depends-on.md).
+- **The PR depends on a PR in another service repo** (merging alone would break something at runtime): read [depends-on.md](references/depends-on.md). Never for nrf-library or nrf-solution.
 - **Stacking PRs** (more than one layer of changes in one repo): read [stacked-prs.md](references/stacked-prs.md).
 - **Unsure how a description should look:** read [examples.md](references/examples.md).
