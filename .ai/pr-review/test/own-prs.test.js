@@ -598,6 +598,7 @@ describe('createOwnPullRequests', () => {
     autoAddress = false,
     replyInThread = mock.fn(async () => {}),
     sonarIssues = [sonarIssue],
+    serviceErrors = '',
     fixResult = {
       summary: 'Used a Set.',
       fixed: [sonarIssue.key],
@@ -647,6 +648,7 @@ describe('createOwnPullRequests', () => {
     const checks = {
       fetchIssues: mock.fn(async () => sonarIssues),
       fetchLog: mock.fn(async () => failedLog),
+      fetchServiceErrors: mock.fn(async () => serviceErrors),
       fix: mock.fn(async () => fixResult)
     }
     const settings = { autoAddress }
@@ -1110,6 +1112,7 @@ describe('createOwnPullRequests', () => {
         checks.fetchLog.mock.calls[0].arguments[0].jobId,
         154203527654
       )
+      assert.equal(checks.fetchServiceErrors.mock.callCount(), 0)
       assert.deepEqual(
         checks.fix.mock.calls[0].arguments[0].problems.map(
           ({ id, source }) => ({
@@ -1237,6 +1240,36 @@ describe('createOwnPullRequests', () => {
         })
         return setup
       }
+
+      it("gives Claude the services' warnings and errors for the journey tests only", async () => {
+        const rejected =
+          'nrf-backend: WARN (7): "boundaryFilename" is not allowed'
+        const { own, job, checks, runQueued } = setUpJourney({
+          serviceErrors: rejected
+        })
+
+        await own.refresh({ job, view: journeyView })
+        await runQueued()
+
+        assert.deepEqual(checks.fetchServiceErrors.mock.calls[0].arguments[0], {
+          pr: pullRequest,
+          jobId: journeyJobId
+        })
+        assert.deepEqual(
+          checks.fix.mock.calls[0].arguments[0].problems[0].details,
+          { log: failedLog, serviceErrors: rejected }
+        )
+      })
+
+      it("doesn't read the services' logs when CI failed while setting up", async () => {
+        const { own, job, checks, runQueued } = setUpJourney()
+        checks.fetchLog.mock.mockImplementation(async () => secondForkLog)
+
+        await own.refresh({ job, view: journeyView })
+        await runQueued()
+
+        assert.equal(checks.fetchServiceErrors.mock.callCount(), 0)
+      })
 
       it('adds a Depends-On for one of your open PRs and re-runs the tests', async () => {
         const { jobs, job, own, github, checks, runQueued } = setUpJourney()
@@ -1447,6 +1480,30 @@ describe('createOwnPullRequests', () => {
       await runQueued()
 
       assert.match(jobs.get(job.id).checksFixError, /no commit/)
+      assert.match(jobs.get(job.id).checksFixError, /Claude said: Used a Set\./)
+    })
+
+    it('says which Depends-On it asked for that the bridge refused, when that was all it did', async () => {
+      const library = 'https://github.com/DEFRA/nrf-library/pull/12'
+      const { jobs, job, own, runQueued } = setUpFailed({
+        pushed: headSha,
+        fixResult: {
+          summary: 'Needs the library change.',
+          fixed: [staticChecks],
+          dependsOn: [library],
+          notFixed: []
+        }
+      })
+
+      await own.refresh({ job, view: failedView })
+      await runQueued()
+
+      assert.match(
+        jobs.get(job.id).checksFixError,
+        new RegExp(
+          `asked for Depends-On ${library}, which the bridge only adds`
+        )
+      )
     })
 
     it("keeps Claude's summary when the worktree needs you, as it says why nothing was committed", async () => {

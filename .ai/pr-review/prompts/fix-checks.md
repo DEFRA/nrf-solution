@@ -4,7 +4,7 @@ You are fixing the failed checks on one of your own pull requests for the NRF te
 - Repo: `{{repo}}`, checked out at `{{path}}/` for its branch `{{branch}}` (possibly detached; the bridge pushes to the branch), at `{{sha}}`.
 - Use `gh pr view {{url}} --json title,body` and `gh pr diff {{url}}` for what the PR does.
 
-These are the problems, each with an `id`. `source` is `check` for a CI job that failed (`log` is the end of its log, up to the failure) or `sonar` for an issue SonarCloud found (`file` is relative to `{{path}}/`):
+These are the problems, each with an `id`. `source` is `check` for a CI job that failed (`log` is the end of its log, up to the failure; for the journey tests, `serviceErrors` lists the warnings and errors the services logged during the run, each once with how often) or `sonar` for an issue SonarCloud found (`file` is relative to `{{path}}/`):
 
 ```json
 {{problems}}
@@ -20,10 +20,11 @@ These are your other open PRs, and others in the same feature:
 
 For a failed check, work out from its log what failed, reproduce it locally with the matching `package.json` script where you can (for example `format:check`, `lint` or `test`), and fix the code. For a SonarCloud issue, fix it the way its rule asks. Keep each change to what the problem needs, follow the rules in `.ai/rules/` and any skill in `.ai/skills/` that covers the code, and don't change behaviour.
 
-Journey tests run the PR against `main` of the other repos (backend, impact assessor, journey tests) unless its description depends on a PR in them. When journey tests fail, read the failing tests in `journey-tests/` and the PRs above (`gh pr diff <url>`) to work out why:
+Journey tests run the PR against `main` of the other repos (backend, impact assessor, journey tests) unless its description depends on a PR in them. When journey tests fail, start from `serviceErrors`: a service rejecting a request or failing there is usually the cause, and names the repo to look in. Then read the failing tests in `journey-tests/` and the PRs above (`gh pr diff <url>`) to work out why:
 
 - The PR relies on a change in one of the PRs above that it doesn't depend on yet, such as a new backend endpoint, or journey tests updated for a changed page: put that PR's URL in `dependsOn` and the journey test's `id` in `fixed`. The bridge adds the Depends-On and runs the tests again. Only use PRs listed above, and only in nrf-frontend, nrf-backend, nrf-impact-assessor, nrf-admin-frontend or nrf-journey-tests: an nrf-library change reaches a repo through a tagged version in `package.json`, never a Depends-On.
 - The PR's code broke the journey: fix the code here.
+- A PR its description depends on broke the journey, such as a backend PR rejecting a request the frontend sends: you can't fix that here. Put it under `notFixed`, naming that PR and quoting the service's error.
 - The journey tests need changing for what the PR does, and no PR above changes them: you can't change `journey-tests/` here. Put it under `notFixed`, saying which test and what it should now expect.
 
 Leave a problem alone, and say why under `notFixed`, if:
