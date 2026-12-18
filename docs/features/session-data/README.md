@@ -18,7 +18,7 @@ Each key is a top-level key in the Redis-backed `request.yar` session. Keys are 
 
 The quote upload controllers also keep `boundaryFailureReason`, `boundaryGeojson`, `pendingUploadId`, `pendingUploadUrl` and `uploadRejectionReason` outside `quote`. They are cleared with the quote journey.
 
-`manage`, `retrieveQuote`, `requestToUse`, `expiredLink` and `privateBeta` are created with `createSessionNamespace` (`common/helpers/session-namespace`), which gives `init`, `get`, `save` (merge, then validate against a closed Joi schema built by `extract` from the page's `form-validation.js`) and `clear`. `quote` keeps its own helpers and schemas.
+`manage`, `retrieveQuote`, `requestToUse`, `expiredLink` and `privateBeta` are created with `createSessionNamespace` (`common/helpers/session-namespace`), which gives `init`, `get`, `save` (merge, then validate against the closed Joi schema the namespace is created with) and `clear`. `quote` keeps its own helpers and schemas.
 
 The session lasts 3 hours from the last request that saved something to it (`session.cache.ttl`, `session.cookie.ttl`). That is an hour longer than private beta access lasts, so a user who is asked for their email address again when access runs out still has their answers when they come back. See [private-beta](../private-beta/README.md).
 

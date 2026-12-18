@@ -12,7 +12,7 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 | Invited | `signup/controller-post.js`, `helpers/private-beta-access/access-grant/` | The address is stored under a new random id in Redis (cache segment `private-beta-access`) and the id becomes the cookie `private-beta-access` (HttpOnly, SameSite=Lax). The user is sent to the page they were sent to the access page from, or to the start page. |
 | Not invited | `signup/controller-post.js` | The page shows the "not in beta" error with the address as typed, and a warning is logged with the address masked to its first character and its domain, as in `j***@example.com`. |
 | The gate | `helpers/private-beta-access/` | A server-level `onPreHandler` registered first in `server.js`, so that it runs ahead of the redirect to Defra ID sign-in and of the journey session guards. |
-| Reading the list | `backend/src/api/private-beta-users/check-controller.js` | `SELECT 1 FROM private_beta_users WHERE email = $1`. It is called on every gated request. |
+| Reading the list | `backend/src/services/db/private-beta-users/has-private-beta-user.js`, called by the check endpoint's controller | `SELECT 1 FROM private_beta_users WHERE email = $1 LIMIT 1`. It is read on every gated request. |
 
 ### What the gate does with a request
 
@@ -44,7 +44,9 @@ Signing out of Defra ID does not end the access: it has its own two hours.
 
 ## The switch
 
-`PRIVATE_BETA_ACCESS_REQUIRED` is on by default and off in the frontend's unit tests, which switch it on for the tests of the gate. An environment that cannot enter an email address, such as the performance tests, switches the gate off with `PRIVATE_BETA_ACCESS_REQUIRED=false`.
+`PRIVATE_BETA_ACCESS_REQUIRED` is on by default and off in the frontend's unit tests, which switch it on for the tests of the gate.
+
+An environment that cannot enter an email address has to switch the gate off with `PRIVATE_BETA_ACCESS_REQUIRED=false` in the frontend's config. The performance test plan is one: it cannot enter an email address yet, so this has to be set for perf-test before its next run. Nothing sets it at the time of writing.
 
 ## Local development and tests
 

@@ -120,14 +120,15 @@ the user out carries the three fields as hidden inputs (`partials/sign-out-field
 
 Both call `signOutThroughDefraId()`, which drops the session from the cache and clears Yar. The Sign out button clears every
 journey's answers (`clearAllSessionData`, as the start page does); signing in again clears only the account answers, so
-the user carries on with their request. Signing out does not end private beta access, which keeps its own two hours. It then stores `signedOutRedirectTo` and `signOutState`, and
+the user carries on with their request. It then stores `signedOutRedirectTo` and `signOutState`, and
 **redirects with a 307** to the `end_session_endpoint` (from the
 discovery document). A 307 makes the browser send the same POST, body and all, to Defra ID. So Defra ID also
 receives any other fields the form has (`checkEmail` and `csrfToken` on the check email page). The 307 clears the
 `csrfToken` cookie, so a token passed on is no longer valid and the next page makes a new one. `POST /auth/sign-out`
 skips the CSRF check so the header form has no token to pass on; the session cookie is `SameSite=Lax`, so a
 cross-site post arrives signed out and does nothing. The sign-out fields are rendered with the page, so a page left
-open sends the id token of the session it was rendered in.
+open sends the id token of the session it was rendered in. Signing out does not end private beta access, which keeps
+its own two hours (see [private-beta](../../private-beta/README.md)).
 
 The CSP `form-action` directive is enforced on every redirect after a form submission, so every host in Defra ID's
 sign-out chain must be listed in it: `defraId.baseUrl` plus `defraId.cspRedirectHosts` (`DEFRA_ID_REDIRECT_HOSTS`).
@@ -183,8 +184,9 @@ out locally only, not from Defra ID.
   and the yar session that holds the journey answers 3 hours (the cache and cookie TTLs above). In
   practice the Defra ID token expires first, so a user returning after 1 hour is redirected to Defra ID
   sign-in and back to the page they were on (`redirectTo`); after 2 hours the auth session itself is
-  gone too, with the same result; after 3 hours so are the journey answers. Covered by
-  `request-to-use/enter-address/session-expiry.test.js`. On that return sign-in the request to use
+  gone too, with the same result; after 3 hours so are the journey answers. The first two are covered by
+  `request-to-use/enter-address/session-expiry.test.js`. The 3-hour default of the yar session is
+  asserted in `src/config/config.test.js`; no test expires the journey answers. On that return sign-in the request to use
   address survives when the same account signs in again and is cleared when
   another account does (`request-to-use/enter-address/account-change.test.js`).
 
