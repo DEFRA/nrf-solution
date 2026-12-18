@@ -351,22 +351,45 @@ const yourRepoDir = (path) =>
 
 /**
  * @param {{ repoDir: string, branch: string }} lookup - A repo, and a branch
- * @returns {Promise<string | undefined>} Where the branch is checked out, if anywhere
+ * @returns {Promise<boolean>} Whether the branch is checked out anywhere: in your checkout or a worktree
  */
-async function checkedOutAt({ repoDir, branch }) {
+async function isCheckedOut({ repoDir, branch }) {
   const list = await git({
     cwd: repoDir,
     args: ['worktree', 'list', '--porcelain']
   })
-  return list
-    .split('\n\n')
-    .map((entry, index) => ({
-      // The first is your main checkout. In a submodule git lists it by its
-      // git folder (.git/modules/frontend), so it's named by its own folder.
-      dir: index === 0 ? repoDir : entry.match(/^worktree (.+)$/m)?.[1],
-      ref: entry.match(/^branch (.+)$/m)?.[1]
-    }))
-    .find(({ ref }) => ref === `refs/heads/${branch}`)?.dir
+  return list.split('\n').includes(`branch refs/heads/${branch}`)
+}
+
+/**
+ * Git's markers of an operation stopped part way in a worktree, which
+ * detaches HEAD or leaves a commit to finish.
+ */
+const IN_PROGRESS = [
+  'MERGE_HEAD',
+  'rebase-merge',
+  'rebase-apply',
+  'BISECT_LOG',
+  'sequencer'
+]
+
+/**
+ * @param {string} dir - A worktree
+ * @returns {Promise<boolean>} Whether a merge, rebase, bisect, cherry-pick or revert is in progress there
+ */
+async function hasOperationInProgress(dir) {
+  const paths = await git({
+    cwd: dir,
+    args: [
+      'rev-parse',
+      '--path-format=absolute',
+      ...IN_PROGRESS.flatMap((marker) => ['--git-path', marker])
+    ]
+  })
+  return paths
+    .split('\n')
+    .filter(Boolean)
+    .some((path) => existsSync(path))
 }
 
 /**
@@ -416,17 +439,18 @@ async function refuseUninitialised(repoDir) {
 
 /**
  * Adds a worktree for a branch: on your local branch if you have one, or a
- * new one tracking GitHub's. Refused if the branch is checked out elsewhere,
- * since git allows it in one place only.
+ * new one tracking GitHub's. If the branch is checked out elsewhere, which git
+ * allows in one place only, the worktree is detached at GitHub's branch
+ * instead, and pushes go to the branch by commit; your checkout is untouched.
  * @param {{ repoDir: string, dir: string, branch: string }} add - Your repo, the worktree's path, and the branch
  */
 async function addWorktree({ repoDir, dir, branch }) {
-  const holder = await checkedOutAt({ repoDir, branch })
-  if (holder) {
-    throw new WorktreeNeedsYou({
-      worktree: worktreeName(holder),
-      reason: `${branch} is checked out here, so the bridge can't use it; switch this checkout to another branch`
+  if (await isCheckedOut({ repoDir, branch })) {
+    await git({
+      cwd: repoDir,
+      args: ['worktree', 'add', '--detach', dir, `origin/${branch}`]
     })
+    return
   }
   const hasLocal = await git({
     cwd: repoDir,
@@ -444,12 +468,48 @@ async function addWorktree({ repoDir, dir, branch }) {
 }
 
 /**
- * Checks out one of your PRs on its real branch, in its worktree in your
- * nrf-solution checkout (added the first time), and brings it up to date
- * with GitHub. The workspace moves to main, for the rules and skills Claude
- * runs with. A worktree with uncommitted changes, a merge in progress or
- * commits not on GitHub is left alone for you, so nothing is lost. A repo
- * that isn't an nrf-solution submodule is checked out in the workspace.
+ * Brings one of your PRs' worktrees up to date with GitHub's branch: a
+ * fast-forward on the branch, or a move to it when detached because you have
+ * the branch checked out. Left for you if it's on another branch, detached
+ * for any other reason, part way through an operation (such as a bisect), or
+ * holds work that isn't on GitHub.
+ * @param {{ repoDir: string, dir: string, branch: string }} worktree - Your repo, the worktree, and its PR's branch
+ */
+async function bringUpToDate({ repoDir, dir, branch }) {
+  const stuck = (reason) =>
+    new WorktreeNeedsYou({ worktree: worktreeName(dir), reason })
+  const current = (
+    await git({ cwd: dir, args: ['branch', '--show-current'] })
+  ).trim()
+  if (current && current !== branch) {
+    throw stuck(`it's on ${current}, not ${branch}`)
+  }
+  if (!current && !(await isCheckedOut({ repoDir, branch }))) {
+    throw stuck(`it's on no branch, not ${branch}`)
+  }
+  if (await hasOperationInProgress(dir)) {
+    throw stuck('it has a merge, rebase, bisect or cherry-pick in progress')
+  }
+  const reason = await whyNotSafe({ dir, branch })
+  if (reason) {
+    throw stuck(reason)
+  }
+  await git({
+    cwd: dir,
+    args: current
+      ? ['merge', '--ff-only', `origin/${branch}`]
+      : ['checkout', '--detach', `origin/${branch}`]
+  })
+}
+
+/**
+ * Checks out one of your PRs in its worktree in your nrf-solution checkout
+ * (added the first time), and brings it up to date with GitHub: on its real
+ * branch, or detached at it if you have the branch checked out. The
+ * workspace moves to main, for the rules and skills Claude runs with. A
+ * worktree with uncommitted changes, an operation in progress or commits not
+ * on GitHub is left alone for you, so nothing is lost. A repo that isn't an
+ * nrf-solution submodule is checked out in the workspace.
  * @param {{ pr: import('./types.js').PullRequest, repoPath: string, branch: string }} checkout - The PR, its repo's path in nrf-solution (from the repo locator), and its head branch
  * @returns {Promise<{ path: string, headSha: string }>} Where it's checked out, and the branch's head commit SHA
  */
@@ -477,19 +537,7 @@ export async function checkOutBranch({ pr, repoPath, branch }) {
   if (!existsSync(dir)) {
     await addWorktree({ repoDir, dir, branch })
   }
-  const stuck = (reason) =>
-    new WorktreeNeedsYou({ worktree: worktreeName(dir), reason })
-  const current = (
-    await git({ cwd: dir, args: ['branch', '--show-current'] })
-  ).trim()
-  if (current !== branch) {
-    throw stuck(`it's on ${current || 'no branch'}, not ${branch}`)
-  }
-  const reason = await whyNotSafe({ dir, branch })
-  if (reason) {
-    throw stuck(reason)
-  }
-  await git({ cwd: dir, args: ['merge', '--ff-only', `origin/${branch}`] })
+  await bringUpToDate({ repoDir, dir, branch })
   return {
     path: dir,
     headSha: (await git({ cwd: dir, args: ['rev-parse', 'HEAD'] })).trim()

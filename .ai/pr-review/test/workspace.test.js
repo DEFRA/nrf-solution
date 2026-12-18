@@ -397,16 +397,64 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
     }
   })
 
-  it('names your submodule checkout by its folder when it has the branch, since git allows it in one place', async () => {
-    sh({ cwd: yours, args: ['checkout', branch] })
-
-    await assert.rejects(
-      checkOut(),
-      (error) =>
-        error instanceof WorktreeNeedsYou &&
-        error.worktree === frontendPath &&
-        /switch this checkout/.test(error.reason)
+  it('detaches the worktree when your checkout has the branch, and pushes to the branch by commit', async () => {
+    writeFileSync(
+      join(pusher, 'package.json'),
+      JSON.stringify({ scripts: { 'git:pre-commit-hook': 'exit 0' } })
     )
-    sh({ cwd: yours, args: ['checkout', 'main'] })
+    pushFromElsewhere('six\n')
+    sh({ cwd: yours, args: ['fetch', 'origin'] })
+    sh({ cwd: yours, args: ['checkout', branch] })
+    sh({ cwd: yours, args: ['reset', '--hard', `origin/${branch}`] })
+    const yourHead = sh({ cwd: yours, args: ['rev-parse', 'HEAD'] })
+
+    try {
+      const first = await checkOut()
+      sh({ cwd: pusher, args: ['commit', '--allow-empty', '-m', 'Seven'] })
+      sh({ cwd: pusher, args: ['push', 'origin', branch] })
+      const { path, headSha } = await checkOut()
+      writeFileSync(join(path, 'new.js'), 'new\n')
+      sh({ cwd: path, args: ['add', '.'] })
+      sh({ cwd: path, args: ['commit', '-m', 'New'] })
+      const pushed = await pushBranch({ path, branch, startSha: headSha })
+
+      assert.equal(first.path, join(config.solutionDir, worktree))
+      assert.equal(sh({ cwd: path, args: ['branch', '--show-current'] }), '')
+      assert.equal(headSha, sh({ cwd: pusher, args: ['rev-parse', 'HEAD'] }))
+      assert.equal(
+        sh({ cwd: pusher, args: ['ls-remote', 'origin', branch] }).split(
+          '\t'
+        )[0],
+        pushed
+      )
+      assert.equal((await checkOut()).headSha, pushed)
+      assert.equal(sh({ cwd: yours, args: ['rev-parse', 'HEAD'] }), yourHead)
+
+      sh({ cwd: path, args: ['commit', '--allow-empty', '-m', 'Not pushed'] })
+      await assert.rejects(checkOut(), needsYou(/1 commit not on GitHub/))
+      sh({ cwd: path, args: ['reset', '--hard', `origin/${branch}`] })
+      sh({ cwd: yours, args: ['checkout', 'main'] })
+      await assert.rejects(checkOut(), needsYou(/on no branch, not feature/))
+      sh({ cwd: path, args: ['checkout', '-b', 'other'] })
+      await assert.rejects(checkOut(), needsYou(/on other, not feature/))
+    } finally {
+      sh({ cwd: yours, args: ['checkout', 'main'] })
+      sh({ cwd: yours, args: ['worktree', 'remove', '--force', worktree] })
+      sh({ cwd: pusher, args: ['pull', '--ff-only', 'origin', branch] })
+    }
+  })
+
+  it('leaves a detached worktree part way through a bisect for you, though it looks clean', async () => {
+    sh({ cwd: yours, args: ['checkout', branch] })
+    const { path, headSha } = await checkOut()
+    sh({ cwd: path, args: ['bisect', 'start', headSha, 'origin/main'] })
+
+    try {
+      await assert.rejects(checkOut(), needsYou(/bisect/))
+    } finally {
+      sh({ cwd: path, args: ['bisect', 'reset'] })
+      sh({ cwd: yours, args: ['checkout', 'main'] })
+      sh({ cwd: yours, args: ['worktree', 'remove', '--force', path] })
+    }
   })
 })
