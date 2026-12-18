@@ -26,6 +26,7 @@ import {
   conflictFile,
   failedLog,
   frontendPath,
+  libraryRepo,
   headSha,
   headCommittedAt,
   heldQueue,
@@ -1268,6 +1269,34 @@ describe('createOwnPullRequests', () => {
         await own.refresh({ job, view: journeyView })
         await runQueued()
 
+        assert.equal(github.addDependsOn.mock.callCount(), 0)
+      })
+
+      it('never adds a PR outside the running services and journey tests, such as an nrf-library one', async () => {
+        const libraryPr = 'https://github.com/DEFRA/nrf-library/pull/42'
+        const { jobs, job, own, github, checks, runQueued } = setUpJourney({
+          dependsOn: [libraryPr]
+        })
+        jobs.add({
+          ...prDetails,
+          pr: {
+            ...pullRequest,
+            repo: libraryRepo,
+            number: 42,
+            url: libraryPr
+          },
+          author: myLogin,
+          status: 'yours'
+        })
+
+        await own.refresh({ job, view: journeyView })
+        await runQueued()
+
+        assert.ok(
+          checks.fix.mock.calls[0].arguments[0].related.some(
+            ({ url }) => url === libraryPr
+          )
+        )
         assert.equal(github.addDependsOn.mock.callCount(), 0)
       })
 
