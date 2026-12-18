@@ -9,4 +9,3 @@ A results table with one row per failed check, grouped by journey and page (and 
 | Journey | Page | Sub-step | Check | Result | Notes |
 | ------- | ---- | -------- | ----- | ------ | ----- |
 | Create a quote (drawn boundary) | 2 Boundary type | 1 Submit with no option | Forms — error summary | ❌ Fail | summary link `href` `#type` doesn't match field `id` `boundary-type` |
-

@@ -32,10 +32,10 @@ The stack must already be up (tilt / docker compose) — never start the app. If
 Follow [browser-rules.md](../references/browser-rules.md), plus:
 
 - Verify from the browser alone; don't read app source. If a check can't be observed in-browser, mark it "code-verified" and say what was looked up.
-- Never clear cookies mid-journey on any target (it invalidates the CSRF token and the boundary validation returns 403). The one exception is the pre-flight clear on the persistent Chrome server.
+- The pre-flight cookie clear on the persistent Chrome server is the only cookie clear allowed, on any target.
 
 ## Flow
 
 1. Read [targets-and-preflight.md](references/targets-and-preflight.md) and run the pre-flight. Run targets in the order it gives, closing each browser before starting the next.
 2. Per target, read [journey.md](references/journey.md) (once) and walk the journey, taking the evidence it specifies.
-3. Read [report.md](references/report.md) and write the report. Close all five browsers and summarise the verdict to the user with the report path.
+3. Read [report.md](references/report.md), write the report and finish as it says.

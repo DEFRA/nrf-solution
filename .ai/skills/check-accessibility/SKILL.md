@@ -15,7 +15,7 @@ Each numbered step within a journey is a separate page.
 For each page, if there are specified sub-steps then execute each step and check the accessibility of the resulting page state. After the last step, continue to the next page.
 If a page has "- skip" then just click through it and don't check accessibility
 
-> **Setup:** when testing deployed environments (e.g. `*.cdp-int.defra.cloud`), add a real-browser `--user-agent` to your Playwright MCP server args in `~/.claude.json` — otherwise the bot filter serves blank pages to Playwright's headless UA. See `../references/browser-environments.md` for the exact value.
+> **Setup:** when testing deployed environments (e.g. `*.cdp-int.defra.cloud`), add a real-browser `--user-agent` to your Playwright MCP server args in `~/.claude.json` — otherwise the bot filter serves blank pages to Playwright's headless UA. See [browser-environments.md](../references/browser-environments.md) for the exact value.
 
 ## Flow
 
@@ -31,13 +31,13 @@ If `args` is a single URL rather than a journeys file: navigate to it, run the c
      - After the last sub-step, continue to the next page.
 3. After all journeys, close the browser with `mcp__playwright__browser_close`.
 
-If a sub-step can't be performed or a page doesn't load, record the failure and stop that journey — do not retry silently. Report the exact error. Continue with the next journey.
+If a sub-step can't be performed or a page doesn't load after one retry, record the failure and stop that journey. Report the exact error. Continue with the next journey.
 
 ## Checklist
 
 Read [checklist-core.md](references/checklist-core.md) for every page. Then read, only if the page has one:
 
-- a form or validation errors: [checklist-forms.md](references/checklist-forms.md) (to trigger validation, submit with nothing selected or entered, then assess the reloaded page)
+- a form or validation errors: [checklist-forms.md](references/checklist-forms.md)
 - a `<table>`: [checklist-tables.md](references/checklist-tables.md)
 - a map: [checklist-map.md](references/checklist-map.md)
 

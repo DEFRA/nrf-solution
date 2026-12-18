@@ -25,7 +25,6 @@ Many map buttons have zero bounding-box dimensions and **must be activated via `
 
 ## Sequence for a full draw-boundary test
 
-
 1. **Wait for map to load** — after navigating to the page, wait ~2 s before interacting.
 2. **Search** — `.evaluate` click Search button; type into the combobox; wait for results; click the matching option. Confirm the map has panned.
 3. **Change map style (optional)** — `.evaluate` click Styles button; then `.evaluate` click the style option (e.g. Satellite).
@@ -50,4 +49,3 @@ const url = page.url() // verify expected destination
 ## Housing units input
 
 The unit-number input does not carry a `spinbutton` ARIA role. Target it by ID: `page.locator('#housingUnits')`.
-
