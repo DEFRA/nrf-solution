@@ -15,7 +15,7 @@ Each key is a top-level key in the Redis-backed `request.yar` session. Keys are 
 | `expiredLink`  | The spent magic link's `reference` and `token`, so the link expired page can request a new link without a token in a URL or form.     | `expiredLinkSession`                                           |
 | `quoteFlash`   | Validation errors and submitted values, shared by every journey and merged onto whichever page loads next.                            | `form-validation-session`                                      |
 
-The quote upload controllers also keep `boundaryFailureReason`, `boundaryGeojson`, `pendingUploadId`, `pendingUploadUrl` and `uploadRejectionReason` outside `quote`. They are cleared with the quote journey.
+The quote upload controllers also keep `boundaryFailureReason`, `boundaryGeojson`, `pendingUploadId`, `pendingUploadUrl` and `uploadRejectionReason` outside `quote`. The draw boundary check keeps `drawnBoundaryGeojson`, the result of the last successful check of a drawn boundary: each check clears it first, and the draw page's save (quote journey and request to use change alias) copies it into `quote` and clears it. The save ignores anything posted to it, so the saved boundary is always the one the boundary check returned. These keys are cleared with the quote journey.
 
 `manage`, `retrieveQuote`, `requestToUse` and `expiredLink` are created with `createSessionNamespace` (`common/helpers/session-namespace`), which gives `init`, `get`, `save` (merge, then validate against a closed Joi schema built by `extract` from the page's `form-validation.js`) and `clear`. `quote` keeps its own helpers and schemas.
 
