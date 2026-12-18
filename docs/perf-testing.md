@@ -10,6 +10,8 @@ Performance tests run via [nrf-performance-tests](https://github.com/DEFRA/nrf-p
 
 The test runs the default `test` scenario — three JMeter thread groups (homepage, submit-quote, upload) in parallel. It will take several minutes.
 
+Every iteration starts by entering an invited email address on the private beta access page, because the service is behind the private beta gate. The address is `nrfjourneytests@gmail.com` unless `PRIVATE_BETA_EMAIL` is set, and it has to be on the invite list of the environment under test. Locally it is on the list once the journey tests have run; otherwise add it at `http://localhost:3002/private-beta-users`. In perf-test it has to be added in that environment's admin before a run.
+
 ## Viewing results
 
 Results are written to `performance-tests/reports/` on your host. Open the HTML report in a browser:
