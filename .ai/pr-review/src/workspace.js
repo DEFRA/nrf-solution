@@ -360,8 +360,10 @@ async function checkedOutAt({ repoDir, branch }) {
   })
   return list
     .split('\n\n')
-    .map((entry) => ({
-      dir: entry.match(/^worktree (.+)$/m)?.[1],
+    .map((entry, index) => ({
+      // The first is your main checkout. In a submodule git lists it by its
+      // git folder (.git/modules/frontend), so it's named by its own folder.
+      dir: index === 0 ? repoDir : entry.match(/^worktree (.+)$/m)?.[1],
       ref: entry.match(/^branch (.+)$/m)?.[1]
     }))
     .find(({ ref }) => ref === `refs/heads/${branch}`)?.dir
