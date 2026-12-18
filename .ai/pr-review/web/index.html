@@ -1423,18 +1423,26 @@ Approved, with no comments waiting for you and checks passed`,
       // Every job at the last refresh, for notes on PRs a PR depends on.
       let allJobs = []
 
+      // The PR at the bottom of a PR's stack, or the PR itself if it isn't
+      // stacked on another.
+      const baseOf = (group) =>
+        stacks.get(group[0].pr.url)?.bottom ?? group[0].pr.url
+
+      // The feature a PR belongs to: its Depends-On or Slack group. A PR
+      // stacked on another goes with the PR at the bottom of its stack, so
+      // it's shown folded under that PR.
+      const featureOf = (group) => {
+        const base = baseOf(group)
+        return (
+          allJobs.find((job) => job.pr.url === base && job.groupId)?.groupId ??
+          base
+        )
+      }
+
       // PRs gathered by feature: those joined by Depends-On, or linked in one
       // Slack message, sit together where the first of them comes.
       const byFeature = (groups) =>
-        [
-          ...Map.groupBy(
-            groups,
-            (group) =>
-              stacks.get(group[0].pr.url)?.bottom ??
-              group.find((job) => job.groupId)?.groupId ??
-              group[0].pr.url
-          ).values()
-        ].map((feature) =>
+        [...Map.groupBy(groups, featureOf).values()].map((feature) =>
           feature.toSorted(
             (a, b) =>
               (stacks.get(a[0].pr.url)?.depth ?? 0) -
@@ -1442,35 +1450,58 @@ Approved, with no comments waiting for you and checks passed`,
           )
         )
 
+      // "4 linked PRs, merged together: 2 of 4 ready to merge", counting
+      // every open PR in the feature, whichever section it's listed in.
+      const linkedHeading = (feature) => {
+        const linked = groupByPr(allJobs.filter(isOpenJob)).filter(
+          (group) =>
+            baseOf(group) === group[0].pr.url && featureOf(group) === feature
+        )
+        const ready = linked.filter(canMerge).length
+        return el({
+          tag: 'div',
+          className: 'group-heading',
+          children: [
+            el({
+              tag: 'div',
+              className: 'main muted',
+              text: `${linked.length} linked PRs, merged together: ${ready} of ${linked.length} ready to merge`
+            })
+          ]
+        })
+      }
+
+      // One PR's rows: the PR, with any stacked on it folded under it.
+      const stackRows =
+        (render) =>
+        ([bottom, stack]) => {
+          const rows = stack.map((group) => render(group, { inList: true }))
+          return rows.length === 1 ? rows : collapsedStack({ bottom, rows })
+        }
+
       // One feature's PRs in a section, boxed together when there's more
-      // than one.
+      // than one. Linked PRs are merged together, so the heading says how
+      // many are ready; PRs stacked on one of them are folded under it.
       const featureBlock = (render) => (prGroups) => {
         if (prGroups.length === 1) return render(prGroups[0])
-        const rows = prGroups.map((group) => render(group, { inList: true }))
-        const bottom = stacks.get(prGroups[0][0].pr.url)?.bottom
-        if (bottom) {
+        const byBase = [...Map.groupBy(prGroups, baseOf)]
+        if (byBase.length === 1) {
           return el({
             tag: 'div',
             className: 'group stack',
-            children: collapsedStack({ bottom, rows })
+            children: stackRows(render)(byBase[0])
           })
         }
         return el({
           tag: 'div',
           className: 'group',
           children: [
-            el({
-              tag: 'div',
-              className: 'group-heading',
-              children: [
-                el({
-                  tag: 'div',
-                  className: 'main muted',
-                  text: `${prGroups.length} linked PRs`
-                })
-              ]
-            }),
-            prList(rows)
+            linkedHeading(featureOf(prGroups[0])),
+            prList(
+              byBase.map((entry) =>
+                el({ tag: 'div', children: stackRows(render)(entry) })
+              )
+            )
           ]
         })
       }
