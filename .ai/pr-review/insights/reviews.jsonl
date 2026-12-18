@@ -100,3 +100,10 @@
 {"date":"2026-12-18","ref":"nrf-journey-tests#224","stage":"pr","source":"recheck","findings":0}
 {"date":"2026-12-18","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":1}
 {"date":"2026-12-18","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":6}
+{"date":"2026-12-18","ref":"nrf-admin-frontend#214","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-backend#441","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-backend#438","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-frontend#670","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-backend#438","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":5}
+{"date":"2026-12-18","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":3}

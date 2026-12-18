@@ -945,7 +945,7 @@ export function createOwnPullRequests({
     const { branch, baseBranch: base, headSha } = view
     const { path, startSha } = await checkOutAtHead({ job, branch, headSha })
     showStep({ id: job.id, step: `Merging ${base} in` })
-    const conflicts = await workspace.mergeBase({ path, base })
+    const { conflicts, baseSha } = await workspace.mergeBase({ path, base })
     const { resolved, summary } =
       conflicts.length > 0
         ? await resolveMerge({
@@ -961,7 +961,13 @@ export function createOwnPullRequests({
       showStep({ id: job.id, step: 'Checking and pushing' })
     }
     const pushedSha = resolved
-      ? await workspace.pushBranch({ path, branch, startSha })
+      ? await workspace.pushBranch({
+          path,
+          branch,
+          startSha,
+          // Only main is reviewed: a stacked PR's base is another PR's branch.
+          baseSha: base === 'main' ? baseSha : undefined
+        })
       : startSha
     return {
       triedOn: headSha,

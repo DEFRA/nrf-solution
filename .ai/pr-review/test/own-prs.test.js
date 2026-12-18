@@ -28,6 +28,7 @@ import {
   headSha,
   heldQueue,
   journeyTestsCheck,
+  mainSha,
   messageTs,
   myLogin,
   otherReviewerLogin,
@@ -620,7 +621,7 @@ describe('createOwnPullRequests', () => {
     const workspace = {
       checkOutBranch: mock.fn(async () => ({ path: frontendPath, headSha })),
       pushBranch: mock.fn(async () => pushed),
-      mergeBase: mock.fn(async () => conflicts),
+      mergeBase: mock.fn(async () => ({ conflicts, baseSha: mainSha })),
       conflictMarkers: mock.fn(async () => markers)
     }
     const resolve = mock.fn(async () => resolved)
@@ -1332,8 +1333,31 @@ describe('createOwnPullRequests', () => {
         base: 'main'
       })
       assert.equal(resolve.mock.callCount(), 0)
-      assert.equal(workspace.pushBranch.mock.callCount(), 1)
+      assert.equal(
+        workspace.pushBranch.mock.calls[0].arguments[0].baseSha,
+        mainSha
+      )
       assert.equal(jobs.get(job.id).lastBranchUpdate.headSha, pushedSha)
+    })
+
+    it("doesn't trust a stacked PR's base with script changes, as it's another PR's branch", async () => {
+      const { job, own, workspace, runQueued } = setUpBehind({
+        at: { ...behind, baseBranch: 'feature/parent' },
+        updateBranch: async () => {
+          throw new Error('HTTP 422: merge conflict')
+        }
+      })
+
+      await own.refresh({
+        job,
+        view: { ...behind, baseBranch: 'feature/parent' }
+      })
+      await runQueued()
+
+      assert.equal(
+        workspace.pushBranch.mock.calls[0].arguments[0].baseSha,
+        undefined
+      )
     })
 
     it('has Claude resolve conflicts, then pushes the merge', async () => {
