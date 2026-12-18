@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 import { config } from './config.js'
-import { run as runCommand, withoutSlackTokens } from './run.js'
+import { run as runCommand, childEnv } from './run.js'
 
 /**
  * Settings that would send a Claude run anywhere but your Claude Code login
@@ -28,9 +28,7 @@ const KEEP_MS = 24 * 60 * 60 * 1000
  */
 export const claudeEnv = (env) =>
   Object.fromEntries(
-    Object.entries(withoutSlackTokens(env)).filter(
-      ([name]) => !BILLING_ENV.has(name)
-    )
+    Object.entries(childEnv(env)).filter(([name]) => !BILLING_ENV.has(name))
   )
 
 /**

@@ -12,7 +12,7 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 
 import { claudeEnv } from './claude.js'
 import { config } from './config.js'
-import { run, withoutSlackTokens } from './run.js'
+import { run, childEnv } from './run.js'
 
 // Git hooks off, and no Slack tokens: a PR's hooks are untrusted, and running
 // a PR's npm ci points git at hooks inside the repo (husky), where a run
@@ -29,7 +29,7 @@ const git = ({ cwd, args, hooks = false }) =>
     command: 'git',
     args: hooks ? args : [...NO_HOOKS, ...args],
     cwd,
-    env: hooks ? claudeEnv(process.env) : withoutSlackTokens(process.env)
+    env: hooks ? claudeEnv(process.env) : childEnv(process.env)
   })
 
 /**
@@ -65,7 +65,7 @@ export async function ensureWorkspace() {
       ],
       cwd: dirname(config.workspaceDir),
       timeoutMs: 30 * 60 * 1000,
-      env: withoutSlackTokens(process.env)
+      env: childEnv(process.env)
     })
     await rename(partialDir, config.workspaceDir)
   }
@@ -98,15 +98,28 @@ export function parseSubmodules(gitmodules) {
 }
 
 /**
- * Fetches main, for diffs against it. Some repos have no main (an older
- * master, say); the PR's diff comes from gh pr diff anyway, so that's fine.
- * @param {string} repoDir - Where the repo is
+ * @param {string} branch - A branch on GitHub
+ * @returns {string} The refspec that fetches it to origin/<branch>
  */
-async function fetchMain(repoDir) {
+const branchRefspec = (branch) =>
+  `+refs/heads/${branch}:refs/remotes/origin/${branch}`
+
+/**
+ * Fetches a ref, and main for diffs against it, in one round trip to GitHub.
+ * Some repos have no main (an older master, say), which fails the fetch, so
+ * the ref is then fetched alone; the PR's diff comes from gh pr diff anyway.
+ * @param {{ repoDir: string, refspec: string }} fetch - Where the repo is, and the refspec to fetch with main
+ */
+async function fetchWithMain({ repoDir, refspec }) {
   await git({
     cwd: repoDir,
-    args: ['fetch', 'origin', '+refs/heads/main:refs/remotes/origin/main']
-  }).catch(() => {})
+    args: [
+      'fetch',
+      'origin',
+      refspec,
+      '+refs/heads/main:refs/remotes/origin/main'
+    ]
+  }).catch(() => git({ cwd: repoDir, args: ['fetch', 'origin', refspec] }))
 }
 
 /**
@@ -115,15 +128,10 @@ async function fetchMain(repoDir) {
  * @returns {Promise<string>} The PR's head commit SHA
  */
 async function checkOutHead({ pr, repoDir }) {
-  await git({
-    cwd: repoDir,
-    args: [
-      'fetch',
-      'origin',
-      `+refs/pull/${pr.number}/head:refs/remotes/origin/pr/${pr.number}`
-    ]
+  await fetchWithMain({
+    repoDir,
+    refspec: `+refs/pull/${pr.number}/head:refs/remotes/origin/pr/${pr.number}`
   })
-  await fetchMain(repoDir)
   await git({
     cwd: repoDir,
     args: ['checkout', '--force', '--detach', `origin/pr/${pr.number}`]
@@ -171,7 +179,7 @@ export function createRepoLocator(repoPaths) {
         ],
         cwd: config.workspaceDir,
         timeoutMs: 30 * 60 * 1000,
-        env: withoutSlackTokens(process.env)
+        env: childEnv(process.env)
       })
       await rename(partialPath, fullPath)
     }
@@ -455,11 +463,25 @@ async function hasCommitsFromMain({ dir, range }) {
 }
 
 /**
+ * @typedef {object} SetAside
+ * @property {string} ref - Where the commits are kept, e.g. refs/pr-review/set-aside/frontend-679-db1d1d6
+ * @property {number} commits - How many there were
+ */
+
+/** Where commits set aside from your PRs' worktrees are kept. */
+const SET_ASIDE_REFS = 'refs/pr-review/set-aside'
+
+/**
  * Rebases a worktree's own commits onto GitHub's branch, so they sit on the
- * PR's head and go out with the next push. A rebase that fails (a conflict,
- * say) is undone and left for you, as are merge commits, which a rebase would
- * flatten.
+ * PR's head and go out with the next push. Commits that conflict with it are
+ * set aside: kept under a ref, with the worktree moved to GitHub's branch.
+ * GitHub's branch moving under commits not pushed yet (a push that failed)
+ * in a way they clash with nearly always means the same change was made and
+ * pushed elsewhere, so the job carries on from GitHub's branch rather than
+ * getting stuck. Merge commits, which a rebase would flatten, and commits
+ * from main are left for you.
  * @param {{ dir: string, branch: string, base: string, ahead: number, stuck: (reason: string) => WorktreeNeedsYou }} worktree - The worktree, its branch, where its own commits start and how many there are, and how to say it needs you
+ * @returns {Promise<SetAside | undefined>} The commits set aside, if they were
  */
 async function rebaseOntoGitHub({ dir, branch, base, ahead, stuck }) {
   const commits = `${ahead} commit${ahead === 1 ? '' : 's'} not on GitHub`
@@ -473,33 +495,57 @@ async function rebaseOntoGitHub({ dir, branch, base, ahead, stuck }) {
       `it has ${commits}, some of them from main, so they can't be rebased onto the PR`
     )
   }
-  await git({
+  const rebased = await git({
     cwd: dir,
     args: ['rebase', '--onto', `origin/${branch}`, base]
-  }).catch(async (error) => {
-    if (await hasOperationInProgress(dir)) {
-      await git({ cwd: dir, args: ['rebase', '--abort'] })
-    }
-    throw new WorktreeNeedsYou({
-      worktree: worktreeName(dir),
-      reason: `its ${commits} don't rebase cleanly onto GitHub's branch`,
-      details: outputTail(error)
-    })
-  })
+  }).then(
+    () => true,
+    () => false
+  )
+  if (rebased) {
+    return undefined
+  }
+  if (await hasOperationInProgress(dir)) {
+    await git({ cwd: dir, args: ['rebase', '--abort'] })
+  }
+  return setAside({ dir, branch, commits: ahead })
 }
 
 /**
+ * Keeps a worktree's commits under a ref and moves it to GitHub's branch
+ * (see rebaseOntoGitHub).
+ * @param {{ dir: string, branch: string, commits: number }} worktree - The worktree, its PR's branch, and how many of its commits aren't on GitHub
+ * @returns {Promise<SetAside>} Where they're kept
+ */
+async function setAside({ dir, branch, commits }) {
+  const head = (
+    await git({ cwd: dir, args: ['rev-parse', '--short', 'HEAD'] })
+  ).trim()
+  const ref = `${SET_ASIDE_REFS}/${basename(dir)}-${head}`
+  await git({ cwd: dir, args: ['update-ref', ref, 'HEAD'] })
+  await git({ cwd: dir, args: ['reset', '--hard', `origin/${branch}`] })
+  return { ref, commits }
+}
+
+/**
+ * @typedef {object} CaughtUp
+ * @property {number} localCommits - How many of its own commits are on top, not counting any the rebase found already on GitHub
+ * @property {SetAside} [setAside] - Its own commits set aside, as they clashed with GitHub's branch
+ */
+
+/**
  * Moves a clean worktree to GitHub's branch, even after a force-push, with
- * its own commits rebased on top (see rebaseOntoGitHub).
+ * its own commits rebased on top or set aside (see rebaseOntoGitHub).
  * @param {{ dir: string, branch: string, onBranch: boolean, stuck: (reason: string) => WorktreeNeedsYou }} worktree - The worktree, its PR's branch, whether it's on it (not detached), and how to say it needs you
- * @returns {Promise<number>} How many of its own commits are on top, not counting any the rebase found already on GitHub
+ * @returns {Promise<CaughtUp>} What's on top, and what was set aside
  */
 async function catchUp({ dir, branch, onBranch, stuck }) {
   const upstream = `origin/${branch}`
   const base = await ownCommitsBase({ dir, branch })
   const ahead = await countCommits({ dir, range: `${base}..HEAD` })
+  let aside
   if (ahead > 0) {
-    await rebaseOntoGitHub({ dir, branch, base, ahead, stuck })
+    aside = await rebaseOntoGitHub({ dir, branch, base, ahead, stuck })
   } else {
     // None of its commits are yours, and it's clean, so nothing is lost.
     await git({
@@ -509,7 +555,8 @@ async function catchUp({ dir, branch, onBranch, stuck }) {
         : ['checkout', '--detach', upstream]
     })
   }
-  return countCommits({ dir, range: `${upstream}..HEAD` })
+  const localCommits = await countCommits({ dir, range: `${upstream}..HEAD` })
+  return { localCommits, ...(aside && { setAside: aside }) }
 }
 
 /**
@@ -569,7 +616,7 @@ async function addWorktree({ repoDir, dir, branch }) {
  * branch, part way through an operation (such as a bisect), or has
  * uncommitted changes.
  * @param {{ dir: string, branch: string }} worktree - The worktree, and its PR's branch
- * @returns {Promise<number>} How many of your commits not on GitHub are on top
+ * @returns {Promise<CaughtUp>} Your commits not on GitHub on top, and any set aside
  */
 async function bringUpToDate({ dir, branch }) {
   const stuck = (reason) =>
@@ -657,13 +704,14 @@ async function installPackages(dir) {
  * branch, or detached at it if you had the branch checked out when it was
  * added. The
  * workspace moves to main, for the rules and skills Claude runs with. Your
- * commits not on GitHub are rebased onto it, to go out with the next push; a
- * worktree with uncommitted changes, an operation in progress, or commits
- * that won't rebase cleanly is left alone for you, so nothing is lost. Its
+ * commits not on GitHub are rebased onto it, to go out with the next push, or
+ * set aside under a ref if they clash with it (see rebaseOntoGitHub); a
+ * worktree with uncommitted changes or an operation in progress is left
+ * alone for you, so nothing is lost. Its
  * packages are installed (see installPackages). A repo that isn't an
  * nrf-solution submodule is checked out in the workspace.
  * @param {{ pr: import('./types.js').PullRequest, repoPath: string, branch: string }} checkout - The PR, its repo's path in nrf-solution (from the repo locator), and its head branch
- * @returns {Promise<{ path: string, headSha: string, githubSha: string, localCommits: number }>} Where it's checked out, the commit checked out, GitHub's head of the branch (headSha, unless you have commits not on GitHub), and how many of those you have
+ * @returns {Promise<{ path: string, headSha: string, githubSha: string } & CaughtUp>} Where it's checked out, the commit checked out, GitHub's head of the branch (headSha, unless you have commits not on GitHub), how many of those you have, and any set aside as they clashed with it
  */
 export async function checkOutBranch({ pr, repoPath, branch }) {
   // Claude runs in the workspace, so it uses main's rules and skills.
@@ -675,28 +723,18 @@ export async function checkOutBranch({ pr, repoPath, branch }) {
   const repoDir = yourRepoDir(repoPath)
   const dir = ownWorktreeDir({ pr, repoPath })
   await refuseUninitialised(repoDir)
-  await git({
-    cwd: repoDir,
-    args: [
-      'fetch',
-      'origin',
-      `+refs/heads/${branch}:refs/remotes/origin/${branch}`
-    ]
-  })
-  await fetchMain(repoDir)
+  await fetchWithMain({ repoDir, refspec: branchRefspec(branch) })
   if (!existsSync(dir)) {
     await addWorktree({ repoDir, dir, branch })
   }
-  const localCommits = await bringUpToDate({ dir, branch })
+  const caughtUp = await bringUpToDate({ dir, branch })
   await installPackages(dir)
-  const sha = async (ref) =>
-    (await git({ cwd: dir, args: ['rev-parse', ref] })).trim()
-  return {
-    path: dir,
-    headSha: await sha('HEAD'),
-    githubSha: await sha(`origin/${branch}`),
-    localCommits
-  }
+  const [headSha, githubSha] = (
+    await git({ cwd: dir, args: ['rev-parse', 'HEAD', `origin/${branch}`] })
+  )
+    .trim()
+    .split('\n')
+  return { path: dir, headSha, githubSha, ...caughtUp }
 }
 
 /**
@@ -707,15 +745,7 @@ export async function checkOutBranch({ pr, repoPath, branch }) {
  */
 async function checkOutInWorkspace({ path, branch }) {
   const repoDir = join(config.workspaceDir, path)
-  await git({
-    cwd: repoDir,
-    args: [
-      'fetch',
-      'origin',
-      `+refs/heads/${branch}:refs/remotes/origin/${branch}`
-    ]
-  })
-  await fetchMain(repoDir)
+  await fetchWithMain({ repoDir, refspec: branchRefspec(branch) })
   await git({
     cwd: repoDir,
     args: ['checkout', '--force', '-B', branch, `origin/${branch}`]

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
+
+import { git } from './git.js'
 
 // The workspace's location is read when config.js loads, so it's set first,
 // before anything that loads config.js (the fixtures do, too).
@@ -18,9 +19,6 @@ const branch = branchName
 const path = frontendPath
 const remoteDir = join(cacheDir, 'remote.git')
 const repoDir = join(cacheDir, 'nrf-solution', path)
-
-const git = ({ cwd, args }) =>
-  execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
 const commit = async (message) => {
   await writeFile(join(repoDir, `${message}.txt`), message)
