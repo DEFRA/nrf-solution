@@ -163,8 +163,20 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
     config.workspaceDir = join(root, 'workspace')
     sh({ cwd: root, args: ['clone', origin, config.workspaceDir] })
     config.solutionDir = join(root, 'solution')
+    sh({ cwd: root, args: ['init', config.solutionDir] })
+    // As a submodule, since git then lists your checkout by its git folder
+    sh({
+      cwd: config.solutionDir,
+      args: [
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        'add',
+        origin,
+        frontendPath
+      ]
+    })
     yours = join(config.solutionDir, frontendPath)
-    sh({ cwd: root, args: ['clone', origin, yours] })
     identify(yours)
   })
 
@@ -275,7 +287,7 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
     }
   })
 
-  it('names your checkout when it has the branch, since git allows it in one place', async () => {
+  it('names your submodule checkout by its folder when it has the branch, since git allows it in one place', async () => {
     sh({ cwd: yours, args: ['checkout', branch] })
 
     await assert.rejects(
