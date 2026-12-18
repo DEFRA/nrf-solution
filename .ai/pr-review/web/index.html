@@ -475,7 +475,7 @@
       }
 
       // The PR's title (its ticket number and description) links to it on
-      // GitHub, where the comments are, followed by its repo, who opened it
+      // GitHub, where the comments are, followed by its repo and number, who opened it
       // unless it's yours, and how long it's been open: "NRF2-1 Fix ·
       // nrf-backend · alice · 3h".
       const prLink = (job) =>
@@ -492,7 +492,7 @@
               className: 'muted pr-meta',
               text: [
                 '',
-                job.pr.repo,
+                `${job.pr.repo}#${job.pr.number}`,
                 ...(job.author && job.status !== 'yours' ? [job.author] : []),
                 ...(job.openedAt ? [formatAge(job.openedAt)] : [])
               ].join(' · ')
@@ -1168,6 +1168,14 @@
           lines.push([
             'error',
             `Addressing comments failed: ${job.addressError}`
+          ])
+        }
+        // Names the worktree, so you (or a coding agent) can switch to it.
+        if (job.stuckWorktree) {
+          const { task, reason, name } = job.stuckWorktree
+          lines.push([
+            'blocker',
+            `Couldn't ${task}: ${reason}. Needs you in worktree ${name}`
           ])
         }
         lines.push(...branchUpdateLines(job), ...checksFixLines(job))

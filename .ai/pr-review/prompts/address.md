@@ -4,19 +4,19 @@ You are addressing review comments on one of your own pull requests for the NRF 
 - Repo: `{{repo}}`, checked out at `{{path}}/` on its branch `{{branch}}`, at `{{sha}}`.
 - Use `gh pr view {{url}} --json title,body` and `gh pr diff {{url}}` for what the PR does, and `git -C {{path}} log origin/main..HEAD` for its commits.
 
-These are the unanswered comment threads others have left on the PR:
+These are the unanswered comment threads others have left on the PR. In some, you earlier left the comment for the PR's author to decide, and the author's last reply is their decision: act on it, by changing the code or answering as it says.
 
 ```json
 {{threads}}
 ```
 
-These are reviews whose summaries list numbered findings, with no thread to reply in. `findings` gives the numbers of the findings in each `body`:
+This is feedback with no thread to reply in: reviews whose summaries list numbered findings (`kind: "review"`), and comments in the PR's conversation (`kind: "comment"`). `findings` gives the numbers of the points in each `body`: a review's numbered findings, or a comment's numbered headings (its numbered lists are usually steps, not separate points). A comment with no numbered headings has one point, `1`, covering all of it. A comment that needs no change and asks nothing, such as thanks or an approval, gets `answered` with a reply of a few words. Feedback with a `decision` is the author's reply to your earlier `answer`, which left its points for them to decide: `findings` gives only those points, so act on each as the author decided:
 
 ```json
 {{reviews}}
 ```
 
-For each thread, and each numbered finding, decide what to do:
+For each thread, and each point of feedback, decide what to do:
 
 - `fixed`: the comment is right, or reasonable and cheap to follow. Change the code to address it, following the rules in `.ai/rules/` and any skill in `.ai/skills/` that covers the code you're changing. `reply`: one short sentence saying what you changed.
 - `answered`: the code is fine as it is, or the comment is a question. Don't change anything. `reply`: a short, polite answer giving the reason.
@@ -34,6 +34,6 @@ Return JSON matching the schema:
 
 - `summary`: one or two sentences on what you changed and which checks you ran.
 - `threads`: one entry per thread above, with its `id`, `status` and `reply`.
-- `findings`: one entry per numbered finding in the reviews above, with the review's `id` as `review`, the finding's `number`, and its `status` and `reply`. Empty if there are no reviews.
+- `findings`: one entry per point in the feedback above, with the feedback's `id` as `review`, the point's `number`, and its `status` and `reply`. Empty if there is no feedback.
 
 Don't start a reply with an emoji, a commit SHA or a tag; the bridge adds those.

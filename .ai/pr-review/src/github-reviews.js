@@ -33,23 +33,29 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  */
 
 /**
- * @typedef {{ author?: { login?: string }, body?: string, createdAt: string, url?: string }} ConversationComment - A comment in a PR's conversation, as GitHub returns it
+ * @typedef {{ id?: string, author?: { login?: string }, body?: string, createdAt: string, url?: string }} ConversationComment - A comment in a PR's conversation, as GitHub returns it
  */
 
 /**
- * A person's review whose summary lists numbered findings. They have no
- * threads, so where they stand is read from what came after: the PR's author
- * tagging the reviewer in its conversation answers them, and the reviewer
- * approving settles them.
- * @typedef {object} SummaryReview
- * @property {string} id - The review's GraphQL ID
+ * Feedback a person left outside a review thread: a review whose summary
+ * lists numbered findings, or a comment in the PR's conversation. It has no
+ * thread to resolve, so where it stands is read from what came after: the
+ * PR's author answering it in the conversation, and the reviewer approving,
+ * which settles it.
+ * @typedef {object} Feedback
+ * @property {string} id - The review's or comment's GraphQL ID
+ * @property {'review' | 'comment'} kind - A review's summary, or a conversation comment
  * @property {string} reviewer - Who wrote it
  * @property {string} submittedAt - When (ISO)
- * @property {string} body - Its summary
- * @property {number[]} findings - The numbers of its findings, as written
+ * @property {string} body - What it says
+ * @property {string} [url] - Where it is on GitHub, for a comment
+ * @property {number[]} findings - The numbers of its points: a review's numbered findings, a comment's numbered headings, or [1] for a comment with none
  * @property {'open' | 'replied' | 'settled'} status - Not answered yet; answered, waiting for the reviewer; or settled by the reviewer approving since
- * @property {string} [answer] - The author's latest comment tagging the reviewer since, if any
- * @property {string} [answerUrl] - Where that comment is on GitHub
+ * @property {string} [answer] - The latest answer to it since: the bridge's, or the author's own comment tagging the reviewer
+ * @property {string} [answerUrl] - Where that answer is on GitHub
+ * @property {string} [decision] - The author's reply to the bridge's answer leaving points for them to decide, for the bridge to act on
+ * @property {string} [decisionId] - That reply's ID, so it's acted on once
+ * @property {number[]} [decided] - The points that reply decides: those the bridge's answer left for the author
  */
 
 /**
@@ -185,63 +191,214 @@ const isSummaryReview = ({
 const isAfter = ({ item, time }) =>
   Date.parse(item.submittedAt ?? item.createdAt) > Date.parse(time)
 
+/** Hides which feedback a bridge's answer is for, so it's matched to it. */
+export const feedbackMarker = (id) => `<!-- nrf-feedback:${id} -->`
+
+const ANY_FEEDBACK_MARKER = /<!-- nrf-feedback:/
+
 /**
- * People's reviews of a PR whose summaries list numbered findings, and where
- * each stands. An approval's findings are settled from the start; another
- * review's are settled once its reviewer approves, and answered once the
- * PR's author tags them in its conversation, as the bridge's answer does.
- * @param {{ reviews: GitHubReview[], conversation?: ConversationComment[], author: string }} pr - The PR's reviews (oldest first), its conversation comments, and its author's login
- * @returns {SummaryReview[]} The reviews, oldest first
+ * Tags the PR's author in the bridge's replies on a point they need to decide.
+ * @param {string} login - The PR's author
+ * @returns {string} The tag, which starts the point's reply
  */
-export function summaryReviews({ reviews, conversation = [], author }) {
-  const found = reviews.filter((review) => isSummaryReview({ review, author }))
-  return found.map(
-    ({ id, author: { login: reviewer }, state, submittedAt, body }, index) => {
-      const settled =
-        state === 'APPROVED' ||
-        reviews.some(
-          (later) =>
-            later.author?.login === reviewer &&
-            later.state === 'APPROVED' &&
-            isAfter({ item: later, time: submittedAt })
-        )
-      const nextReview = found
-        .slice(index + 1)
-        .find((later) => later.author?.login === reviewer)
-      const answer = answerTo({
-        conversation,
-        author,
-        reviewer,
-        from: submittedAt,
-        until: nextReview?.submittedAt
-      })
-      return {
+export const decisionTag = (login) => `@${login}, this needs your decision: `
+
+/**
+ * The points the bridge's answer to some feedback left for the PR's author:
+ * its lines starting with the decision tag, numbered, or point 1 if not.
+ * @param {{ answer: string, author: string }} reply - The answer, and the PR's author
+ * @returns {{ number: number, reply: string }[]} Each point's number, and what the author needs to decide
+ */
+export const pointsForYou = ({ answer, author }) => {
+  const tag = decisionTag(author)
+  return [...answer.matchAll(/^(?:(\d+)\. )?(.*)$/gm)]
+    .filter(([, , text]) => text.startsWith(tag))
+    .map(([, number = '1', text]) => ({
+      number: Number(number),
+      reply: text.slice(tag.length)
+    }))
+}
+
+/**
+ * Whether a conversation comment is a person's feedback on someone else's
+ * PR: not the author's, a bot's, or your agent's.
+ * @param {{ comment: ConversationComment, author: string }} candidate - The comment, and the PR's author
+ * @returns {boolean} Whether it is
+ */
+const isFeedbackComment = ({
+  comment: { id, author: commenter, body = '', createdAt },
+  author
+}) =>
+  Boolean(id && createdAt && commenter?.login && body.trim()) &&
+  commenter.login !== author &&
+  !commenter.login.endsWith('[bot]') &&
+  !body.startsWith(AGENT_MARK)
+
+/**
+ * A comment's points: its numbered headings, such as "## 2. Changing the
+ * boundary", or one point if it has none. Numbered lists inside it are often
+ * steps, so they aren't counted.
+ * @param {string} body - The comment
+ * @returns {number[]} The numbers of its points
+ */
+const commentPoints = (body) => {
+  const headings = [...body.matchAll(/^#{1,6}\s+(\d+)[.)]\s/gm)].map(
+    ([, number]) => Number(number)
+  )
+  return headings.length > 0 && new Set(headings).size === headings.length
+    ? headings
+    : [1]
+}
+
+/**
+ * @typedef {Omit<Feedback, 'status' | 'answer' | 'answerUrl' | 'decision' | 'decisionId' | 'decided'> & { approved: boolean }} RawFeedback - Feedback before where it stands is read, and whether it came as an approval
+ */
+
+/**
+ * People's feedback on a PR outside review threads, oldest first: reviews
+ * whose summaries list numbered findings, and conversation comments.
+ * @param {{ reviews: GitHubReview[], conversation: ConversationComment[], author: string }} pr - The PR's reviews, its conversation comments, and its author's login
+ * @returns {RawFeedback[]} The feedback
+ */
+const collectFeedback = ({ reviews, conversation, author }) =>
+  [
+    ...reviews
+      .filter((review) => isSummaryReview({ review, author }))
+      .map(({ id, author: { login }, state, submittedAt, body }) => ({
         id,
-        reviewer,
+        kind: /** @type {const} */ ('review'),
+        reviewer: login,
         submittedAt,
         body,
         findings: findingNumbers(body),
-        status: settled ? 'settled' : answer ? 'replied' : 'open',
-        ...(answer ? { answer: answer.body, answerUrl: answer.url } : {})
+        approved: state === 'APPROVED'
+      })),
+    ...conversation
+      .filter((comment) => isFeedbackComment({ comment, author }))
+      .map(({ id, author: { login }, createdAt, body, url }) => ({
+        id,
+        kind: /** @type {const} */ ('comment'),
+        reviewer: login,
+        submittedAt: createdAt,
+        body,
+        url,
+        findings: commentPoints(body),
+        approved: false
+      }))
+  ].toSorted((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt))
+
+/**
+ * Whether some feedback is settled: it came as an approval, its reviewer has
+ * approved since, or it's a comment from someone whose latest review is an
+ * approval, which adds to their approval rather than holding the PR back.
+ * @param {{ reviews: GitHubReview[], item: RawFeedback }} search - The PR's reviews (oldest first), and the feedback
+ * @returns {boolean} Whether it's settled
+ */
+const isSettled = ({ reviews, item }) => {
+  const theirs = reviews.filter(
+    (review) =>
+      review.author?.login === item.reviewer && COUNTED_STATES.has(review.state)
+  )
+  return (
+    item.approved ||
+    theirs.some(
+      (later) =>
+        later.state === 'APPROVED' &&
+        isAfter({ item: later, time: item.submittedAt })
+    ) ||
+    (item.kind === 'comment' && theirs.at(-1)?.state === 'APPROVED')
+  )
+}
+
+/**
+ * People's feedback on a PR outside review threads, and where each stands:
+ * reviews whose summaries list numbered findings, and conversation comments.
+ * Settled feedback holds nothing back; answered feedback waits for its
+ * reviewer; and feedback is open again once the author replies to the
+ * bridge's answer leaving points for them to decide.
+ * @param {{ reviews: GitHubReview[], conversation?: ConversationComment[], author: string }} pr - The PR's reviews (oldest first), its conversation comments, and its author's login
+ * @returns {Feedback[]} The feedback, oldest first
+ */
+export function readFeedback({ reviews, conversation = [], author }) {
+  return collectFeedback({ reviews, conversation, author }).map(
+    ({ approved, ...item }) => {
+      if (isSettled({ reviews, item: { approved, ...item } })) {
+        return { ...item, status: 'settled' }
       }
+      const { answer, decision } = answerTo({ conversation, author, item })
+      const answered = answer
+        ? { answer: answer.body, answerUrl: answer.url }
+        : {}
+      if (decision) {
+        return {
+          ...item,
+          status: 'open',
+          ...answered,
+          decision: decision.body,
+          decisionId: decision.id,
+          decided: pointsForYou({ answer: answer.body, author }).map(
+            ({ number }) => number
+          )
+        }
+      }
+      return { ...item, status: answer ? 'replied' : 'open', ...answered }
     }
   )
 }
 
 /**
- * The author's latest comment tagging a reviewer between one of their reviews
- * and their next, so each review is matched with its own answer.
- * @param {{ conversation: ConversationComment[], author: string, reviewer: string, from: string, until?: string }} search - The PR's conversation comments, its author, the reviewer, when the review was submitted, and when their next review was, if any
- * @returns {ConversationComment | undefined} The answer, if there is one
+ * Whether a comment quotes another, as GitHub's Quote reply does: a "> " line
+ * from it.
+ * @param {{ comment: ConversationComment, answer: ConversationComment }} pair - The comment, and the one it might quote
+ * @returns {boolean} Whether it does
  */
-const answerTo = ({ conversation, author, reviewer, from, until }) =>
-  conversation.findLast(
+const quotes = ({ comment, answer }) =>
+  [...(comment.body ?? '').matchAll(/^> ?(.+)$/gm)].some(([, line]) =>
+    (answer.body ?? '').includes(line.trim())
+  )
+
+/**
+ * The answer to some feedback, and the author's decision on it. The answer is
+ * the latest of the bridge's (marked as answering it) and the author's own
+ * comments tagging the reviewer. When the bridge's latest answer left points
+ * for the author, their own comment after it that tags the reviewer or quotes
+ * that answer is their decision, and the bridge's answer stays the answer it
+ * decides on. Other comments, such as one about another reviewer's points,
+ * aren't taken as a decision.
+ * @param {{ conversation: ConversationComment[], author: string, item: Pick<Feedback, 'id' | 'reviewer' | 'submittedAt'> }} search - The PR's conversation comments, its author, and the feedback
+ * @returns {{ answer?: ConversationComment, decision?: ConversationComment }} The answer and decision, if there are any
+ */
+const answerTo = ({ conversation, author, item }) => {
+  const later = conversation.filter(
     (comment) =>
       comment.author?.login === author &&
-      comment.body?.includes(`@${reviewer}`) &&
-      isAfter({ item: comment, time: from }) &&
-      !(until && isAfter({ item: comment, time: until }))
+      isAfter({ item: comment, time: item.submittedAt })
   )
+  const isOwn = ({ body = '' }) =>
+    !body.startsWith(AGENT_MARK) && !ANY_FEEDBACK_MARKER.test(body)
+  const marked = later.findLast(({ body = '' }) =>
+    body.includes(feedbackMarker(item.id))
+  )
+  const decision =
+    marked?.body?.includes(decisionTag(author)) &&
+    later.findLast(
+      (comment) =>
+        isOwn(comment) &&
+        isAfter({ item: comment, time: marked.createdAt }) &&
+        (comment.body?.includes(`@${item.reviewer}`) ||
+          quotes({ comment, answer: marked }))
+    )
+  if (decision) {
+    return { answer: marked, decision }
+  }
+  return {
+    answer: later.findLast(
+      (comment) =>
+        comment === marked ||
+        (isOwn(comment) && comment.body?.includes(`@${item.reviewer}`))
+    )
+  }
+}
 
 /**
  * People who've only commented, with no review: they still show, but don't
@@ -336,34 +493,44 @@ function pullRequestOf(url) {
 }
 
 /**
- * Reads who wrote each comment on a PR, and how each starts: comments on
- * lines of code, and in the PR's conversation.
+ * Reads a PR's comments: who wrote each and how it starts, on lines of code
+ * and in its conversation, and the conversation comments in full. Read from
+ * the REST API, whose logins keep a bot's [bot], unlike gh pr view's.
  * @param {string} url - The PR's URL
- * @returns {Promise<InlineComment[]>} The comments
+ * @returns {Promise<{ inline: InlineComment[], conversation: ConversationComment[] }>} The comments
  */
-async function fetchInlineComments(url) {
+async function fetchComments(url) {
   const { owner, repo, number } = pullRequestOf(url)
-  const read = async (endpoint) =>
+  const read = async ({ endpoint, jq }) =>
     (
       await run({
         command: 'gh',
-        args: [
-          'api',
-          '--paginate',
-          endpoint,
-          '--jq',
-          '.[] | { login: .user.login, body: .body[0:8] }'
-        ]
+        args: ['api', '--paginate', endpoint, '--jq', jq]
       })
     )
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
-  const [onLines, inConversation] = await Promise.all([
-    read(`repos/${owner}/${repo}/pulls/${number}/comments`),
-    read(`repos/${owner}/${repo}/issues/${number}/comments`)
+  const [onLines, conversation] = await Promise.all([
+    read({
+      endpoint: `repos/${owner}/${repo}/pulls/${number}/comments`,
+      jq: '.[] | { login: .user.login, body: .body[0:8] }'
+    }),
+    read({
+      endpoint: `repos/${owner}/${repo}/issues/${number}/comments`,
+      jq: '.[] | { id: .node_id, author: { login: .user.login }, body, createdAt: .created_at, url: .html_url }'
+    })
   ])
-  return [...onLines, ...inConversation]
+  return {
+    inline: [
+      ...onLines,
+      ...conversation.map(({ author, body }) => ({
+        login: author.login,
+        body: body.slice(0, 8)
+      }))
+    ],
+    conversation
+  }
 }
 
 /**
@@ -388,7 +555,7 @@ export async function fetchMyLogin() {
  * @property {PeerReview[]} reviews - Each reviewer's latest review
  * @property {string[]} dependsOn - PR URLs its description depends on
  * @property {import('./merge-danger.js').MergeDanger} [mergeDanger] - Its description's Merge Danger section, if it has one
- * @property {SummaryReview[]} summaryReviews - People's reviews whose summaries list numbered findings
+ * @property {Feedback[]} feedback - People's feedback outside review threads: review summaries with numbered findings, and conversation comments
  * @property {string} [reviewDecision] - APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED
  * @property {string} [mergeStateStatus] - CLEAN when it can be merged with checks passing
  * @property {import('./checks.js').Checks} [checks] - Where its checks stand, when read in a batch
@@ -409,13 +576,14 @@ export async function fetchPullRequest({ url, myLogin }) {
         'view',
         url,
         '--json',
-        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,comments,body,reviewDecision,mergeStateStatus,createdAt'
+        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,body,reviewDecision,mergeStateStatus,createdAt'
       ]
     })
   )
+  const { inline, conversation } = await fetchComments(url)
   return toPullRequestView({
-    view,
-    comments: await fetchInlineComments(url),
+    view: { ...view, comments: conversation },
+    comments: inline,
     myLogin,
     threads: await fetchThreads({ pr: pullRequestOf(url) })
   })
@@ -448,7 +616,7 @@ export function toPullRequestView({ view, comments, myLogin, threads }) {
     reviews: threads ? withOpenThreads({ reviews, threads, myLogin }) : reviews,
     dependsOn: parseDependsOn(view.body),
     mergeDanger: parseMergeDanger(view.body),
-    summaryReviews: summaryReviews({
+    feedback: readFeedback({
       reviews: view.reviews ?? [],
       conversation: view.comments,
       author

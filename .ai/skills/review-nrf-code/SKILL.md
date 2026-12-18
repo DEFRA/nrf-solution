@@ -46,6 +46,8 @@ The agent that wrote the code must not run these steps itself: its context is lo
    - Classify each finding as [classify.md](../../pr-review/prompts/classify.md) describes. For `category`, reuse one that `node .ai/pr-review/scripts/record-findings.js --categories` lists if it fits.
    - From the nrf-solution root, pipe JSON to `node .ai/pr-review/scripts/record-findings.js`: `{ "repo": "nrf-frontend", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "detectedBy", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
    - If it lists invalid fields, fix them and run it again. If it says it's time to update the rules, add that line to the end of the report.
+   - Keep the finding IDs it prints, in the order you gave the findings: posting to GitHub marks each comment with its finding's ID.
+   - For a PR, it also checks the findings against the comments already on the PR and lists any already raised. Don't post those; it has logged the repeats so each problem is counted once.
 
 ## Output format
 

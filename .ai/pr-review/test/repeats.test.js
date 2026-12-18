@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 
+import { findingMarker } from '../src/insights.js'
 import { fetchExistingComments, withoutRepeats } from '../src/repeats.js'
 import {
   blockerFinding,
   errorLoggingComment,
+  findingId,
   pullRequest,
   suggestionFinding
 } from './fixtures.js'
@@ -41,7 +43,7 @@ describe('fetchExistingComments', () => {
 
     const comments = await fetchExistingComments({ pr: pullRequest, run })
 
-    assert.deepEqual(comments, [inlineComment])
+    assert.deepEqual(comments, [{ ...inlineComment, findingId: null }])
     assert.deepEqual(
       run.mock.calls.map((call) => call.arguments[0].args[1]).sort(),
       [
@@ -69,8 +71,30 @@ describe('withoutRepeats', () => {
 
     assert.deepEqual(result, {
       toPost: [suggestionFinding],
-      repeated: [blockerFinding]
+      repeated: [blockerFinding],
+      links: []
     })
+  })
+
+  it('links a repeat to the finding the comment it repeats was posted from', async () => {
+    const run = fakeRun({
+      comments: [
+        {
+          ...inlineComment,
+          body: `${'x'.repeat(2000)}\n\n${findingMarker(findingId)}`
+        }
+      ],
+      repeats: [{ index: 0, comment: 0 }]
+    })
+
+    const { links } = await withoutRepeats({
+      pr: pullRequest,
+      findings: [{ ...blockerFinding, id: 'f9e8d7' }],
+      logger,
+      run
+    })
+
+    assert.deepEqual(links, [{ findingId: 'f9e8d7', repeatOf: findingId }])
   })
 
   it('ignores a repeat that names no real finding', async () => {

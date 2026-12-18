@@ -25,6 +25,9 @@ export const pullRequest = {
   url: 'https://github.com/DEFRA/nrf-frontend/pull/412'
 }
 
+/** A conversation comment on pullRequest. */
+export const commentUrl = `${pullRequest.url}#issuecomment-1`
+
 export const headSha = '3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a'
 
 export const messageTs = '1765880000.000100'
@@ -374,13 +377,14 @@ export const prOpenedAt = '2026-12-14T09:30:00Z'
 export const reviewSubmittedAt = '2026-12-15T10:00:00Z'
 
 /** A person's review listing numbered findings in its summary, as github-reviews.js reads it. */
-export const summaryReview = ({
+export const feedbackItem = ({
   id = 'R1',
   reviewer = reviewerLogin,
   findings = [1, 2, 3],
   status = 'open'
 } = {}) => ({
   id,
+  kind: 'review',
   reviewer,
   submittedAt: reviewSubmittedAt,
   body: findingsSummaryBody,

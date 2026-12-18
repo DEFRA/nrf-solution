@@ -22,6 +22,7 @@ import {
   findingRecords,
   localDateOf,
   outcomeRecords,
+  repeatRecords,
   prRefOf,
   reviewRecord,
   rulesVersionOf,
@@ -68,7 +69,8 @@ import { readLastSeen, scanStart, writeLastSeen } from './last-seen.js'
 import {
   checkOutPullRequests,
   createRepoLocator,
-  ensureWorkspace
+  ensureWorkspace,
+  removeOwnWorktree
 } from './workspace.js'
 
 const { App, LogLevel } = bolt
@@ -253,10 +255,11 @@ async function reviewGroup(members) {
  * @returns {Promise<number>} How many findings were left out as already raised
  */
 async function postFindings({ pr, headSha, findings }) {
-  const { toPost, repeated } =
+  const { toPost, repeated, links } =
     findings.length === 0
-      ? { toPost: [], repeated: [] }
+      ? { toPost: [], repeated: [], links: [] }
       : await withoutRepeats({ pr, findings, logger: app.logger })
+  await saveRepeats({ pr, links })
   if (repeated.length > 0) {
     app.logger.info(
       `Not posting ${repeated.length} of the findings on ${pr.url}: already raised on the PR`
@@ -269,6 +272,22 @@ async function postFindings({ pr, headSha, findings }) {
     )
   }
   return repeated.length
+}
+
+/**
+ * Records which findings repeat one already posted on the PR, so each problem
+ * is counted once in the insights. Best effort: it only logs a failure.
+ * @param {{ pr: import('./types.js').PullRequest, links: import('./repeats.js').RepeatCheck['links'] }} found - The PR, and each repeat with the finding it repeats
+ */
+async function saveRepeats({ pr, links }) {
+  try {
+    await appendRecords({
+      file: config.repeatsFile,
+      records: repeatRecords({ links, pr, date: localDateOf(new Date()) })
+    })
+  } catch (error) {
+    app.logger.error("Couldn't record the findings already raised", error)
+  }
 }
 
 /**
@@ -819,6 +838,26 @@ async function refreshPullRequest({ snapshot, group }) {
     if (own) {
       await ownPullRequests.refresh({ job: own, view, threads })
     }
+  } else if (group.some((job) => job.status === 'yours')) {
+    enqueue(() => removeWorktree(group[0].pr))
+  }
+}
+
+/**
+ * Removes a closed PR of yours' worktree, unless it holds work not on GitHub.
+ * Best effort: it only logs.
+ * @param {import('./types.js').PullRequest} pr - The PR
+ */
+async function removeWorktree(pr) {
+  try {
+    const kept = await removeOwnWorktree({ pr, repoPath: await pathOf(pr) })
+    if (kept) {
+      app.logger.warn(`${pr.url} is closed: ${kept}`)
+    }
+  } catch (error) {
+    app.logger.warn(
+      `Couldn't remove the worktree for ${pr.url}: ${error.message}`
+    )
   }
 }
 

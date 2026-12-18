@@ -17,3 +17,6 @@ docs/browser-compatibility-results/**/*.png
 
 # Throwaway keys for the local sscl-sftp container
 compose/sscl-sftp/keys/
+
+# Git worktrees, your own and the PR review bridge's for your PRs
+.worktrees/

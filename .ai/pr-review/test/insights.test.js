@@ -12,10 +12,13 @@ import {
   localDateOf,
   outcomeRecords,
   readRecords,
+  recordedIds,
+  repeatRecords,
   rulesVersionOf,
   summariseInsights,
   unrecordedFindings,
-  withIds
+  withIds,
+  withoutRepeatedFindings
 } from '../src/insights.js'
 import {
   agentThread,
@@ -73,6 +76,69 @@ describe('unrecordedFindings', () => {
     assert.equal(
       unrecordedFindings({ records: recordsOn(prRef), existing }).length,
       1
+    )
+  })
+})
+
+describe('recordedIds', () => {
+  const recordOf = (finding) =>
+    findingRecords({
+      findings: [finding],
+      ref: prRef,
+      stage: 'pr',
+      headSha,
+      rulesVersion: null,
+      source: 'skill',
+      date
+    })
+
+  it("gives a finding recorded before the earlier record's ID, and a new one its own", () => {
+    const existing = recordOf(blockerFinding)
+    const records = [
+      ...recordOf(blockerFinding),
+      ...recordOf(suggestionFinding)
+    ]
+
+    assert.deepEqual(recordedIds({ records, existing }), [
+      existing[0].id,
+      records[1].id
+    ])
+  })
+})
+
+describe('withoutRepeatedFindings', () => {
+  const recordOf = ({ finding, id }) =>
+    findingRecords({
+      findings: [{ ...finding, id }],
+      ref: prRef,
+      stage: 'pr',
+      headSha,
+      rulesVersion: null,
+      source: 'review',
+      date
+    })[0]
+
+  it('counts a repeat once, under the finding posted first, but keeps it when that one was never recorded', () => {
+    const first = recordOf({ finding: blockerFinding, id: findingId })
+    const repeat = recordOf({ finding: blockerFinding, id: 'f9e8d7' })
+    const orphan = recordOf({ finding: suggestionFinding, id: 'c0ffee' })
+    const repeats = repeatRecords({
+      links: [
+        { findingId: repeat.id, repeatOf: first.id },
+        { findingId: orphan.id, repeatOf: 'not-recorded' },
+        { findingId: first.id, repeatOf: first.id }
+      ],
+      pr: pullRequest,
+      date
+    })
+
+    assert.equal(repeats.length, 2)
+    assert.deepEqual(
+      withoutRepeatedFindings({
+        findings: [first, repeat, orphan],
+        repeats
+      }),
+      [first, orphan]
     )
   })
 })

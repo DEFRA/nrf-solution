@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path'
+
 import { config } from './config.js'
 import { loadPrompt } from './prompt.js'
 import { SOLUTION_PATH } from './workspace.js'
@@ -164,6 +166,25 @@ const ALWAYS_DISALLOWED = [
 ]
 
 /**
+ * The tools refused to a run that edits a PR's repo: as always, plus its git
+ * files when it's your PR's worktree, outside the workspace the ./ rules
+ * cover. A worktree's .git is a file pointing at the repo; rewriting it could
+ * point the bridge's own git commands at a planted config.
+ * @param {string} path - Where the PR's repo lives
+ * @returns {string[]} Refused tool patterns
+ */
+const disallowedFor = (path) => [
+  ...ALWAYS_DISALLOWED,
+  ...(isAbsolute(path)
+    ? ['Edit', 'Write'].flatMap((tool) => [
+        `${tool}(/${path}/.git)`,
+        `${tool}(/${path}/**/.git)`,
+        `${tool}(/${path}/**/.git/**)`
+      ])
+    : [])
+]
+
+/**
  * Runs a fresh, headless Claude Code reviewer in the workspace with the
  * read-only tool allowlist.
  * @param {{ prompt: string, schema: Record<string, unknown>, paths: string[] }} run - What to ask, the JSON schema to answer in, and where the PRs' repos are checked out
@@ -180,10 +201,10 @@ const runReviewer = ({ prompt, schema, paths }) =>
 /**
  * Runs a fresh, headless Claude Code session in the workspace. With
  * --permission-mode dontAsk, any tool not allowed is refused.
- * @param {{ prompt: string, schema: Record<string, unknown>, allowed: string[], disallowed: string[] }} run - What to ask, the JSON schema to answer in, and the tools allowed and refused
+ * @param {{ prompt: string, schema: Record<string, unknown>, allowed: string[], disallowed: string[], dirs?: string[] }} run - What to ask, the JSON schema to answer in, the tools allowed and refused, and any folders outside the workspace it works in
  * @returns {Promise<any>} The structured answer
  */
-async function runClaude({ prompt, schema, allowed, disallowed }) {
+async function runClaude({ prompt, schema, allowed, disallowed, dirs = [] }) {
   const args = [
     '--print',
     '--output-format',
@@ -193,6 +214,7 @@ async function runClaude({ prompt, schema, allowed, disallowed }) {
     '--no-session-persistence',
     '--permission-mode',
     'dontAsk',
+    ...dirs.flatMap((dir) => ['--add-dir', dir]),
     '--model',
     config.reviewModel,
     '--allowedTools',
@@ -248,10 +270,21 @@ const ADDRESS_SCHEMA = {
 }
 
 /**
- * @param {string} path - Where a PR's repo lives, e.g. frontend, or . for nrf-solution
- * @returns {string} The glob for its files, from the workspace
+ * @param {string} path - Where a PR's repo lives: in the workspace (e.g. frontend, or . for nrf-solution), or the full path of your PR's worktree
+ * @returns {string} The glob for its files, as Claude Code's permission rules take it (// starts a full path)
  */
-const filesIn = (path) => (path === SOLUTION_PATH ? './**' : `./${path}/**`)
+const filesIn = (path) => {
+  if (isAbsolute(path)) {
+    return `/${path}/**`
+  }
+  return path === SOLUTION_PATH ? './**' : `./${path}/**`
+}
+
+/**
+ * @param {string} path - Where a PR's repo lives
+ * @returns {string[]} The folders outside the workspace Claude needs to work in: your PR's worktree, if that's where it is
+ */
+const dirsFor = (path) => (isAbsolute(path) ? [path] : [])
 
 /**
  * Tools for addressing comments on your own PR: as a review's, plus editing
@@ -266,6 +299,10 @@ export function addressTools({ path, url }) {
   return [
     ...allowedTools([path]).filter((tool) => tool !== 'Bash(gh pr view:*)'),
     `Bash(gh pr view ${url} --json title,body)`,
+    // Your PR's worktree is outside the workspace, which Read(./**) covers.
+    ...(isAbsolute(path)
+      ? ['Read', 'Grep', 'Glob'].map((tool) => `${tool}(${filesIn(path)})`)
+      : []),
     `Edit(${filesIn(path)})`,
     `Write(${filesIn(path)})`,
     ...['add', 'commit', 'status'].map(
@@ -308,8 +345,8 @@ export function addressTools({ path, url }) {
 /**
  * Addresses the unanswered comments on one of your PRs, checked out on its
  * branch: changes and commits the code (but doesn't push), and drafts a reply
- * for each thread and each numbered finding in a review's summary.
- * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, threads: import('./threads.js').AgentThread[], reviews?: import('./github-reviews.js').SummaryReview[] }} address - The PR, where it's checked out, its branch and commit, and the threads and reviews to address
+ * for each thread and each point of feedback outside threads.
+ * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, threads: import('./threads.js').AgentThread[], reviews?: import('./github-reviews.js').Feedback[] }} address - The PR, where it's checked out, its branch and commit, and the threads and feedback (review summaries and conversation comments) to address
  * @returns {Promise<AddressResult>} What was done
  */
 export async function addressComments({
@@ -336,7 +373,8 @@ export async function addressComments({
     prompt,
     schema: ADDRESS_SCHEMA,
     allowed: addressTools({ path, url: pr.url }),
-    disallowed: ALWAYS_DISALLOWED
+    disallowed: disallowedFor(path),
+    dirs: dirsFor(path)
   })
 }
 
@@ -410,7 +448,8 @@ export async function fixChecks({
     prompt,
     schema: CHECKS_FIX_SCHEMA,
     allowed: addressTools({ path, url: pr.url }),
-    disallowed: ALWAYS_DISALLOWED
+    disallowed: disallowedFor(path),
+    dirs: dirsFor(path)
   })
 }
 
@@ -455,7 +494,8 @@ export async function resolveConflicts({ pr, path, branch, base, files }) {
       ...addressTools({ path, url: pr.url }),
       `Bash(git -C ${path} merge --abort)`
     ],
-    disallowed: ALWAYS_DISALLOWED
+    dirs: dirsFor(path),
+    disallowed: disallowedFor(path)
   })
 }
 
@@ -482,20 +522,36 @@ export const describeThreads = (threads) =>
   ).replaceAll('`', String.raw`\u0060`)
 
 /**
- * Writes reviews with numbered findings as JSON for a prompt, with backticks
- * escaped as describeThreads does.
- * @param {import('./github-reviews.js').SummaryReview[]} reviews - The reviews
- * @returns {string} Them as JSON
+ * Writes feedback outside threads (review summaries and conversation
+ * comments) as JSON for a prompt, with backticks escaped as describeThreads
+ * does. Feedback with your decision on it gives only the points you decided,
+ * with the bridge's answer and your decision.
+ * @param {import('./github-reviews.js').Feedback[]} reviews - The feedback
+ * @returns {string} It as JSON
  */
 export const describeReviews = (reviews) =>
   JSON.stringify(
-    reviews.map(({ id, reviewer, submittedAt, findings, body }) => ({
-      id,
-      reviewer,
-      submittedAt,
-      findings,
-      body
-    })),
+    reviews.map(
+      ({
+        id,
+        kind,
+        reviewer,
+        submittedAt,
+        findings,
+        body,
+        decided,
+        answer,
+        decision
+      }) => ({
+        id,
+        kind,
+        reviewer,
+        submittedAt,
+        findings: decided ?? findings,
+        body,
+        ...(decision ? { answer, decision } : {})
+      })
+    ),
     null,
     2
   ).replaceAll('`', String.raw`\u0060`)

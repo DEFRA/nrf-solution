@@ -35,6 +35,7 @@ describe('parseSkillReview', () => {
       ref: branchRef,
       stage: 'coding',
       headSha,
+      pullRequest: null,
       findings: [classified]
     })
   })
@@ -50,6 +51,7 @@ describe('parseSkillReview', () => {
 
     assert.equal(review.ref, prRef)
     assert.equal(review.stage, 'pr')
+    assert.equal(review.pullRequest.number, pullRequest.number)
   })
 
   it('rejects input that is not JSON', () => {

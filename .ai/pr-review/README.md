@@ -18,15 +18,26 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - The agent's review raises a Blocker if the diff contradicts the section. A missing section is ignored for now.
 - **Ready to approve:** your comments resolved, checks, journey tests and SonarCloud passed, and you haven't approved yet.
 - **Your PRs:**
-  - **Address comments** has Claude fix or answer comments, push, reply and tag the reviewers in Slack. Numbered findings in a review's summary count as comments too, answered in one PR comment. Anything it can't fix or needs you to decide gets a reply tagging you, a red line on the dashboard, and a mention in Slack.
+  - **Address comments** has Claude fix or answer comments, push, reply and tag the reviewers in Slack. Numbered findings in a review's summary, and comments in the PR's conversation, count as comments too, each answered in one PR comment. Anything it can't fix or needs you to decide gets a reply tagging you, a red line on the dashboard, and a mention in Slack. Reply with your decision and it carries on: in the thread, or for a review summary or conversation comment, in a PR comment that tags the reviewer or quotes its reply.
   - **Auto-fix** also fixes failed CI checks and new SonarCloud issues caused by the PR, at most twice in a row, and says what it left.
   - Keeps PRs up to date with main: merges (never rebases or force-pushes), with Claude resolving conflicts.
   - Notifies you when a PR is approved, and when it's ready to merge: approved, no comments waiting, checks passed.
 - **Missed links:** at startup it rescans the channel (up to a week). Every 15 minutes it also finds your team's open PRs on GitHub.
 - **Insights:** each finding is classified (severity, concern, area, rule broken, preventable by lint or a rule) and logged in `insights/`.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
-  - The `review-nrf-code` skill logs its findings there too.
+  - The `review-nrf-code` skill logs its findings there too. See [How findings are counted](#how-findings-are-counted).
   - When a teammate's agent has already reviewed the same commit, the two reviews' blockers are compared (`insights/overlaps.jsonl`). The Insights page shows how many only one review caught, to judge whether more than one AI review is worth it. The earlier review counts only what it posted, after leaving out points already raised, so the share is an upper bound.
+
+## How findings are counted
+
+1. **Each review records its findings.** Your bridge does this, and so does the `review-nrf-code` skill when a teammate runs it. Each finding gets an ID.
+2. **Each comment on GitHub carries its finding's ID**, hidden at the end of the comment.
+3. **Before posting, each review reads the PR's comments.** It doesn't post a point that's already there.
+4. **If that comment has an ID, the point is logged as a repeat** of that finding.
+5. **Insights count each problem once,** under whoever posted it first. If that review's findings were never committed, the repeat counts instead, so nothing is lost.
+6. **Rerunning a review on the same PR or branch** doesn't record the same problem again.
+
+Everyone commits `insights/` now and then, so all the findings end up in one place.
 
 ## Setup
 
@@ -60,7 +71,8 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
 ## How it works
 
 - **Slack:** Bolt in Socket Mode, restricted in code to channel `C0AE2HMMRQD` only (`src/channel.js`).
-- **Workspace:** PRs are checked out in a clone of nrf-solution in the cache folder. Repos that aren't submodules are cloned under `.pr-review-repos/`. Git runs with hooks off.
+- **Workspace:** PRs are reviewed in a clone of nrf-solution in the cache folder, on `origin/main`, so reviews use main's rules and skills. Repos that aren't submodules are cloned under `.pr-review-repos/`. Git runs with hooks off.
+- **Your PRs' worktrees:** addressing comments, fixing checks and resolving conflicts happen in a worktree in this checkout, `.worktrees/<repo>-<number>` (e.g. `.worktrees/frontend-675`), kept until the PR closes. To step in, `cd` there. The bridge leaves a worktree alone if it has uncommitted changes, a merge in progress or commits not on GitHub, and shows one red line saying what it couldn't do and why, naming the worktree: "Couldn't address comments: Claude didn't commit its changes, so nothing was pushed. Needs you in worktree .worktrees/frontend-675". It also can't use a branch you have checked out somewhere else. A closed PR's worktree is removed once everything in it is on GitHub.
 - **Claude runs:** headless `claude -p` runs on your Claude Code login (your plan's allowance), with a tool allowlist, and no Slack tokens or Anthropic API key, so nothing is billed to an API account. The page shows the tokens they used in the last 5 hours. Reviews are read-only. Addressing comments can edit and commit in the PR's repo only, and only acts on comments from people with write access. The bridge does all posting and pushing itself, never forced.
 - **GitHub:** every tracked PR is read in one GraphQL query every 5 seconds, slowing down to stay within half your hourly API allowance.
 - **State:** jobs are kept in memory. Reviews are saved in `~/.cache/nrf-pr-review/reports/`, the page's settings in `settings.json` and token counts in `usage.jsonl` there, so the bridge starts as you left it.
