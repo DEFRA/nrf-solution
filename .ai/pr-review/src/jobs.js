@@ -50,6 +50,7 @@ import { randomUUID } from 'node:crypto'
  * @property {import('./own-prs.js').PendingAddress} [pendingAddress] - Replies from addressing comments, waiting to be posted
  * @property {import('./own-prs.js').LastAddress} [lastAddress] - What the last run addressing comments did
  * @property {string} [addressError] - Why addressing comments, or posting the replies, failed
+ * @property {{ step: string, since: string }} [progress] - The step a job on one of your PRs (addressing comments, fixing checks, merging main in) has reached, such as Claude's latest tool call, and when the job started (ISO), for the review page
  * @property {{ name: string, reason: string, task: string }} [stuckWorktree] - One of your PRs' worktrees in a state the bridge won't touch (uncommitted changes, a merge in progress, commits not on GitHub): its name, relative to your nrf-solution checkout (e.g. .worktrees/frontend-675), for you or a coding agent to switch to, what's wrong, and what the bridge couldn't do (e.g. address comments)
  * @property {number[]} [handledComments] - Last comments of threads already addressed, so they aren't addressed again
  * @property {string[]} [handledReviews] - Feedback outside threads already addressed, keyed by own-prs' handledKey, so it isn't addressed again

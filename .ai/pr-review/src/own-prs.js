@@ -694,6 +694,7 @@ export function createOwnPullRequests({
    */
   async function checkOutAtHead({ job, branch, headSha }) {
     const { pr } = job
+    showStep({ id: job.id, step: 'Checking out the branch in its worktree' })
     const { path, headSha: startSha } = await workspace.checkOutBranch({
       pr,
       repoPath: await pathOf(pr),
@@ -707,6 +708,22 @@ export function createOwnPullRequests({
     }
     return { path, startSha }
   }
+
+  /**
+   * Shows the step a job on one of your PRs has reached on the review page,
+   * with when the job started.
+   * @param {{ id: string, step: string }} reached - The job, and the step
+   */
+  function showStep({ id, step }) {
+    const since = jobs.get(id)?.progress?.since ?? new Date().toISOString()
+    jobs.update({ id, progress: { step, since } })
+  }
+
+  /**
+   * @param {string} id - A job on one of your PRs
+   * @returns {import('./analysis-progress.js').OnStep} What to call with each step Claude takes for it
+   */
+  const stepsFor = (id) => (step) => showStep({ id, step })
 
   /**
    * Records why a job on one of your PRs failed. If its worktree needs you,
@@ -927,11 +944,22 @@ export function createOwnPullRequests({
     const { pr } = job
     const { branch, baseBranch: base, headSha } = view
     const { path, startSha } = await checkOutAtHead({ job, branch, headSha })
+    showStep({ id: job.id, step: `Merging ${base} in` })
     const conflicts = await workspace.mergeBase({ path, base })
     const { resolved, summary } =
       conflicts.length > 0
-        ? await resolveMerge({ pr, path, branch, base, conflicts })
+        ? await resolveMerge({
+            pr,
+            path,
+            branch,
+            base,
+            conflicts,
+            onStep: stepsFor(job.id)
+          })
         : { resolved: true, summary: `Merged ${base} in cleanly.` }
+    if (resolved) {
+      showStep({ id: job.id, step: 'Checking and pushing' })
+    }
     const pushedSha = resolved
       ? await workspace.pushBranch({ path, branch, startSha })
       : startSha
@@ -948,16 +976,17 @@ export function createOwnPullRequests({
   /**
    * Has Claude resolve a merge's conflicts and commit it, checking it left no
    * conflict markers behind.
-   * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, base: string, conflicts: string[] }} merge - The PR, where it's checked out, its branch and base branch, and the files that conflict
+   * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, base: string, conflicts: string[], onStep: import('./analysis-progress.js').OnStep }} merge - The PR, where it's checked out, its branch and base branch, the files that conflict, and what to call with each step Claude takes
    * @returns {Promise<{ resolved: boolean, summary: string }>} Whether the merge was committed, and how or why not
    */
-  async function resolveMerge({ pr, path, branch, base, conflicts }) {
+  async function resolveMerge({ pr, path, branch, base, conflicts, onStep }) {
     logger.info(`Resolving ${conflicts.length} conflicts on ${pr.url}`)
     const { resolved, summary } = await resolve({
       pr,
       path,
       branch,
       base,
+      onStep,
       files: conflicts
     })
     if (resolved) {
@@ -1011,7 +1040,7 @@ export function createOwnPullRequests({
       logger.error(`Bringing ${pr.url} up to date failed`, error)
       recordFailure({ id, field: 'branchUpdateError', error })
     } finally {
-      jobs.update({ id, branchUpdating: undefined })
+      jobs.update({ id, branchUpdating: undefined, progress: undefined })
     }
   }
 
@@ -1130,8 +1159,10 @@ export function createOwnPullRequests({
       headSha,
       problems,
       dependsOn: view.dependsOn ?? [],
-      related
+      related,
+      onStep: stepsFor(job.id)
     })
+    showStep({ id: job.id, step: 'Checking and pushing' })
     return pushChecksFix({
       job,
       view,
@@ -1254,7 +1285,7 @@ export function createOwnPullRequests({
       logger.error(`Fixing the failed checks on ${pr.url} failed`, error)
       recordFailure({ id, field: 'checksFixError', error })
     } finally {
-      jobs.update({ id, checksFixing: undefined })
+      jobs.update({ id, checksFixing: undefined, progress: undefined })
     }
   }
 
@@ -1307,8 +1338,10 @@ export function createOwnPullRequests({
       path,
       branch,
       headSha: startSha,
-      ...waiting
+      ...waiting,
+      onStep: stepsFor(job.id)
     })
+    showStep({ id: job.id, step: 'Checking and pushing' })
     const headSha = await workspace.pushBranch({ path, branch, startSha })
     return pendingFrom({ result, waiting, startSha, headSha, myLogin })
   }
@@ -1329,7 +1362,7 @@ export function createOwnPullRequests({
       recordFailure({ id, field: 'addressError', error })
       return
     } finally {
-      jobs.update({ id, addressing: undefined })
+      jobs.update({ id, addressing: undefined, progress: undefined })
     }
     if (!pending) {
       logger.info(`No comments waiting to be addressed on ${pr.url}`)

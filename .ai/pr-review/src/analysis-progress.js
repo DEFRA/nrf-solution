@@ -19,6 +19,22 @@ import { isAbsolute, relative } from 'node:path'
  * @property {{ type?: string, content_block?: ContentBlock }} [event] - The part, for a stream event: 'content_block_start' when a block begins
  */
 
+/**
+ * @typedef {(step: string) => void} OnStep - What to call with each step a run takes, to show its progress
+ */
+
+/**
+ * The output arguments for a run whose steps are shown: each event streamed
+ * as the model takes it, including when it starts thinking or writing
+ * between tool calls. Its result is the last line.
+ */
+export const STREAMED_OUTPUT = [
+  '--output-format',
+  'stream-json',
+  '--verbose',
+  '--include-partial-messages'
+]
+
 /** Said when the model starts its answer: the longest quiet stretch. */
 const WRITING_UP = 'Writing up…'
 
@@ -66,6 +82,11 @@ function describeTool({ tool: { name, input = {} }, cwd }) {
         : `Searching for "${input.pattern}"`
     case 'Glob':
       return `Listing ${input.pattern}`
+    case 'Edit':
+    case 'MultiEdit':
+      return `Editing ${pathOf(input.file_path)}`
+    case 'Write':
+      return `Writing ${pathOf(input.file_path)}`
     case 'Bash':
       return `Running ${(input.command ?? '').replaceAll(cwd, '.')}`
     case 'StructuredOutput':
@@ -119,7 +140,7 @@ export function stepsOf({ event, cwd }) {
 /**
  * Reads claude --output-format stream-json output as it arrives, and says
  * each step the model takes.
- * @param {{ cwd: string, onStep: (step: string) => void }} reader - The folder the run is in, and what to call with each step
+ * @param {{ cwd: string, onStep: OnStep }} reader - The folder the run is in, and what to call with each step
  * @returns {(chunk: string) => void} What to call with each chunk of stdout
  */
 export const progressReader = ({ cwd, onStep }) =>

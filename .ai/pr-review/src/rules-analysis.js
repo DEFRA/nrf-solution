@@ -354,7 +354,7 @@ const ANALYSIS_TOOLS = [
  * workspace's checkout of main (latest rules), and saves the analysis
  * for someone to apply. Uses the workspace, so the bridge queues it with
  * reviews.
- * @param {{ now?: Date, logger?: Pick<import('./types.js').Logger, 'warn'>, onStep?: (step: string) => void }} [options] - The time now, where to report problems it works around, and what to call with each step it takes
+ * @param {{ now?: Date, logger?: Pick<import('./types.js').Logger, 'warn'>, onStep?: import('./analysis-progress.js').OnStep }} [options] - The time now, where to report problems it works around, and what to call with each step it takes
  * @returns {Promise<RulesAnalysis>} The analysis
  */
 export async function analyseRules({
@@ -415,7 +415,7 @@ async function checkOutLatestMain({ cwd }) {
 /**
  * The analysis prompt: the collated patterns, each counted since its rule
  * last changed, with the rules' history and the last applied changes' effect.
- * @param {{ insights: Insights, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'>, onStep: (step: string) => void }} analysis - The findings, reviews, patterns and outcomes, the workspace's checkout, where to report problems it works around, and what to call with each step
+ * @param {{ insights: Insights, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} analysis - The findings, reviews, patterns and outcomes, the workspace's checkout, where to report problems it works around, and what to call with each step
  * @returns {Promise<string>} The prompt
  */
 async function analysisPrompt({ insights, cwd, logger, onStep }) {

@@ -1,4 +1,4 @@
-import { progressReader } from './analysis-progress.js'
+import { STREAMED_OUTPUT, progressReader } from './analysis-progress.js'
 import { resultOf, runClaudeCode } from './claude.js'
 import { config } from './config.js'
 
@@ -29,19 +29,14 @@ export function modelFailure(failure) {
 /**
  * Runs the model unattended on a prompt, saying each step it takes, and
  * returns its answer in the shape a JSON schema gives.
- * @param {{ prompt: string, cwd: string, schema: Record<string, unknown>, tools: string[], onStep: (step: string) => void, run?: typeof import('./run.js').run }} ask - The prompt, the folder to run in, the answer's schema, the tools it may use (as --allowedTools takes them), what to call with each step it takes, and how to run commands
+ * @param {{ prompt: string, cwd: string, schema: Record<string, unknown>, tools: string[], onStep: import('./analysis-progress.js').OnStep, run?: typeof import('./run.js').run }} ask - The prompt, the folder to run in, the answer's schema, the tools it may use (as --allowedTools takes them), what to call with each step it takes, and how to run commands
  * @returns {Promise<any>} Its answer
  */
 export async function askModel({ prompt, cwd, schema, tools, onStep, run }) {
   const stdout = await runClaudeCode({
     args: [
       '--print',
-      // Streams each step as the model takes it, for the page to show.
-      '--output-format',
-      'stream-json',
-      '--verbose',
-      // Also when it starts thinking or writing, between tool calls.
-      '--include-partial-messages',
+      ...STREAMED_OUTPUT,
       '--json-schema',
       JSON.stringify(schema),
       '--no-session-persistence',
