@@ -221,6 +221,22 @@ function withoutSecondFromRepo({ dependsOn, urls }) {
   })
 }
 
+/**
+ * The repos whose PRs can be Depends-On: the running services and journey
+ * tests, deployed together for the journey tests. An nrf-library change
+ * reaches a repo through a tagged version in package.json instead, and
+ * nrf-solution isn't deployed.
+ */
+const DEPENDS_ON_REPOS = new Set(
+  [
+    'nrf-frontend',
+    'nrf-backend',
+    'nrf-impact-assessor',
+    'nrf-admin-frontend',
+    'nrf-journey-tests'
+  ].map((repo) => `defra/${repo}`)
+)
+
 /** The CI job that runs the journey tests, which check Depends-On PRs out. */
 const JOURNEY_TESTS = /journey tests/i
 
@@ -1432,11 +1448,11 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Adds the Depends-On lines the fix asked for, only for PRs it was offered,
-   * so a log can't get it to link anything else, and never a second PR from
-   * one repo, which CI can't check out (see withoutSecondFromRepo). A push
-   * runs every check again; otherwise the failed jobs are re-run to pick up
-   * the PRs now depended on.
+   * Adds the Depends-On lines the fix asked for, only for PRs it was offered
+   * in DEPENDS_ON_REPOS, so a log can't get it to link anything else, and
+   * never a second PR from one repo, which CI can't check out (see
+   * withoutSecondFromRepo). A push runs every check again; otherwise the
+   * failed jobs are re-run to pick up the PRs now depended on.
    * @param {{ pr: import('./types.js').PullRequest, view: import('./github-reviews.js').PullRequestView, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[], pushed: boolean }} fix - The PR, how GitHub has it, the fix's result, the PRs it was offered, the problems it was given, and whether it pushed
    * @returns {Promise<string[]>} The PRs now depended on
    */
@@ -1448,7 +1464,11 @@ export function createOwnPullRequests({
     problems,
     pushed
   }) {
-    const offered = new Set(related.map(({ url }) => url))
+    const offered = new Set(
+      related
+        .map(({ url }) => url)
+        .filter((url) => DEPENDS_ON_REPOS.has(repoOf(url)))
+    )
     const dependsOnAdded = withoutSecondFromRepo({
       dependsOn: view.dependsOn ?? [],
       urls: (result.dependsOn ?? []).filter(

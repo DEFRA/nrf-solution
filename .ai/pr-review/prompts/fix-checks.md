@@ -22,7 +22,7 @@ For a failed check, work out from its log what failed, reproduce it locally with
 
 Journey tests run the PR against `main` of the other repos (backend, impact assessor, journey tests) unless its description depends on a PR in them. When journey tests fail, read the failing tests in `journey-tests/` and the PRs above (`gh pr diff <url>`) to work out why:
 
-- The PR relies on a change in one of the PRs above that it doesn't depend on yet, such as a new backend endpoint, or journey tests updated for a changed page: put that PR's URL in `dependsOn` and the journey test's `id` in `fixed`. The bridge adds the Depends-On and runs the tests again. Only use PRs listed above.
+- The PR relies on a change in one of the PRs above that it doesn't depend on yet, such as a new backend endpoint, or journey tests updated for a changed page: put that PR's URL in `dependsOn` and the journey test's `id` in `fixed`. The bridge adds the Depends-On and runs the tests again. Only use PRs listed above, and only in nrf-frontend, nrf-backend, nrf-impact-assessor, nrf-admin-frontend or nrf-journey-tests: an nrf-library change reaches a repo through a tagged version in `package.json`, never a Depends-On.
 - The PR's code broke the journey: fix the code here.
 - The journey tests need changing for what the PR does, and no PR above changes them: you can't change `journey-tests/` here. Put it under `notFixed`, saying which test and what it should now expect.
 
