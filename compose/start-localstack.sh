@@ -25,6 +25,21 @@ awslocal s3api put-bucket-notification-configuration \
   --notification-configuration '{"QueueConfigurations":[{"QueueArn":"arn:aws:sqs:eu-west-2:000000000000:mock-clamav","Events":["s3:ObjectCreated:*"]}]}' \
   --region eu-west-2
 
+echo "[INIT SCRIPT] Creating the cdp-uploader session table" >&2
+
+# cdp-uploader keeps its sessions in DynamoDB and does not create the table
+# itself. On a restart this reports "Table already exists" and the script continues.
+awslocal dynamodb create-table \
+  --table-name cdp-uploader-session \
+  --attribute-definitions AttributeName=id,AttributeType=S \
+  --key-schema AttributeName=id,KeyType=HASH \
+  --provisioned-throughput ReadCapacityUnits=1,WriteCapacityUnits=1 \
+  --region eu-west-2
+awslocal dynamodb update-time-to-live \
+  --table-name cdp-uploader-session \
+  --time-to-live-specification Enabled=true,AttributeName=expiresAt \
+  --region eu-west-2
+
 echo "[INIT SCRIPT] Creating SNS topics" >&2
 
 # Topic name uses underscores — matches SNS_TOPIC_ARN_QUOTE_ESTIMATE_REQUEST in nrf-backend env
