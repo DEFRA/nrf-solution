@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { appendFile, mkdir, readFile, rename, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 
 import { config } from './config.js'
 import { run, withoutSlackTokens } from './run.js'
@@ -288,20 +288,217 @@ export async function checkOutPullRequests(targets) {
 }
 
 /**
- * Checks out one of your PRs on its real branch, so commits made to address
- * comments can be pushed back to it. nrf-solution moves to main first (or to
- * the branch itself, for an nrf-solution PR), so the run uses the current
- * rules and skills.
- * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string }} checkout - The PR, where its repo lives in nrf-solution, and its head branch
+ * Where a repo is on disk: your PRs' worktrees are given by their full path,
+ * and anything else is in the bridge's workspace.
+ * @param {string} path - A full path, or one relative to the workspace
+ * @returns {string} The full path
+ */
+const repoDirOf = (path) =>
+  isAbsolute(path) ? path : join(config.workspaceDir, path)
+
+/** Why nothing was pushed when Claude stopped with its changes not committed. */
+const UNCOMMITTED = "Claude didn't commit its changes, so nothing was pushed"
+
+/**
+ * Raised when one of your PRs' worktrees is in a state the bridge won't
+ * touch, so you need to step in: it names the worktree, to switch to.
+ */
+// A class, as extending Error is the only way to keep a stack trace and instanceof.
+export class WorktreeNeedsYou extends Error {
+  /**
+   * @param {{ worktree: string, reason: string }} stuck - The worktree, relative to your nrf-solution checkout (e.g. .worktrees/frontend-675), and what's wrong, as a clause: "it has uncommitted changes"
+   */
+  constructor({ worktree, reason }) {
+    super(`${reason}, in ${worktree}`)
+    this.name = 'WorktreeNeedsYou'
+    this.worktree = worktree
+    this.reason = reason
+  }
+}
+
+/**
+ * @param {string} dir - A worktree's full path
+ * @returns {string} Its name, relative to your nrf-solution checkout
+ */
+const worktreeName = (dir) => {
+  // git gives real paths, so a symlinked folder (/tmp on macOS) still matches.
+  const real = (path) => (existsSync(path) ? realpathSync(path) : path)
+  return relative(real(config.solutionDir), real(dir)) || '.'
+}
+
+/**
+ * Where one of your PRs is worked on: .worktrees/<repo folder>-<number> in
+ * your nrf-solution checkout, as you'd name one yourself.
+ * @param {{ pr: import('./types.js').PullRequest, repoPath: string }} pr - The PR, and its repo's submodule path
+ * @returns {string} The worktree's full path
+ */
+const ownWorktreeDir = ({ pr, repoPath }) =>
+  join(
+    config.solutionDir,
+    '.worktrees',
+    `${repoPath === SOLUTION_PATH ? SOLUTION_REPO : basename(repoPath)}-${pr.number}`
+  )
+
+/**
+ * @param {string} path - A submodule path, or SOLUTION_PATH
+ * @returns {string} Where that repo is in your nrf-solution checkout
+ */
+const yourRepoDir = (path) =>
+  path === SOLUTION_PATH ? config.solutionDir : join(config.solutionDir, path)
+
+/**
+ * @param {{ repoDir: string, branch: string }} lookup - A repo, and a branch
+ * @returns {Promise<string | undefined>} Where the branch is checked out, if anywhere
+ */
+async function checkedOutAt({ repoDir, branch }) {
+  const list = await git({
+    cwd: repoDir,
+    args: ['worktree', 'list', '--porcelain']
+  })
+  return list
+    .split('\n\n')
+    .map((entry) => ({
+      dir: entry.match(/^worktree (.+)$/m)?.[1],
+      ref: entry.match(/^branch (.+)$/m)?.[1]
+    }))
+    .find(({ ref }) => ref === `refs/heads/${branch}`)?.dir
+}
+
+/**
+ * Why a worktree can't be brought up to date unattended, if it can't: changes
+ * not committed (including a merge in progress), or commits not on GitHub.
+ * @param {{ dir: string, branch: string }} worktree - The worktree, and its branch
+ * @returns {Promise<string | undefined>} The reason, or undefined if it's safe
+ */
+async function whyNotSafe({ dir, branch }) {
+  const uncommitted = (
+    await git({ cwd: dir, args: ['status', '--porcelain'] })
+  ).trim()
+  if (uncommitted) {
+    return 'it has uncommitted changes'
+  }
+  const ahead = Number(
+    (
+      await git({
+        cwd: dir,
+        args: ['rev-list', '--count', `origin/${branch}..HEAD`]
+      })
+    ).trim()
+  )
+  return ahead > 0
+    ? `it has ${ahead} commit${ahead === 1 ? '' : 's'} not on GitHub`
+    : undefined
+}
+
+/**
+ * Refuses a submodule folder that isn't a repo of its own (not initialised),
+ * where git would otherwise fall through to nrf-solution itself.
+ * @param {string} repoDir - The repo's folder in your nrf-solution checkout
+ */
+async function refuseUninitialised(repoDir) {
+  const top = existsSync(repoDir)
+    ? (
+        await git({ cwd: repoDir, args: ['rev-parse', '--show-toplevel'] })
+      ).trim()
+    : ''
+  if (!top || realpathSync(top) !== realpathSync(repoDir)) {
+    throw new WorktreeNeedsYou({
+      worktree: worktreeName(repoDir),
+      reason: "this submodule isn't set up; run git submodule update --init"
+    })
+  }
+}
+
+/**
+ * Adds a worktree for a branch: on your local branch if you have one, or a
+ * new one tracking GitHub's. Refused if the branch is checked out elsewhere,
+ * since git allows it in one place only.
+ * @param {{ repoDir: string, dir: string, branch: string }} add - Your repo, the worktree's path, and the branch
+ */
+async function addWorktree({ repoDir, dir, branch }) {
+  const holder = await checkedOutAt({ repoDir, branch })
+  if (holder) {
+    throw new WorktreeNeedsYou({
+      worktree: worktreeName(holder),
+      reason: `${branch} is checked out here, so the bridge can't use it; switch this checkout to another branch`
+    })
+  }
+  const hasLocal = await git({
+    cwd: repoDir,
+    args: ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]
+  }).then(
+    () => true,
+    () => false
+  )
+  await git({
+    cwd: repoDir,
+    args: hasLocal
+      ? ['worktree', 'add', dir, branch]
+      : ['worktree', 'add', '--track', '-b', branch, dir, `origin/${branch}`]
+  })
+}
+
+/**
+ * Checks out one of your PRs on its real branch, in its worktree in your
+ * nrf-solution checkout (added the first time), and brings it up to date
+ * with GitHub. The workspace moves to main, for the rules and skills Claude
+ * runs with. A worktree with uncommitted changes, a merge in progress or
+ * commits not on GitHub is left alone for you, so nothing is lost. A repo
+ * that isn't an nrf-solution submodule is checked out in the workspace.
+ * @param {{ pr: import('./types.js').PullRequest, repoPath: string, branch: string }} checkout - The PR, its repo's path in nrf-solution (from the repo locator), and its head branch
+ * @returns {Promise<{ path: string, headSha: string }>} Where it's checked out, and the branch's head commit SHA
+ */
+export async function checkOutBranch({ pr, repoPath, branch }) {
+  // Claude runs in the workspace, so it uses main's rules and skills.
+  await checkOutSolution(undefined)
+  if (repoPath.startsWith(OTHER_REPOS_DIR)) {
+    return {
+      path: repoPath,
+      headSha: await checkOutInWorkspace({ path: repoPath, branch })
+    }
+  }
+  const repoDir = yourRepoDir(repoPath)
+  const dir = ownWorktreeDir({ pr, repoPath })
+  await refuseUninitialised(repoDir)
+  await git({
+    cwd: repoDir,
+    args: [
+      'fetch',
+      'origin',
+      `+refs/heads/${branch}:refs/remotes/origin/${branch}`
+    ]
+  })
+  await fetchMain(repoDir)
+  if (!existsSync(dir)) {
+    await addWorktree({ repoDir, dir, branch })
+  }
+  const stuck = (reason) =>
+    new WorktreeNeedsYou({ worktree: worktreeName(dir), reason })
+  const current = (
+    await git({ cwd: dir, args: ['branch', '--show-current'] })
+  ).trim()
+  if (current !== branch) {
+    throw stuck(`it's on ${current || 'no branch'}, not ${branch}`)
+  }
+  const reason = await whyNotSafe({ dir, branch })
+  if (reason) {
+    throw stuck(reason)
+  }
+  await git({ cwd: dir, args: ['merge', '--ff-only', `origin/${branch}`] })
+  return {
+    path: dir,
+    headSha: (await git({ cwd: dir, args: ['rev-parse', 'HEAD'] })).trim()
+  }
+}
+
+/**
+ * Checks a branch out in the bridge's workspace, for a repo you have no
+ * checkout of: one that isn't an nrf-solution submodule.
+ * @param {{ path: string, branch: string }} checkout - Where the repo is in the workspace, and the branch
  * @returns {Promise<string>} The branch's head commit SHA
  */
-export async function checkOutBranch({ pr, path, branch }) {
-  const workspace = config.workspaceDir
-  await rm(join(workspace, WORKTREES_DIR), { recursive: true, force: true })
-  if (path !== SOLUTION_PATH) {
-    await checkOutSolution(undefined)
-  }
-  const repoDir = join(workspace, path)
+async function checkOutInWorkspace({ path, branch }) {
+  const repoDir = join(config.workspaceDir, path)
   await git({
     cwd: repoDir,
     args: [
@@ -316,13 +513,34 @@ export async function checkOutBranch({ pr, path, branch }) {
     args: ['checkout', '--force', '-B', branch, `origin/${branch}`]
   })
   await git({ cwd: repoDir, args: ['clean', '-fd'] })
-  if (path === SOLUTION_PATH) {
-    await git({
-      cwd: workspace,
-      args: ['submodule', 'update', '--init', '--force']
-    })
-  }
   return (await git({ cwd: repoDir, args: ['rev-parse', 'HEAD'] })).trim()
+}
+
+/**
+ * Removes a closed PR's worktree, unless it holds work that isn't on GitHub:
+ * uncommitted changes, or commits no remote branch has.
+ * @param {{ pr: import('./types.js').PullRequest, repoPath: string }} closed - The PR, and its repo's path in nrf-solution
+ * @returns {Promise<string | undefined>} Why it was kept, if it was
+ */
+export async function removeOwnWorktree({ pr, repoPath }) {
+  const dir = ownWorktreeDir({ pr, repoPath })
+  if (repoPath.startsWith(OTHER_REPOS_DIR) || !existsSync(dir)) {
+    return undefined
+  }
+  const uncommitted = (
+    await git({ cwd: dir, args: ['status', '--porcelain'] })
+  ).trim()
+  const onGitHub = (
+    await git({ cwd: dir, args: ['branch', '-r', '--contains', 'HEAD'] })
+  ).trim()
+  if (uncommitted || !onGitHub) {
+    return `${worktreeName(dir)} has work not on GitHub, so it was kept`
+  }
+  await git({
+    cwd: yourRepoDir(repoPath),
+    args: ['worktree', 'remove', dir]
+  })
+  return undefined
 }
 
 /**
@@ -332,7 +550,7 @@ export async function checkOutBranch({ pr, path, branch }) {
  * @returns {Promise<string[]>} The files that conflict, none if it merged cleanly
  */
 export async function mergeBase({ path, base }) {
-  const repoDir = join(config.workspaceDir, path)
+  const repoDir = repoDirOf(path)
   await git({
     cwd: repoDir,
     args: ['fetch', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`]
@@ -363,7 +581,7 @@ export async function mergeBase({ path, base }) {
  * @returns {Promise<string[]>} The files, as path:line
  */
 export async function conflictMarkers({ path }) {
-  const repoDir = join(config.workspaceDir, path)
+  const repoDir = repoDirOf(path)
   try {
     const found = await git({
       cwd: repoDir,
@@ -388,14 +606,18 @@ export async function conflictMarkers({ path }) {
  * @returns {Promise<string>} The branch's head commit now: startSha if there was nothing to push
  */
 export async function pushBranch({ path, branch, startSha }) {
-  const repoDir = join(config.workspaceDir, path)
+  const repoDir = repoDirOf(path)
   const uncommitted = (
     await git({ cwd: repoDir, args: ['status', '--porcelain'] })
   ).trim()
+  if (uncommitted && isAbsolute(path)) {
+    throw new WorktreeNeedsYou({
+      worktree: worktreeName(path),
+      reason: UNCOMMITTED
+    })
+  }
   if (uncommitted) {
-    throw new Error(
-      `Changes were left uncommitted in ${path}, so nothing was pushed:\n${uncommitted.slice(0, 300)}`
-    )
+    throw new Error(`${UNCOMMITTED[0].toUpperCase()}${UNCOMMITTED.slice(1)}`)
   }
   const headSha = (
     await git({ cwd: repoDir, args: ['rev-parse', 'HEAD'] })
@@ -404,6 +626,14 @@ export async function pushBranch({ path, branch, startSha }) {
     await git({
       cwd: repoDir,
       args: ['push', 'origin', `HEAD:refs/heads/${branch}`]
+    }).catch((error) => {
+      // Its commits stay in your worktree, which later runs leave alone.
+      throw isAbsolute(path)
+        ? new WorktreeNeedsYou({
+            worktree: worktreeName(path),
+            reason: 'GitHub refused the push, perhaps as someone pushed since'
+          })
+        : error
     })
   }
   return headSha

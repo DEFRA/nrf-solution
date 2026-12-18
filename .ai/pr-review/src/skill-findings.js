@@ -8,6 +8,7 @@ import { findPullRequests } from './pr-links.js'
  * @property {string} ref - The PR (e.g. nrf-frontend#665) or branch (e.g. nrf-frontend@NRF2-123-quote-email) reviewed
  * @property {import('./insights.js').Stage} stage - pr for a PR, coding for a branch
  * @property {string} headSha - The commit reviewed
+ * @property {import('./types.js').PullRequest | null} pullRequest - The PR reviewed, if it was one
  * @property {import('./types.js').Finding[]} findings - What it found, classified
  */
 
@@ -71,6 +72,7 @@ export function parseSkillReview({ json, owner }) {
       ref: pullRequest ? prRefOf(pullRequest) : branchRefOf({ repo, branch }),
       stage: pullRequest ? 'pr' : 'coding',
       headSha,
+      pullRequest: pullRequest ?? null,
       findings
     },
     problems: []

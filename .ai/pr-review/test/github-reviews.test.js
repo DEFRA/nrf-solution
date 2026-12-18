@@ -3,15 +3,19 @@ import { describe, it, mock } from 'node:test'
 
 import {
   AGENT_REVIEW_PREFIX,
+  decisionTag,
+  feedbackMarker,
   isReviewedByYou,
   peerReviews,
   searchTrackedPullRequests,
-  summaryReviews,
+  readFeedback,
   toPullRequestView,
   withOpenThreads
 } from '../src/github-reviews.js'
 import {
   approvalComment,
+  botLogin,
+  commentUrl,
   findingsSummaryBody,
   frontendRepo,
   headSha,
@@ -496,7 +500,7 @@ describe('searchTrackedPullRequests', () => {
   })
 })
 
-describe('summaryReviews', () => {
+describe('readFeedback', () => {
   const reviewedAt = reviewSubmittedAt
   const later = '2026-12-15T11:00:00Z'
   const findingsReview = {
@@ -508,9 +512,10 @@ describe('summaryReviews', () => {
   }
 
   it('lists a review with numbered findings as open, with their numbers', () => {
-    assert.deepEqual(summaryReviews({ reviews: [findingsReview], author }), [
+    assert.deepEqual(readFeedback({ reviews: [findingsReview], author }), [
       {
         id: 'R1',
+        kind: 'review',
         reviewer: reviewerLogin,
         submittedAt: reviewedAt,
         body: findingsSummaryBody,
@@ -522,7 +527,7 @@ describe('summaryReviews', () => {
 
   it("is replied to once the PR's author tags the reviewer in its conversation after it", () => {
     const answer = `@${reviewerLogin}, on your review:`
-    const [found] = summaryReviews({
+    const [found] = readFeedback({
       reviews: [findingsReview],
       conversation: [
         { author: { login: reviewerLogin }, body: answer, createdAt: later },
@@ -540,31 +545,83 @@ describe('summaryReviews', () => {
     assert.equal(found.answer, answer)
   })
 
-  it("matches each of a reviewer's reviews with its own answer", () => {
-    const secondReviewAt = '2026-12-15T12:00:00Z'
-    const firstAnswer = `@${reviewerLogin}, on your first review`
-    const found = summaryReviews({
+  it("matches each of a reviewer's reviews with the bridge's answer marked for it", () => {
+    const answerFor = (id) => ({
+      author: { login: author },
+      body: `@${reviewerLogin}, on your review:\n\n${feedbackMarker(id)}`,
+      createdAt: '2026-12-15T13:00:00Z'
+    })
+    const found = readFeedback({
       reviews: [
         findingsReview,
-        { ...findingsReview, id: 'R2', submittedAt: secondReviewAt }
+        { ...findingsReview, id: 'R2', submittedAt: '2026-12-15T12:00:00Z' }
       ],
+      conversation: [answerFor('R2'), answerFor('R1')],
+      author
+    })
+
+    assert.deepEqual(
+      found.map(({ answer }) => answer),
+      [answerFor('R1').body, answerFor('R2').body]
+    )
+  })
+
+  it('reads a conversation comment as feedback, one point per numbered heading', () => {
+    const comment = {
+      id: 'C1',
+      author: { login: reviewerLogin },
+      body: '## 1. Capacity\n\n1. Step one\n2. Step two\n\n## 2. Boundary',
+      createdAt: later,
+      url: commentUrl
+    }
+
+    const [found] = readFeedback({
+      reviews: [],
+      conversation: [comment],
+      author
+    })
+
+    assert.deepEqual(
+      {
+        kind: found.kind,
+        url: found.url,
+        findings: found.findings,
+        status: found.status
+      },
+      { kind: 'comment', url: comment.url, findings: [1, 2], status: 'open' }
+    )
+  })
+
+  it("reads a comment with no numbered headings as one point, and leaves out the author's, bots' and your agent's", () => {
+    const comment = ({ login, body = 'Should this check the owner?' }) => ({
+      id: `C-${login}`,
+      author: { login },
+      body,
+      createdAt: later
+    })
+
+    const found = readFeedback({
+      reviews: [],
       conversation: [
-        { author: { login: author }, body: firstAnswer, createdAt: later },
-        {
-          author: { login: author },
-          body: `@${reviewerLogin}, on your second review`,
-          createdAt: '2026-12-15T13:00:00Z'
-        }
+        comment({ login: reviewerLogin }),
+        comment({ login: author }),
+        comment({ login: 'sonarqubecloud[bot]' }),
+        comment({
+          login: otherReviewerLogin,
+          body: '🤖 Review agent: nothing to raise'
+        })
       ],
       author
     })
 
-    assert.equal(found[0].answer, firstAnswer)
-    assert.match(found[1].answer, /second review/)
+    assert.deepEqual(
+      found.map(({ id, findings }) => ({ id, findings })),
+      [{ id: `C-${reviewerLogin}`, findings: [1] }]
+    )
   })
 
   it("isn't replied to by a comment from the author that doesn't tag the reviewer", () => {
-    const [found] = summaryReviews({
+    const [found] = readFeedback({
       reviews: [findingsReview],
       conversation: [
         { author: { login: author }, body: 'Merged main.', createdAt: later }
@@ -575,8 +632,150 @@ describe('summaryReviews', () => {
     assert.equal(found.status, 'open')
   })
 
+  it("is replied to by the author's own reply tagging the reviewer, even after the bridge's answer", () => {
+    const own = `@${reviewerLogin}, I'll leave point 2 for a later PR.`
+    const [found] = readFeedback({
+      reviews: [findingsReview],
+      conversation: [
+        {
+          author: { login: author },
+          body: `🤖 @${reviewerLogin}, on your review:\n\n1. Fixed.\n\n${feedbackMarker('R1')}`,
+          createdAt: later
+        },
+        {
+          author: { login: author },
+          body: own,
+          createdAt: '2026-12-15T12:00:00Z'
+        }
+      ],
+      author
+    })
+
+    assert.deepEqual(
+      { status: found.status, answer: found.answer },
+      { status: 'replied', answer: own }
+    )
+  })
+
+  it("is open again with the author's decision once they reply to the bridge's answer leaving points for them", () => {
+    const bridgeAnswer = {
+      author: { login: author },
+      body: [
+        `🤖 @${reviewerLogin}, on your review:`,
+        '',
+        '1. Fixed.',
+        `2. ${decisionTag(author)}which boundary should it use?`,
+        '',
+        feedbackMarker('R1')
+      ].join('\n'),
+      createdAt: later
+    }
+    const decision = {
+      id: 'C2',
+      author: { login: author },
+      body: '> which boundary should it use?\n\nUse the catchment boundary.',
+      createdAt: '2026-12-15T12:00:00Z'
+    }
+
+    const [found] = readFeedback({
+      reviews: [findingsReview],
+      conversation: [bridgeAnswer, decision],
+      author
+    })
+
+    assert.deepEqual(
+      {
+        status: found.status,
+        answer: found.answer,
+        decision: found.decision,
+        decisionId: found.decisionId,
+        decided: found.decided
+      },
+      {
+        status: 'open',
+        answer: bridgeAnswer.body,
+        decision: decision.body,
+        decisionId: decision.id,
+        decided: [2]
+      }
+    )
+  })
+
+  it("doesn't take a comment about another reviewer's points as a decision", () => {
+    const answerFor = ({ id, reviewer }) => ({
+      author: { login: author },
+      body: `🤖 @${reviewer}, on your review:\n\n${decisionTag(author)}which way?\n\n${feedbackMarker(id)}`,
+      createdAt: later
+    })
+    const decision = {
+      id: 'C3',
+      author: { login: author },
+      body: `@${otherReviewerLogin} go with option 2`,
+      createdAt: '2026-12-15T12:00:00Z'
+    }
+
+    const found = readFeedback({
+      reviews: [
+        findingsReview,
+        {
+          ...findingsReview,
+          id: 'R2',
+          author: { login: otherReviewerLogin }
+        }
+      ],
+      conversation: [
+        answerFor({ id: 'R1', reviewer: reviewerLogin }),
+        answerFor({ id: 'R2', reviewer: otherReviewerLogin }),
+        decision
+      ],
+      author
+    })
+
+    assert.deepEqual(
+      found.map(({ id, status, decision: text }) => ({ id, status, text })),
+      [
+        { id: 'R1', status: 'replied', text: undefined },
+        { id: 'R2', status: 'open', text: decision.body }
+      ]
+    )
+  })
+
+  it('settles a comment from someone whose latest review is an approval', () => {
+    const [found] = readFeedback({
+      reviews: [{ ...findingsReview, state: 'APPROVED', body: '' }],
+      conversation: [
+        {
+          id: 'C1',
+          author: { login: reviewerLogin },
+          body: 'Nice one.',
+          createdAt: later
+        }
+      ],
+      author
+    })
+
+    assert.equal(found.status, 'settled')
+  })
+
+  it('reads a comment whose numbered headings repeat as one point', () => {
+    const [found] = readFeedback({
+      reviews: [],
+      conversation: [
+        {
+          id: 'C1',
+          author: { login: reviewerLogin },
+          body: '## 1. Capacity\n\n## 1. Boundary',
+          createdAt: later
+        }
+      ],
+      author
+    })
+
+    assert.deepEqual(found.findings, [1])
+  })
+
   it("settles an approval's own findings", () => {
-    const [found] = summaryReviews({
+    const [found] = readFeedback({
       reviews: [{ ...findingsReview, state: 'APPROVED' }],
       author
     })
@@ -585,7 +784,7 @@ describe('summaryReviews', () => {
   })
 
   it('numbers findings by their place when two lists both start at 1', () => {
-    const [found] = summaryReviews({
+    const [found] = readFeedback({
       reviews: [
         { ...findingsReview, body: '1. **A**\n2. **B**\n\nNits:\n\n1. **C**' }
       ],
@@ -596,7 +795,7 @@ describe('summaryReviews', () => {
   })
 
   it('is settled once the reviewer approves after it', () => {
-    const [found] = summaryReviews({
+    const [found] = readFeedback({
       reviews: [
         findingsReview,
         {
@@ -620,10 +819,10 @@ describe('summaryReviews', () => {
         body: `${AGENT_REVIEW_PREFIX}\n\n${findingsSummaryBody}`
       },
       { ...findingsReview, author: { login: author } },
-      { ...findingsReview, author: { login: 'copilot[bot]' } },
+      { ...findingsReview, author: { login: botLogin } },
       { ...findingsReview, body: 'Looks fine.' }
     ]
 
-    assert.deepEqual(summaryReviews({ reviews, author }), [])
+    assert.deepEqual(readFeedback({ reviews, author }), [])
   })
 })

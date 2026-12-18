@@ -62,7 +62,7 @@ describe('pushBranch', () => {
 
     await assert.rejects(
       pushBranch({ path, branch, startSha }),
-      /left uncommitted.*stray\.txt/s
+      /didn't commit its changes, so nothing was pushed/
     )
     assert.equal(remoteHead(), startSha)
     await rm(join(repoDir, 'stray.txt'))

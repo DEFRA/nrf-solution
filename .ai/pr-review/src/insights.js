@@ -153,6 +153,49 @@ export const reviewRecord = ({ date, ref, stage, source, findings }) => ({
  */
 
 /**
+ * A finding left unposted because it repeats one already posted on the PR,
+ * by this review or another agent's: the same problem, so it's counted once,
+ * under the finding posted first.
+ * @typedef {object} RepeatRecord
+ * @property {string} findingId - The finding left unposted
+ * @property {string} repeatOf - The finding posted first, from its comment's marker
+ * @property {string} date - When it was found to repeat (YYYY-MM-DD)
+ * @property {string} pr - e.g. nrf-frontend#665
+ */
+
+/**
+ * @param {{ links: { findingId: string, repeatOf: string }[], pr: import('./types.js').PullRequest, date: string }} found - Each finding that repeats one posted before, the PR and the date
+ * @returns {RepeatRecord[]} Them as records, leaving out a finding that repeats its own earlier comment
+ */
+export const repeatRecords = ({ links, pr, date }) =>
+  links
+    .filter(({ findingId, repeatOf }) => findingId !== repeatOf)
+    .map(({ findingId, repeatOf }) => ({
+      findingId,
+      repeatOf,
+      date,
+      pr: prRefOf(pr)
+    }))
+
+/**
+ * Leaves out findings that repeat one posted before, when that one is
+ * recorded too. If it isn't (its reviewer never committed their insights),
+ * the repeat is the only record of the problem, so it's kept.
+ * @template {LoggedFinding} T
+ * @param {{ findings: T[], repeats: RepeatRecord[] }} logs - Every finding and repeat recorded
+ * @returns {T[]} The findings, each problem once
+ */
+export const withoutRepeatedFindings = ({ findings, repeats }) => {
+  const ids = new Set(findings.map(({ id }) => id))
+  const repeated = new Set(
+    repeats
+      .filter(({ repeatOf }) => ids.has(repeatOf))
+      .map(({ findingId }) => findingId)
+  )
+  return findings.filter(({ id }) => !repeated.has(id))
+}
+
+/**
  * @param {Date} date - A moment
  * @returns {string} Its local date (YYYY-MM-DD), as insights record dates
  */
@@ -206,6 +249,15 @@ export const invalidFields = (finding) =>
     .map(([name]) => name)
 
 /**
+ * What makes two findings the same problem on a PR or branch: the same file,
+ * category and rule.
+ * @param {Pick<FindingRecord, 'ref' | 'file' | 'category' | 'rule'>} finding - A finding
+ * @returns {string} Its key
+ */
+const sameProblemKey = ({ ref, file, category, rule }) =>
+  JSON.stringify([ref, file, category, rule])
+
+/**
  * Leaves out findings already recorded on the same PR or branch: the same
  * file, category and rule. The review skill runs again after fixes, so it
  * would otherwise count a problem it's still seeing once per run.
@@ -213,10 +265,24 @@ export const invalidFields = (finding) =>
  * @returns {FindingRecord[]} The new records not recorded before
  */
 export const unrecordedFindings = ({ records, existing }) => {
-  const keyOf = ({ ref, file, category, rule }) =>
-    JSON.stringify([ref, file, category, rule])
-  const seen = new Set(existing.map(keyOf))
-  return records.filter((record) => !seen.has(keyOf(record)))
+  const seen = new Set(existing.map(sameProblemKey))
+  return records.filter((record) => !seen.has(sameProblemKey(record)))
+}
+
+/**
+ * The ID each finding is recorded under: its own, or the earlier record's if
+ * the same problem was recorded before, so a comment marked with it is
+ * matched to the record that counts.
+ * @param {{ records: FindingRecord[], existing: LoggedFinding[] }} findings - The new records, and those already in the findings log
+ * @returns {string[]} The IDs, in the records' order
+ */
+export const recordedIds = ({ records, existing }) => {
+  const earlier = new Map(
+    existing.map((finding) => [sameProblemKey(finding), finding.id])
+  )
+  return records.map(
+    (record) => earlier.get(sameProblemKey(record)) ?? record.id
+  )
 }
 
 /**
@@ -327,7 +393,7 @@ export async function rulesVersionOf(rulesDir) {
 /**
  * Adds records to a JSON Lines file. The insights logs only ever grow, so
  * git can merge everyone's additions with a union merge.
- * @param {{ file: string, records: (LoggedFinding | OutcomeRecord | ReviewRecord | import('./rule-renames.js').RuleRename)[] }} append - The .jsonl file, and what to add
+ * @param {{ file: string, records: (LoggedFinding | OutcomeRecord | ReviewRecord | RepeatRecord | import('./rule-renames.js').RuleRename)[] }} append - The .jsonl file, and what to add
  */
 export async function appendRecords({ file, records }) {
   if (records.length > 0) {

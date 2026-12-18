@@ -17,7 +17,7 @@ const PULL_REQUEST_FIELDS = `
   reviewDecision mergeStateStatus createdAt
   author { login __typename }
   reviews(last: 100) { nodes { id author { login __typename } state body submittedAt commit { oid } } }
-  comments(last: 100) { nodes { author { login __typename } body createdAt url } }
+  comments(last: 100) { nodes { id author { login __typename } body createdAt url } }
   reviewThreads(first: ${MAX_THREADS}) {
     totalCount
     nodes {
@@ -46,7 +46,7 @@ const PULL_REQUEST_FIELDS = `
  * @property {string | null} mergeStateStatus - Whether it can be merged, such as CLEAN or BEHIND
  * @property {GraphqlAuthor} author - Who opened it
  * @property {{ nodes: Array<{ id: string, author: GraphqlAuthor, state: string, body: string, submittedAt: string, commit: { oid: string } | null }> }} reviews - Its last 100 reviews
- * @property {{ nodes: Array<{ author: GraphqlAuthor, body: string, createdAt: string, url: string }> }} comments - Its last 100 conversation comments
+ * @property {{ nodes: Array<{ id: string, author: GraphqlAuthor, body: string, createdAt: string, url: string }> }} comments - Its last 100 conversation comments
  * @property {{ totalCount: number, nodes: Array<import('./threads.js').GraphqlThread & { comments: { totalCount: number } }> }} reviewThreads - Its first review threads
  * @property {{ nodes: Array<{ commit: { statusCheckRollup: import('./checks.js').StatusCheckRollup | null } }> }} [commits] - Its head commit's checks
  */

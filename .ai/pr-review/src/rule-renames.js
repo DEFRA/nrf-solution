@@ -1,5 +1,5 @@
 import { config } from './config.js'
-import { readRecords, ruleFileOf } from './insights.js'
+import { readRecords, ruleFileOf, withoutRepeatedFindings } from './insights.js'
 
 /**
  * A rule that moved, was renamed, was merged into another or was dropped.
@@ -44,10 +44,13 @@ export const withCurrentRules = ({ findings, renames }) =>
       })
 
 /**
- * @returns {Promise<import('./insights.js').LoggedFinding[]>} Every finding saved, each citing its rule where it is now
+ * @returns {Promise<import('./insights.js').LoggedFinding[]>} Every finding saved, each problem once (leaving out repeats of a finding posted before), and each citing its rule where it is now
  */
 export const currentFindings = async () =>
   withCurrentRules({
-    findings: await readRecords(config.findingsFile),
+    findings: withoutRepeatedFindings({
+      findings: await readRecords(config.findingsFile),
+      repeats: await readRecords(config.repeatsFile)
+    }),
     renames: await readRecords(config.ruleRenamesFile)
   })

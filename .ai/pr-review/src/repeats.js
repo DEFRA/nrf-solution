@@ -1,4 +1,7 @@
+import { tmpdir } from 'node:os'
+
 import { config } from './config.js'
+import { findingIdOf } from './insights.js'
 import { loadPrompt } from './prompt.js'
 import { parseClaudeOutput } from './review.js'
 import { runClaudeCode } from './claude.js'
@@ -29,6 +32,7 @@ const REPEATS_SCHEMA = {
  * @property {string} author - GitHub login
  * @property {string} where - The file and line it's on, or where on the PR it is
  * @property {string} body - What it says, shortened
+ * @property {string | null} findingId - The finding it was posted from, read from its marker before it's shortened
  */
 
 /**
@@ -72,7 +76,8 @@ export async function fetchExistingComments({ pr, run = runCommand }) {
   ])
   return [...inline, ...reviews, ...conversation].map((comment) => ({
     ...comment,
-    body: comment.body.slice(0, MAX_COMMENT_CHARS)
+    body: comment.body.slice(0, MAX_COMMENT_CHARS),
+    findingId: findingIdOf(comment.body)
   }))
 }
 
@@ -94,7 +99,10 @@ const repeatsPrompt = ({ findings, comments }) =>
         2
       ),
       comments: JSON.stringify(
-        comments.map((comment, index) => ({ index, ...comment })),
+        comments.map(({ findingId, ...comment }, index) => ({
+          index,
+          ...comment
+        })),
         null,
         2
       )
@@ -128,7 +136,9 @@ export async function matchFindings({ findings, comments, run = runCommand }) {
       '--tools',
       ''
     ],
-    cwd: config.workspaceDir,
+    // It has no tools, so any folder will do; the bridge's workspace isn't
+    // there for a teammate running the review skill without the bridge.
+    cwd: tmpdir(),
     input: prompt,
     timeoutMs: config.repeatsTimeoutMs,
     run
@@ -144,31 +154,42 @@ export async function matchFindings({ findings, comments, run = runCommand }) {
 }
 
 /**
+ * @typedef {object} RepeatCheck
+ * @property {import('./types.js').Finding[]} toPost - The findings raising something new
+ * @property {import('./types.js').Finding[]} repeated - Those already raised
+ * @property {{ findingId: string, repeatOf: string }[]} links - Each repeat of a comment posted from a recorded finding, with that finding's ID, so the problem is counted once
+ */
+
+/**
  * Leaves out findings that someone has already raised on the PR, checked
  * against its comments as they are just before posting. If the check can't
  * run, every finding is kept: posting a repeat is better than losing a point.
  * @param {{ pr: import('./types.js').PullRequest, findings: import('./types.js').Finding[], logger: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand }} check - The PR, the findings, a logger, and how to run commands
- * @returns {Promise<{ toPost: import('./types.js').Finding[], repeated: import('./types.js').Finding[] }>} The findings to post, and those already raised
+ * @returns {Promise<RepeatCheck>} The findings to post, those already raised, and the recorded findings they repeat
  */
 export async function withoutRepeats({ pr, findings, logger, run }) {
+  const none = { toPost: findings, repeated: [], links: [] }
   try {
     const comments = await fetchExistingComments({ pr, run })
     if (comments.length === 0) {
-      return { toPost: findings, repeated: [] }
+      return none
     }
-    const repeats = new Set(
-      (await matchFindings({ findings, comments, run })).map(
-        ({ index }) => index
-      )
-    )
+    const repeats = await matchFindings({ findings, comments, run })
+    const repeated = new Set(repeats.map(({ index }) => index))
     return {
-      toPost: findings.filter((_, index) => !repeats.has(index)),
-      repeated: findings.filter((_, index) => repeats.has(index))
+      toPost: findings.filter((_, index) => !repeated.has(index)),
+      repeated: findings.filter((_, index) => repeated.has(index)),
+      links: repeats
+        .map(({ index, comment }) => ({
+          findingId: findings[index].id,
+          repeatOf: comments[comment].findingId
+        }))
+        .filter(({ findingId, repeatOf }) => findingId && repeatOf)
     }
   } catch (error) {
     logger.warn(
       `Couldn't check ${pr.url} for comments already raised, so posting every finding: ${error.message}`
     )
-    return { toPost: findings, repeated: [] }
+    return none
   }
 }

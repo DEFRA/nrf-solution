@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
 import { config } from '../src/config.js'
 import {
+  WorktreeNeedsYou,
+  checkOutBranch,
   conflictMarkers,
   mergeBase,
-  parseSubmodules
+  parseSubmodules,
+  pushBranch,
+  removeOwnWorktree
 } from '../src/workspace.js'
 import {
   conflictFile,
   frontendPath,
   frontendRepo,
+  pullRequest,
   pythonRepoPath
 } from './fixtures.js'
 
@@ -107,5 +112,117 @@ describe('mergeBase and conflictMarkers', () => {
       'a.js:1',
       'a.js:5'
     ])
+  })
+})
+
+describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
+  let root
+  let originals
+  let yours
+  let pusher
+  const sh = ({ cwd, args }) =>
+    execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim()
+  const identify = (repo) => {
+    sh({ cwd: repo, args: ['config', 'user.name', 'Test'] })
+    sh({ cwd: repo, args: ['config', 'user.email', 'test@example.com'] })
+  }
+  const pr = { ...pullRequest, number: 675 }
+  const branch = 'feature'
+  const worktree = `.worktrees/${frontendPath}-${pr.number}`
+  const checkOut = () => checkOutBranch({ pr, repoPath: frontendPath, branch })
+  const pushFromElsewhere = (text) => {
+    writeFileSync(join(pusher, conflictFile), text)
+    sh({ cwd: pusher, args: ['commit', '-am', text] })
+    sh({ cwd: pusher, args: ['push', 'origin', branch] })
+  }
+  const needsYou = (reason) => (error) =>
+    error instanceof WorktreeNeedsYou &&
+    error.worktree === worktree &&
+    reason.test(error.reason)
+
+  before(() => {
+    originals = { ...config }
+    root = mkdtempSync(join(tmpdir(), 'own-'))
+    const origin = join(root, 'origin')
+    sh({ cwd: root, args: ['init', '--bare', '--initial-branch=main', origin] })
+    pusher = join(root, 'pusher')
+    sh({ cwd: root, args: ['clone', origin, pusher] })
+    identify(pusher)
+    writeFileSync(join(pusher, conflictFile), 'one\n')
+    sh({ cwd: pusher, args: ['add', '.'] })
+    sh({ cwd: pusher, args: ['commit', '-m', 'Start'] })
+    sh({ cwd: pusher, args: ['push', 'origin', 'main'] })
+    sh({ cwd: pusher, args: ['checkout', '-b', branch] })
+    pushFromElsewhere('two\n')
+    config.workspaceDir = join(root, 'workspace')
+    sh({ cwd: root, args: ['clone', origin, config.workspaceDir] })
+    config.solutionDir = join(root, 'solution')
+    yours = join(config.solutionDir, frontendPath)
+    sh({ cwd: root, args: ['clone', origin, yours] })
+    identify(yours)
+  })
+
+  after(() => {
+    Object.assign(config, originals)
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('adds a worktree on the branch the first time, and brings it up to date after', async () => {
+    const first = await checkOut()
+    pushFromElsewhere('three\n')
+    const second = await checkOut()
+
+    assert.equal(first.path, join(config.solutionDir, worktree))
+    assert.equal(
+      sh({ cwd: first.path, args: ['branch', '--show-current'] }),
+      branch
+    )
+    assert.equal(
+      second.headSha,
+      sh({ cwd: pusher, args: ['rev-parse', 'HEAD'] })
+    )
+  })
+
+  it('leaves a worktree with uncommitted changes, or commits not on GitHub, for you', async () => {
+    const { path } = await checkOut()
+    writeFileSync(join(path, conflictFile), 'unfinished\n')
+
+    await assert.rejects(checkOut(), needsYou(/uncommitted/))
+    await assert.rejects(
+      pushBranch({ path, branch, startSha: 'unused' }),
+      needsYou(/didn't commit/)
+    )
+    sh({ cwd: path, args: ['commit', '-am', 'Not pushed'] })
+    await assert.rejects(checkOut(), needsYou(/1 commit not on GitHub/))
+    sh({ cwd: path, args: ['reset', '--hard', `origin/${branch}`] })
+  })
+
+  it("keeps a closed PR's worktree with work not on GitHub, and removes it once clean", async () => {
+    const { path } = await checkOut()
+    writeFileSync(join(path, conflictFile), 'unfinished\n')
+
+    assert.match(
+      await removeOwnWorktree({ pr, repoPath: frontendPath }),
+      /work not on GitHub/
+    )
+    sh({ cwd: path, args: ['checkout', '.'] })
+    assert.equal(
+      await removeOwnWorktree({ pr, repoPath: frontendPath }),
+      undefined
+    )
+    assert.equal(existsSync(path), false)
+  })
+
+  it('names your checkout when it has the branch, since git allows it in one place', async () => {
+    sh({ cwd: yours, args: ['checkout', branch] })
+
+    await assert.rejects(
+      checkOut(),
+      (error) =>
+        error instanceof WorktreeNeedsYou &&
+        error.worktree === frontendPath &&
+        /switch this checkout/.test(error.reason)
+    )
+    sh({ cwd: yours, args: ['checkout', 'main'] })
   })
 })

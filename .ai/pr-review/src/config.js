@@ -21,6 +21,7 @@ export const config = {
   findingsFile: join(prReviewDir, 'insights', 'findings.jsonl'),
   outcomesFile: join(prReviewDir, 'insights', 'outcomes.jsonl'),
   overlapsFile: join(prReviewDir, 'insights', 'overlaps.jsonl'),
+  repeatsFile: join(prReviewDir, 'insights', 'repeats.jsonl'),
   // One line per review, so reviews that found nothing still count. Patterns
   // are worked out from this and the findings log when needed, never saved,
   // so there's no shared summary file for people's commits to conflict on.
@@ -42,7 +43,8 @@ export const config = {
   daysPerRulesRun: 14,
   promptsDir: join(prReviewDir, 'prompts'),
   // This checkout of nrf-solution, so its files can be found in the
-  // workspace's checkout too.
+  // workspace's checkout too. Your PRs are worked on in worktrees under its
+  // .worktrees, where you can step in.
   solutionDir: join(prReviewDir, '..', '..'),
   // The coding rules in this checkout, for the review skill's findings. The
   // bridge's reviews read the workspace's copy instead.
