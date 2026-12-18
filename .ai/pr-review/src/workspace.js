@@ -552,7 +552,7 @@ export async function removeOwnWorktree({ pr, repoPath }) {
  * Merges the latest of a PR's base branch into its checked-out branch. A
  * merge that conflicts is left in progress, for the conflicts to be resolved.
  * @param {{ path: string, base: string }} merge - Where the PR's repo is, and its base branch
- * @returns {Promise<string[]>} The files that conflict, none if it merged cleanly
+ * @returns {Promise<{ conflicts: string[], baseSha: string }>} The files that conflict (none if it merged cleanly), and the base commit merged in
  */
 export async function mergeBase({ path, base }) {
   const repoDir = repoDirOf(path)
@@ -560,9 +560,13 @@ export async function mergeBase({ path, base }) {
     cwd: repoDir,
     args: ['fetch', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`]
   })
+  // Read now, before Claude runs, so later checks use the commit merged in.
+  const baseSha = (
+    await git({ cwd: repoDir, args: ['rev-parse', `origin/${base}`] })
+  ).trim()
   try {
-    await git({ cwd: repoDir, args: ['merge', '--no-edit', `origin/${base}`] })
-    return []
+    await git({ cwd: repoDir, args: ['merge', '--no-edit', baseSha] })
+    return { conflicts: [], baseSha }
   } catch (error) {
     const conflicted = (
       await git({
@@ -575,7 +579,7 @@ export async function mergeBase({ path, base }) {
     if (conflicted.length === 0) {
       throw error
     }
-    return conflicted
+    return { conflicts: conflicted, baseSha }
   }
 }
 
@@ -612,29 +616,120 @@ const outputTail = (error) => String(error.stderr ?? error.message).slice(-1000)
 const CHECKS_TIMEOUT_MS = 30 * 60 * 1000
 
 /**
- * Runs the repo's pre-commit checks (its git:pre-commit-hook script) on the
- * commits about to be pushed from your PR's worktree, so they pass whether or
- * not a commit skipped its hook. Refuses if the commits change package.json's
- * scripts, which the checks and hooks run.
- * @param {{ path: string, startSha: string }} push - Your PR's worktree, and the commit it started at
+ * The commits to push from your PR's worktree.
+ * @typedef {object} PushFrom
+ * @property {string} path - Your PR's worktree
+ * @property {string} startSha - The commit it started at
+ * @property {string} [baseSha] - The commit of main merged in, if one was
  */
-async function checkBeforePush({ path, startSha }) {
-  const worktree = worktreeName(path)
-  const scriptsAt = async (ref) =>
+
+/** Files that decide how the repo's checks and hooks run, besides its scripts. */
+const RUNNER_FILES = ['.npmrc', '.husky']
+
+/**
+ * What decides how the repo's checks and hooks run at a commit: package.json's
+ * scripts, and the files in RUNNER_FILES.
+ * @param {{ path: string, ref: string }} at - The repo, and the commit
+ * @returns {Promise<{ scripts: Record<string, string>, runners: Map<string, string> }>} The scripts, and each script and file as a name and its value or blob
+ */
+async function runnersAt({ path, ref }) {
+  const scripts =
     JSON.parse(
       await git({ cwd: path, args: ['show', `${ref}:package.json`] }).catch(
         () => '{}'
       )
     ).scripts ?? {}
-  const [before, after] = await Promise.all([
-    scriptsAt(startSha),
-    scriptsAt('HEAD')
-  ])
-  if (JSON.stringify(before) !== JSON.stringify(after)) {
+  const files = (
+    await git({
+      cwd: path,
+      args: ['ls-tree', '-r', ref, '--', ...RUNNER_FILES]
+    })
+  )
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [object, file] = line.split('\t')
+      return [`file ${file}`, object]
+    })
+  return {
+    scripts,
+    runners: new Map([
+      ...Object.entries(scripts).map(([name, value]) => [
+        `script ${name}`,
+        value
+      ]),
+      ...files
+    ])
+  }
+}
+
+/**
+ * Whether a script or file ends up as merging alone makes it: main's if only
+ * main changed it since the two parted, otherwise the branch's. One both
+ * changed never does.
+ * @param {{ name: string, ours: Map<string, string>, common: Map<string, string>, theirs: Map<string, string>, after: Map<string, string> }} merge - The script or file, and every one at the start commit, where the branch and main parted, on main and at the head
+ * @returns {boolean} Whether it does
+ */
+export const isAsMerged = ({ name, ours, common, theirs, after }) => {
+  const [start, parted, onMain, head] = [ours, common, theirs, after].map(
+    (runners) => runners.get(name)
+  )
+  const bothChanged = start !== parted && onMain !== parted && start !== onMain
+  return !bothChanged && head === (start === parted ? onMain : start)
+}
+
+/**
+ * Whether commits change what decides how the repo's checks and hooks run:
+ * add, change or remove a script, or a file in RUNNER_FILES. Changes merged
+ * in from main are fine.
+ * @param {PushFrom} push - The commits
+ * @returns {Promise<{ changed: boolean, scripts: Record<string, string> }>} Whether they do, and the scripts at the head
+ */
+async function changesRunners({ path, startSha, baseSha }) {
+  const parted = baseSha
+    ? (await git({ cwd: path, args: ['merge-base', startSha, baseSha] })).trim()
+    : startSha
+  const [ours, common, theirs, after] = await Promise.all(
+    [startSha, parted, baseSha ?? startSha, 'HEAD'].map((ref) =>
+      runnersAt({ path, ref })
+    )
+  )
+  const names = new Set(
+    [ours, theirs, after].flatMap(({ runners }) => [...runners.keys()])
+  )
+  const changed = [...names].some(
+    (name) =>
+      !isAsMerged({
+        name,
+        ours: ours.runners,
+        common: common.runners,
+        theirs: theirs.runners,
+        after: after.runners
+      })
+  )
+  return { changed, scripts: after.scripts }
+}
+
+/**
+ * Runs the repo's pre-commit checks (its git:pre-commit-hook script) on the
+ * commits about to be pushed from your PR's worktree, so they pass whether or
+ * not a commit skipped its hook. Refuses if the commits change package.json's
+ * scripts, .npmrc or .husky, which decide how the checks and hooks run (see
+ * changesRunners).
+ * @param {PushFrom} push - The commits
+ */
+async function checkBeforePush({ path, startSha, baseSha }) {
+  const worktree = worktreeName(path)
+  const { changed, scripts: after } = await changesRunners({
+    path,
+    startSha,
+    baseSha
+  })
+  if (changed) {
     throw new WorktreeNeedsYou({
       worktree,
       reason:
-        "the commits change package.json's scripts, so check them before pushing"
+        "the commits change package.json's scripts, .npmrc or .husky, so check them before pushing"
     })
   }
   if (!after['git:pre-commit-hook']) {
@@ -663,10 +758,10 @@ async function checkBeforePush({ path, startSha }) {
  * would then describe code that isn't on the PR. From your own PRs'
  * worktrees, the repo's pre-commit checks must pass first (see
  * checkBeforePush), and your pre-push hook runs; elsewhere hooks are off.
- * @param {{ path: string, branch: string, startSha: string }} push - Where the repo lives in nrf-solution, the branch, and the commit it was checked out at
+ * @param {PushFrom & { branch: string }} push - Where the repo lives in nrf-solution (Your PR's worktree, or a path in the workspace), the commit it was checked out at, any commit of main merged in, and the branch
  * @returns {Promise<string>} The branch's head commit now: startSha if there was nothing to push
  */
-export async function pushBranch({ path, branch, startSha }) {
+export async function pushBranch({ path, branch, startSha, baseSha }) {
   const repoDir = repoDirOf(path)
   const uncommitted = (
     await git({ cwd: repoDir, args: ['status', '--porcelain'] })
@@ -684,12 +779,23 @@ export async function pushBranch({ path, branch, startSha }) {
     await git({ cwd: repoDir, args: ['rev-parse', 'HEAD'] })
   ).trim()
   if (headSha !== startSha && isAbsolute(path)) {
-    await checkBeforePush({ path, startSha })
+    await checkBeforePush({ path, startSha, baseSha })
+    const checkedSha = (
+      await git({ cwd: repoDir, args: ['rev-parse', 'HEAD'] })
+    ).trim()
+    if (checkedSha !== headSha) {
+      throw new WorktreeNeedsYou({
+        worktree: worktreeName(path),
+        reason:
+          "the repo's pre-commit checks made commits, so nothing was pushed"
+      })
+    }
   }
   if (headSha !== startSha) {
     await git({
       cwd: repoDir,
-      args: ['push', 'origin', `HEAD:refs/heads/${branch}`],
+      // The commit checked, whatever HEAD is now.
+      args: ['push', 'origin', `${headSha}:refs/heads/${branch}`],
       // Your repo's pre-push hook runs, as when you push.
       hooks: isAbsolute(path)
     }).catch((error) => {

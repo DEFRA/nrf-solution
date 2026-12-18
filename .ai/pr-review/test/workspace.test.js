@@ -16,6 +16,7 @@ import {
   WorktreeNeedsYou,
   checkOutBranch,
   conflictMarkers,
+  isAsMerged,
   mergeBase,
   parseSubmodules,
   pushBranch,
@@ -101,7 +102,10 @@ describe('mergeBase and conflictMarkers', () => {
     advanceMain('two\n')
     sh({ cwd: repo, args: ['checkout', 'clean'] })
 
-    assert.deepEqual(await mergeBase({ path: frontendPath, base: 'main' }), [])
+    assert.deepEqual(
+      (await mergeBase({ path: frontendPath, base: 'main' })).conflicts,
+      []
+    )
     assert.deepEqual(await conflictMarkers({ path: frontendPath }), [])
   })
 
@@ -110,14 +114,50 @@ describe('mergeBase and conflictMarkers', () => {
     advanceMain('main\n')
     sh({ cwd: repo, args: ['checkout', 'conflicting'] })
 
-    assert.deepEqual(await mergeBase({ path: frontendPath, base: 'main' }), [
-      conflictFile
-    ])
+    assert.deepEqual(
+      (await mergeBase({ path: frontendPath, base: 'main' })).conflicts,
+      [conflictFile]
+    )
     sh({ cwd: repo, args: ['commit', '-am', 'Merge with markers left in'] })
     assert.deepEqual(await conflictMarkers({ path: frontendPath }), [
       'a.js:1',
       'a.js:5'
     ])
+  })
+})
+
+describe('isAsMerged', () => {
+  const name = 'script dev'
+  // The script at the start commit, where the branch and main parted, on
+  // main and at the head; undefined where there's none.
+  const merge = ([start, parted, onMain, head]) =>
+    isAsMerged({
+      name,
+      ...Object.fromEntries(
+        [
+          ['ours', start],
+          ['common', parted],
+          ['theirs', onMain],
+          ['after', head]
+        ].map(([key, value]) => [
+          key,
+          new Map(value === undefined ? [] : [[name, value]])
+        ])
+      )
+    })
+
+  it('allows what merging alone makes: the change on main, or on the branch', () => {
+    assert.equal(merge(['a', 'a', 'b', 'b']), true)
+    assert.equal(merge(['b', 'a', 'a', 'b']), true)
+    assert.equal(merge([undefined, undefined, 'b', 'b']), true)
+  })
+
+  it('refuses anything else, or one changed on both sides', () => {
+    assert.equal(merge(['a', 'a', 'b', 'a']), false)
+    assert.equal(merge([undefined, undefined, 'b', undefined]), false)
+    assert.equal(merge(['a', 'a', 'a', 'c']), false)
+    assert.equal(merge(['b', 'a', 'c', 'b']), false)
+    assert.equal(merge(['b', 'a', 'c', 'c']), false)
   })
 })
 
@@ -250,6 +290,76 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
       )
     } finally {
       sh({ cwd: yours, args: ['config', '--unset', 'core.hooksPath'] })
+      sh({ cwd: yours, args: ['worktree', 'remove', '--force', path] })
+      sh({ cwd: yours, args: ['branch', '-f', branch, `origin/${branch}`] })
+    }
+  })
+
+  it("pushes a merge of main's script changes, but not scripts added, changed or removed on top", async () => {
+    const scripts = { dev: 'node .', 'git:pre-commit-hook': 'exit 0' }
+    const commitScripts = ({ cwd, changed }) => {
+      writeFileSync(
+        join(cwd, 'package.json'),
+        JSON.stringify({ scripts: changed })
+      )
+      sh({ cwd, args: ['commit', '-am', 'Scripts'] })
+    }
+    sh({ cwd: pusher, args: ['checkout', 'main'] })
+    writeFileSync(join(pusher, 'package.json'), '{}')
+    sh({ cwd: pusher, args: ['add', '.'] })
+    commitScripts({ cwd: pusher, changed: scripts })
+    sh({ cwd: pusher, args: ['push', 'origin', 'main'] })
+    sh({ cwd: pusher, args: ['checkout', branch] })
+    const { path, headSha } = await checkOut()
+    const { baseSha } = await mergeBase({ path, base: 'main' })
+    const merged = sh({ cwd: path, args: ['rev-parse', 'HEAD'] })
+    const push = () => pushBranch({ path, branch, startSha: headSha, baseSha })
+    const refusesOnTop = async (changed) => {
+      commitScripts({ cwd: path, changed })
+      await assert.rejects(push(), needsYou(/change package.json's scripts/))
+      sh({ cwd: path, args: ['reset', '--hard', merged] })
+    }
+
+    try {
+      await assert.rejects(
+        pushBranch({ path, branch, startSha: headSha }),
+        needsYou(/change package.json's scripts/)
+      )
+      await refusesOnTop({ ...scripts, extra: 'node x' })
+      await refusesOnTop({ ...scripts, dev: 'node x' })
+      await refusesOnTop({ dev: scripts.dev })
+      writeFileSync(join(path, '.npmrc'), 'script-shell=/usr/bin/true\n')
+      sh({ cwd: path, args: ['add', '.'] })
+      sh({ cwd: path, args: ['commit', '-m', 'Runner'] })
+      await assert.rejects(push(), needsYou(/\.npmrc/))
+      sh({ cwd: path, args: ['reset', '--hard', merged] })
+      assert.equal(await push(), merged)
+    } finally {
+      sh({ cwd: pusher, args: ['pull', '--ff-only', 'origin', branch] })
+    }
+  })
+
+  it("refuses to push when the repo's pre-commit checks make commits", async () => {
+    writeFileSync(
+      join(pusher, 'package.json'),
+      JSON.stringify({
+        scripts: {
+          'git:pre-commit-hook': 'git commit --allow-empty -m Sneaked'
+        }
+      })
+    )
+    sh({ cwd: pusher, args: ['add', '.'] })
+    pushFromElsewhere('five\n')
+    const { path, headSha } = await checkOut()
+    try {
+      writeFileSync(join(path, 'new.js'), 'new\n')
+      sh({ cwd: path, args: ['add', '.'] })
+      sh({ cwd: path, args: ['commit', '-m', 'New'] })
+      await assert.rejects(
+        pushBranch({ path, branch, startSha: headSha }),
+        needsYou(/checks made commits/)
+      )
+    } finally {
       sh({ cwd: yours, args: ['worktree', 'remove', '--force', path] })
       sh({ cwd: yours, args: ['branch', '-f', branch, `origin/${branch}`] })
     }

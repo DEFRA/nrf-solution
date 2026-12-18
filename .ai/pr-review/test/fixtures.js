@@ -220,6 +220,9 @@ export const allSettingsOff = {
 /** A commit pushed to a PR after the one it was reviewed at. */
 export const pushedSha = 'b'.repeat(40)
 
+/** The commit at the head of main, merged into a PR. */
+export const mainSha = 'e'.repeat(40)
+
 /** Someone else on the team, reviewing a PR. */
 export const reviewerLogin = 'alice'
 
