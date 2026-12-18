@@ -1121,6 +1121,20 @@
         ]
       }
 
+      // CI's Depends-On step can't check out two PRs from one repo, so its
+      // journey tests fail before running: the top of a stack is enough.
+      const dependsOnClashLines = (job) => {
+        const byRepo = Map.groupBy(job.dependsOn ?? [], (url) =>
+          url.match(/github\.com\/[^/]+\/([^/]+)\/pull\//)?.[1]?.toLowerCase()
+        )
+        return [...byRepo]
+          .filter(([repo, urls]) => repo && urls.length > 1)
+          .map(([repo, urls]) => [
+            'blocker',
+            `Depends on ${urls.length} ${repo} PRs (${urls.map((url) => `#${url.split('/').at(-1)}`).join(', ')}): CI can't check out two PRs from one repo, so keep only the top of the stack in the Depends-On lines`
+          ])
+      }
+
       // Where the comments others left on your PR stand, and what addressing
       // them did.
       const ownLines = (job) => {
@@ -1176,6 +1190,19 @@
           lines.push([
             'blocker',
             `Couldn't ${task}: ${reason}. Needs you in worktree ${name}`
+          ])
+          // Often the only record of why Claude didn't commit.
+          if (job.stuckWorktree.summary) {
+            lines.push(['muted', `Claude said: ${job.stuckWorktree.summary}`])
+          }
+        }
+        lines.push(...dependsOnClashLines(job))
+        // Pushed by the next job that pushes, so you know before it happens.
+        if (job.localCommits) {
+          const commits = `${job.localCommits} local commit${job.localCommits === 1 ? '' : 's'}`
+          lines.push([
+            'muted',
+            `${commits} not on GitHub, rebased onto the PR: ${job.localCommits === 1 ? 'it goes' : 'they go'} out with the next push`
           ])
         }
         lines.push(...branchUpdateLines(job), ...checksFixLines(job))

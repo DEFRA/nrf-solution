@@ -559,6 +559,7 @@ export async function fetchMyLogin() {
  * @property {string} [reviewDecision] - APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED
  * @property {string} [mergeStateStatus] - CLEAN when it can be merged with checks passing
  * @property {import('./checks.js').Checks} [checks] - Where its checks stand, when read in a batch
+ * @property {string} [headCommittedAt] - When its head commit was made (ISO), when read in a batch
  */
 
 /**

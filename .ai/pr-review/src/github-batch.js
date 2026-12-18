@@ -48,7 +48,7 @@ const PULL_REQUEST_FIELDS = `
  * @property {{ nodes: Array<{ id: string, author: GraphqlAuthor, state: string, body: string, submittedAt: string, commit: { oid: string } | null }> }} reviews - Its last 100 reviews
  * @property {{ nodes: Array<{ id: string, author: GraphqlAuthor, body: string, createdAt: string, url: string }> }} comments - Its last 100 conversation comments
  * @property {{ totalCount: number, nodes: Array<import('./threads.js').GraphqlThread & { comments: { totalCount: number } }> }} reviewThreads - Its first review threads
- * @property {{ nodes: Array<{ commit: { statusCheckRollup: import('./checks.js').StatusCheckRollup | null } }> }} [commits] - Its head commit's checks
+ * @property {{ nodes: Array<{ commit: { committedDate?: string, statusCheckRollup: import('./checks.js').StatusCheckRollup | null } }> }} [commits] - Its head commit's date and checks
  */
 
 /**
@@ -123,7 +123,8 @@ export function toSnapshot({ node, myLogin }) {
         myLogin,
         threads
       }),
-      checks: toChecks(node.commits?.nodes?.[0]?.commit?.statusCheckRollup)
+      checks: toChecks(node.commits?.nodes?.[0]?.commit?.statusCheckRollup),
+      headCommittedAt: node.commits?.nodes?.[0]?.commit?.committedDate
     },
     threads
   }

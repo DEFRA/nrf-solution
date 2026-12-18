@@ -8,7 +8,7 @@ import {
   rerunJob,
   updateBranch
 } from './github-reviews.js'
-import { fetchFailedLog } from './check-logs.js'
+import { fetchFailedLog, setupFailureOf } from './check-logs.js'
 import { unresolvedBy } from './groups.js'
 import { awaitsSignOff } from './merge-danger.js'
 import { addressComments, fixChecks, resolveConflicts } from './review.js'
@@ -43,6 +43,7 @@ const UNDELIVERABLE = /HTTP (404|422)/
  * PR's conversation after it, then replied to until the reviewer approves.
  * @typedef {object} OwnPullRequestStatus
  * @property {string} headSha - The PR's head commit at the last refresh
+ * @property {string} [headCommittedAt] - When that commit was made (ISO)
  * @property {number} total - Comments others left on the PR: threads they started, and points in their feedback outside threads (review summaries and conversation comments)
  * @property {number} resolved - How many of them are resolved
  * @property {number} unanswered - Unresolved comments waiting for an answer from you
@@ -196,6 +197,82 @@ function checksFixRecord({
  * @returns {string} Its short form
  */
 const short = (sha) => sha.slice(0, 7)
+
+/**
+ * @param {string} url - A PR's URL
+ * @returns {string | undefined} Its repo, e.g. DEFRA/nrf-backend
+ */
+const repoOf = (url) =>
+  url.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1]?.toLowerCase()
+
+/**
+ * The PRs to add as Depends-On, leaving out any from a repo the PR already
+ * depends on a PR in, or one earlier in the list: CI's Depends-On step can't
+ * check out two PRs from one repo, so the top of a stack is enough.
+ * @param {{ dependsOn: string[], urls: string[] }} add - The PRs depended on now, and those to add
+ * @returns {string[]} Those to add
+ */
+function withoutSecondFromRepo({ dependsOn, urls }) {
+  const repos = new Set(dependsOn.map(repoOf))
+  return urls.filter((url) => {
+    const isNew = !repos.has(repoOf(url))
+    repos.add(repoOf(url))
+    return isNew
+  })
+}
+
+/** The CI job that runs the journey tests, which check Depends-On PRs out. */
+const JOURNEY_TESTS = /journey tests/i
+
+/**
+ * Whether a PR a failed CI job depends on has moved since: its head changed
+ * since the job's failure was last seen or, the first time it's seen, its
+ * head commit was made after the job finished, which catches a move before
+ * the bridge started. Only the first sighting goes by time, so a re-run
+ * GitHub hasn't shown yet, or one it refused, isn't sent again.
+ * @param {{ failed: import('./checks.js').FailedRun[], seen?: import('./jobs.js').Job['dependencyWatch'], dependencies: Array<[string, OwnPullRequestStatus]> }} watch - The failed jobs, the heads noted when they were last seen (if they were), and where each PR they depend on stands
+ * @returns {boolean} Whether one has moved
+ */
+function hasDependencyMoved({ failed, seen, dependencies }) {
+  const finishedTimes = failed
+    .map(({ completedAt }) => Date.parse(completedAt ?? ''))
+    .filter((time) => !Number.isNaN(time))
+  const finished =
+    finishedTimes.length > 0 ? Math.min(...finishedTimes) : Infinity
+  return dependencies.some(([url, own]) =>
+    seen
+      ? seen.heads[url] !== undefined && seen.heads[url] !== own.headSha
+      : Date.parse(own.headCommittedAt ?? '') > finished
+  )
+}
+
+/** What a checks fix says when every failure was a CI setup failure. */
+const NO_FIX_RUN =
+  'No Claude run: CI failed while setting up, before any test ran.'
+
+/**
+ * Splits a PR's problems into those for Claude to fix, and failed CI jobs
+ * that stopped while checking out their Depends-On PRs, which are never the
+ * PR's code to fix (see setupFailureOf).
+ * @param {CheckProblem[]} problems - The problems
+ * @returns {{ toFix: CheckProblem[], setupFailures: import('./review.js').ChecksFixResult['notFixed'] }} Those for Claude, and the setup failures with why
+ */
+function splitSetupFailures(problems) {
+  const toFix = []
+  const setupFailures = []
+  for (const problem of problems) {
+    const reason =
+      problem.source === 'check'
+        ? setupFailureOf(problem.details.log)
+        : undefined
+    if (reason) {
+      setupFailures.push({ id: problem.id, reason })
+    } else {
+      toFix.push(problem)
+    }
+  }
+  return { toFix, setupFailures }
+}
 
 /**
  * Whether one of your PRs can be merged: approved, with no thread waiting for
@@ -687,26 +764,58 @@ export function createOwnPullRequests({
   const pushAccess = new Map()
 
   /**
-   * Checks out a PR's branch in its worktree, refusing if it isn't at the
-   * PR's head yet, so nothing is built on a stale commit.
+   * Checks out a PR's branch in its worktree, refusing if GitHub's branch
+   * isn't at the PR's head yet, so nothing is built on a stale commit. Your
+   * commits not on GitHub are on top, and recorded, as they go out with the
+   * next push.
    * @param {{ job: import('./jobs.js').Job, branch: string, headSha: string }} checkout - One of your PRs, its branch, and its head commit
-   * @returns {Promise<{ path: string, startSha: string }>} Where it's checked out, and the commit checked out, the PR's head
+   * @returns {Promise<{ path: string, startSha: string, githubSha: string }>} Where it's checked out, the commit checked out (the PR's head, plus any of your commits not on GitHub), and the PR's head
    */
   async function checkOutAtHead({ job, branch, headSha }) {
     const { pr } = job
     showStep({ id: job.id, step: 'Checking out the branch in its worktree' })
-    const { path, headSha: startSha } = await workspace.checkOutBranch({
+    const {
+      path,
+      headSha: startSha,
+      githubSha,
+      localCommits
+    } = await workspace.checkOutBranch({
       pr,
       repoPath: await pathOf(pr),
       branch
     })
-    jobs.update({ id: job.id, stuckWorktree: undefined })
-    if (startSha !== headSha) {
+    jobs.update({
+      id: job.id,
+      stuckWorktree: undefined,
+      localCommits: localCommits || undefined
+    })
+    if (githubSha !== headSha) {
       throw new Error(
-        `The branch is at ${short(startSha)} but the PR's head is ${short(headSha)}. Try again once GitHub catches up`
+        `The branch is at ${short(githubSha)} but the PR's head is ${short(headSha)}. Try again once GitHub catches up`
       )
     }
-    return { path, startSha }
+    return { path, startSha, githubSha }
+  }
+
+  /**
+   * Pushes any commits made on one of your PRs' branches, which takes your
+   * commits not on GitHub with them, so they're no longer flagged. If the
+   * worktree needs you, Claude's summary goes with it, since it's often the
+   * only record of why nothing was committed.
+   * @param {{ job: import('./jobs.js').Job, summary?: string } & import('./workspace.js').PushFrom & { branch: string }} push - The PR's job, what Claude said it did, and what to push (see pushBranch)
+   * @returns {Promise<string>} The branch's head commit now: startSha if there was nothing to push
+   */
+  async function pushFor({ job, summary, ...push }) {
+    const pushedSha = await workspace.pushBranch(push).catch((error) => {
+      if (error.worktree) {
+        error.summary = summary
+      }
+      throw error
+    })
+    if (pushedSha !== push.startSha) {
+      jobs.update({ id: job.id, localCommits: undefined })
+    }
+    return pushedSha
   }
 
   /**
@@ -729,7 +838,7 @@ export function createOwnPullRequests({
    * Records why a job on one of your PRs failed. If its worktree needs you,
    * that's recorded instead, with what the job was, so the review page says
    * it in one line naming the worktree to switch to.
-   * @param {{ id: string, field: keyof typeof FAILED_TASKS, error: Error & { worktree?: string, reason?: string } }} failed - The job, which of its errors to set, and the error
+   * @param {{ id: string, field: keyof typeof FAILED_TASKS, error: Error & { worktree?: string, reason?: string, summary?: string } }} failed - The job, which of its errors to set, and the error
    */
   function recordFailure({ id, field, error }) {
     jobs.update(
@@ -739,7 +848,8 @@ export function createOwnPullRequests({
             stuckWorktree: {
               name: error.worktree,
               reason: error.reason,
-              task: FAILED_TASKS[field]
+              task: FAILED_TASKS[field],
+              ...(error.summary && { summary: error.summary.slice(0, 1000) })
             }
           }
         : { id, [field]: error.message.slice(0, 500) }
@@ -838,6 +948,7 @@ export function createOwnPullRequests({
       id: job.id,
       own: {
         headSha: view.headSha,
+        ...(view.headCommittedAt && { headCommittedAt: view.headCommittedAt }),
         ...counts,
         needsYou: decisionsWaiting({
           prUrl: job.pr.url,
@@ -867,7 +978,11 @@ export function createOwnPullRequests({
       updated.pendingAddress ||
       updated.checksFixing ||
       updated.branchUpdating
-    if (settings.autoAddress && !isBusy) {
+    if (
+      settings.autoAddress &&
+      !isBusy &&
+      !(await rerunForMovedDependencies({ job: updated, view }))
+    ) {
       autoFix({ job: updated, view, waiting })
     }
     const readyForReviewers =
@@ -882,6 +997,68 @@ export function createOwnPullRequests({
         )
       )
     }
+  }
+
+  /**
+   * Where each of your PRs a PR depends on stood at its last refresh. Others'
+   * PRs aren't refreshed, so aren't included.
+   * @param {string[]} dependsOn - The PRs it depends on
+   * @returns {Array<[string, OwnPullRequestStatus]>} Each PR's URL, and where it stood
+   */
+  function dependencyStatuses(dependsOn) {
+    // GitHub's owner and repo names ignore case, so a Depends-On line may not.
+    const byUrl = new Map(
+      jobs.list().map((other) => [other.pr.url.toLowerCase(), other])
+    )
+    return dependsOn
+      .map((url) => [url, byUrl.get(url.toLowerCase())?.own])
+      .filter(([, own]) => own?.headSha)
+  }
+
+  /**
+   * Re-runs a PR's failed journey tests once one of your PRs it depends on
+   * has moved since they failed, which CI doesn't do: they'd stay failed on
+   * that PR's old commit, such as one that didn't merge with its main. A move
+   * counts if it's seen while the bridge runs, or its commit was made after
+   * the tests finished (see hasDependencyMoved).
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView }} pr - Its job, and the PR as GitHub has it now
+   * @returns {Promise<boolean>} Whether the tests were re-run
+   */
+  async function rerunForMovedDependencies({ job, view }) {
+    const failed = (view.checks?.failedRuns ?? []).filter(({ name }) =>
+      JOURNEY_TESTS.test(name)
+    )
+    if (failed.length === 0 || (view.checks?.pending.length ?? 0) > 0) {
+      return false
+    }
+    const runs = failed.map(({ jobId }) => jobId).join(',')
+    const dependencies = dependencyStatuses(view.dependsOn ?? [])
+    const heads = Object.fromEntries(
+      dependencies.map(([url, own]) => [url, own.headSha])
+    )
+    const moved = hasDependencyMoved({
+      failed,
+      seen:
+        job.dependencyWatch?.runs === runs ? job.dependencyWatch : undefined,
+      dependencies
+    })
+    jobs.update({ id: job.id, dependencyWatch: { runs, heads } })
+    if (!moved) {
+      return false
+    }
+    // A real failure on the re-run then gets its own fix attempt.
+    jobs.update({ id: job.id, checksFixHead: undefined })
+    logger.info(
+      `Re-running journey tests on ${job.pr.url}: a Depends-On PR moved`
+    )
+    await Promise.all(
+      failed.map(({ jobId }) => github.rerunJob({ pr: job.pr, jobId }))
+    ).catch((error) =>
+      logger.warn(
+        `Couldn't re-run journey tests on ${job.pr.url}: ${error.message}`
+      )
+    )
+    return true
   }
 
   /**
@@ -943,7 +1120,8 @@ export function createOwnPullRequests({
   async function mergeLocally({ job, view }) {
     const { pr } = job
     const { branch, baseBranch: base, headSha } = view
-    const { path, startSha } = await checkOutAtHead({ job, branch, headSha })
+    const checkout = await checkOutAtHead({ job, branch, headSha })
+    const { path, startSha } = checkout
     showStep({ id: job.id, step: `Merging ${base} in` })
     const { conflicts, baseSha } = await workspace.mergeBase({ path, base })
     const { resolved, summary } =
@@ -961,10 +1139,11 @@ export function createOwnPullRequests({
       showStep({ id: job.id, step: 'Checking and pushing' })
     }
     const pushedSha = resolved
-      ? await workspace.pushBranch({
-          path,
+      ? await pushFor({
+          job,
+          summary,
+          ...checkout,
           branch,
-          startSha,
           // Only main is reviewed: a stacked PR's base is another PR's branch.
           baseSha: base === 'main' ? baseSha : undefined
         })
@@ -1137,33 +1316,59 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Checks the PR's branch out, has Claude fix its failed checks and
-   * SonarCloud's issues and commit, then pushes.
+   * Fixes a PR's failed checks: CI setup failures are left with their reason
+   * (see setupFailureOf), and the rest go to Claude.
    * @param {{ job: import('./jobs.js').Job, headSha: string, found: import('./checks.js').Checks }} fix - One of your PRs, the commit the checks ran on, and the checks
    * @returns {Promise<LastChecksFix | undefined>} What was done, or undefined if the PR has moved on or the problems have gone
    */
   async function buildChecksFix({ job, headSha, found }) {
-    const { pr } = job
-    const view = await github.fetchPullRequest({ url: pr.url, myLogin })
-    const problems = await problemsAt({ pr, view, headSha, found })
+    const view = await github.fetchPullRequest({ url: job.pr.url, myLogin })
+    const problems = await problemsAt({ pr: job.pr, view, headSha, found })
     if (problems.length === 0) {
       return undefined
     }
-    const { path, startSha } = await checkOutAtHead({
+    const { toFix, setupFailures } = splitSetupFailures(problems)
+    if (toFix.length === 0) {
+      return checksFixRecord({
+        job,
+        headSha,
+        pushedSha: headSha,
+        dependsOnAdded: [],
+        result: { summary: NO_FIX_RUN, fixed: [], notFixed: setupFailures },
+        problems
+      })
+    }
+    return fixWithClaude({ job, view, headSha, toFix, setupFailures, problems })
+  }
+
+  /**
+   * Checks the PR's branch out, has Claude fix its failed checks and
+   * SonarCloud's issues and commit, then pushes.
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, headSha: string, toFix: CheckProblem[], setupFailures: import('./review.js').ChecksFixResult['notFixed'], problems: CheckProblem[] }} fix - One of your PRs, how GitHub has it, the commit the checks ran on, the problems Claude is given, the CI setup failures left, and every problem
+   * @returns {Promise<LastChecksFix>} What was done
+   */
+  async function fixWithClaude({
+    job,
+    view,
+    headSha,
+    toFix,
+    setupFailures,
+    problems
+  }) {
+    const { pr } = job
+    const { path, startSha, githubSha } = await checkOutAtHead({
       job,
       branch: view.branch,
       headSha
     })
-    logger.info(
-      `Fixing ${problems.length} failed checks and issues on ${pr.url}`
-    )
+    logger.info(`Fixing ${toFix.length} failed checks and issues on ${pr.url}`)
     const related = relatedPullRequests(job)
     const result = await checks.fix({
       pr,
       path,
       branch: view.branch,
       headSha,
-      problems,
+      problems: toFix,
       dependsOn: view.dependsOn ?? [],
       related,
       onStep: stepsFor(job.id)
@@ -1174,7 +1379,8 @@ export function createOwnPullRequests({
       view,
       path,
       startSha,
-      result,
+      githubSha,
+      result: { ...result, notFixed: [...result.notFixed, ...setupFailures] },
       related,
       problems
     })
@@ -1183,7 +1389,7 @@ export function createOwnPullRequests({
   /**
    * Pushes what fixing the checks committed, adds any Depends-On lines it
    * asked for, and records what it did.
-   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, path: string, startSha: string, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[] }} fix - The PR's job, how GitHub has it, where it's checked out and the commit it started from, Claude's result, the PRs it was offered, and the problems it was given
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, path: string, startSha: string, githubSha: string, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[] }} fix - The PR's job, how GitHub has it, where it's checked out, the commit it started from and the PR's head, Claude's result, the PRs it was offered, and the problems it was given
    * @returns {Promise<LastChecksFix>} What was done
    */
   async function pushChecksFix({
@@ -1191,13 +1397,18 @@ export function createOwnPullRequests({
     view,
     path,
     startSha,
+    githubSha,
     result,
     related,
     problems
   }) {
     const { pr } = job
-    const branch = view.branch
-    const pushedSha = await workspace.pushBranch({ path, branch, startSha })
+    const checkout = { path, branch: view.branch, startSha, githubSha }
+    const pushedSha = await pushFor({
+      job,
+      summary: result.summary,
+      ...checkout
+    })
     const pushed = pushedSha !== startSha
     const dependsOnAdded = await addDependsOnFrom({
       pr,
@@ -1222,9 +1433,10 @@ export function createOwnPullRequests({
 
   /**
    * Adds the Depends-On lines the fix asked for, only for PRs it was offered,
-   * so a log can't get it to link anything else. A push runs every check
-   * again; otherwise the failed jobs are re-run to pick up the PRs now
-   * depended on.
+   * so a log can't get it to link anything else, and never a second PR from
+   * one repo, which CI can't check out (see withoutSecondFromRepo). A push
+   * runs every check again; otherwise the failed jobs are re-run to pick up
+   * the PRs now depended on.
    * @param {{ pr: import('./types.js').PullRequest, view: import('./github-reviews.js').PullRequestView, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[], pushed: boolean }} fix - The PR, how GitHub has it, the fix's result, the PRs it was offered, the problems it was given, and whether it pushed
    * @returns {Promise<string[]>} The PRs now depended on
    */
@@ -1237,9 +1449,12 @@ export function createOwnPullRequests({
     pushed
   }) {
     const offered = new Set(related.map(({ url }) => url))
-    const dependsOnAdded = (result.dependsOn ?? []).filter(
-      (url) => offered.has(url) && !(view.dependsOn ?? []).includes(url)
-    )
+    const dependsOnAdded = withoutSecondFromRepo({
+      dependsOn: view.dependsOn ?? [],
+      urls: (result.dependsOn ?? []).filter(
+        (url) => offered.has(url) && !(view.dependsOn ?? []).includes(url)
+      )
+    })
     if (dependsOnAdded.length > 0) {
       await github.addDependsOn({ pr, urls: dependsOnAdded })
       if (!pushed) {
@@ -1331,7 +1546,7 @@ export function createOwnPullRequests({
     jobs.update({ id: job.id, addressHead: view.headSha })
     refuseUnsafeBranch(view)
     const { branch } = view
-    const { path, startSha } = await checkOutAtHead({
+    const { path, startSha, githubSha } = await checkOutAtHead({
       job,
       branch,
       headSha: view.headSha
@@ -1348,7 +1563,8 @@ export function createOwnPullRequests({
       onStep: stepsFor(job.id)
     })
     showStep({ id: job.id, step: 'Checking and pushing' })
-    const headSha = await workspace.pushBranch({ path, branch, startSha })
+    const checkout = { path, branch, startSha, githubSha }
+    const headSha = await pushFor({ job, summary: result.summary, ...checkout })
     return pendingFrom({ result, waiting, startSha, headSha, myLogin })
   }
 

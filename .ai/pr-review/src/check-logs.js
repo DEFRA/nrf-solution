@@ -39,3 +39,44 @@ export async function fetchFailedLog({ pr, jobId, gh = run }) {
     })
   )
 }
+
+/** The Depends-On action's message when it can't check two PRs out of one repo. */
+const SECOND_FORK = 'error: remote fork already exists.'
+
+/** The Depends-On action's message when a step checking the PRs out fails. */
+const STAGE_FAILED = '##[error]stage 2 or 3 failed'
+
+/** The Depends-On action merging a repo's main into the PR it checked out. */
+const MERGE_MAIN = /^\+ cd (\S+) && git merge origin_main\b/
+
+/**
+ * The repo whose Depends-On PR wouldn't merge with its main, if that's where
+ * the Depends-On action stopped: the last command it ran before failing.
+ * @param {string[]} lines - A failed job's log lines
+ * @returns {string | undefined} The repo's folder, e.g. nrf-frontend
+ */
+function unmergedDependency(lines) {
+  const failed = lines.indexOf(STAGE_FAILED)
+  const lastCommand = lines
+    .slice(0, Math.max(failed, 0))
+    .findLast((line) => line.startsWith('+ '))
+  return failed === -1 ? undefined : lastCommand?.match(MERGE_MAIN)?.[1]
+}
+
+/**
+ * Why a CI job failed while checking out its Depends-On PRs, before any test
+ * ran, when it's one of the failures that's never the PR's code to fix: these
+ * are left with the reason, without a Claude run guessing at them.
+ * @param {string} log - The end of a failed job's log (see failureOf)
+ * @returns {string | undefined} The reason, or undefined if it's not one of them
+ */
+export function setupFailureOf(log) {
+  const lines = log.split('\n').map((line) => line.trim())
+  if (lines.includes(SECOND_FORK)) {
+    return "CI's Depends-On step can't check out two PRs from the same repo ('remote fork already exists'), so no tests ran. Keep only the top PR of each stack in the Depends-On lines."
+  }
+  const repo = unmergedDependency(lines)
+  return repo
+    ? `CI couldn't merge ${repo}'s main into the Depends-On PR there, so no tests ran. Update that PR with main, then re-run the tests; with auto-fix on, the bridge re-runs them when it's one of your PRs.`
+    : undefined
+}

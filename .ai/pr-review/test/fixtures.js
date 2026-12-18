@@ -394,3 +394,27 @@ export const feedbackItem = ({
   findings,
   status
 })
+
+/** The end of a journey test job's log where Depends-On had two PRs from one repo. */
+export const secondForkLog = [
+  'writing depends-on.json: {"change_url":"https://github.com/DEFRA/nrf-backend/pull/447"}',
+  'error: remote fork already exists.',
+  'Command failed with exit code 768',
+  '##[error]stage 2 or 3 failed',
+  '##[error]Process completed with exit code 1.'
+].join('\n')
+
+/** The end of a journey test job's log where a Depends-On PR didn't merge with its main. */
+export const unmergedDependencyLog = [
+  '+ cd nrf-frontend && git fetch origin --no-depth main:origin_main',
+  ' * [new branch]      main       -> origin_main',
+  '+ cd nrf-frontend && git merge origin_main --no-edit',
+  'Command failed with exit code 256',
+  '##[error]stage 2 or 3 failed'
+].join('\n')
+
+/** When a PR's checks finished. */
+export const checksCompletedAt = '2026-12-18T21:05:02Z'
+
+/** When a PR's head commit was made: after its checks finished. */
+export const headCommittedAt = '2026-12-18T21:07:43Z'
