@@ -35,7 +35,7 @@ The list is in `skipped-paths.js` beside the gate.
 
 | | Default | Config | Restarted by |
 | --- | --- | --- | --- |
-| Access | 3 hours | None. A constant, `ACCESS_TTL_MS` in `helpers/private-beta-access/index.js` | Every request through the gate |
+| Access | 3 hours | `privateBeta.accessTtl` in `frontend/src/config/config.js`. No environment variable sets it. | Every request through the gate |
 | The session that holds the answers | 4 hours | `SESSION_CACHE_TTL`, `SESSION_COOKIE_TTL` | The last request that saved something to the session |
 
 The session lasts an hour longer than the access on purpose. When access runs out the user is asked for their email address again, and on returning to the page they came from their answers are still there. A user who comes back later than that starts again from the start page. Keep the session TTL above the access period when either is changed.
@@ -44,7 +44,10 @@ Signing out of Defra ID does not end the access: it has its own three hours.
 
 ## No switch
 
-There is no environment variable for the gate. It is on in every environment. The only off setting is `privateBeta.accessRequired` in `frontend/src/config/config.js`, which is off under the frontend's unit tests; those tests switch it on for their own checks of the gate.
+There are no environment variables for the gate or for how long access lasts.
+
+- The gate is on in every environment. The only off setting is `privateBeta.accessRequired` in `frontend/src/config/config.js`, which is off under the frontend's unit tests; those tests switch it on for their own checks of the gate.
+- The access period is `privateBeta.accessTtl` in the same file. The session settings are worked out from it, so they stay an hour longer.
 
 Anything that uses the service without a browser has to enter an invited email address on the access page first. The performance test plan does so in a separate, untimed step at the start of each iteration (see `performance-tests/README.md`).
 
