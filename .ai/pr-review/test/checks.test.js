@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import { sonarIssuesOf, sonarProblems, toChecks } from '../src/checks.js'
 import {
+  checksCompletedAt,
   journeyTestsCheck,
   passingChecks,
   sonarProject,
@@ -74,6 +75,7 @@ describe('failed GitHub Actions jobs', () => {
           name: staticChecks,
           databaseId: 154203527654,
           conclusion: FAILURE,
+          completedAt: checksCompletedAt,
           ...inWorkflow('Check Pull Request')
         }),
         run({
@@ -85,7 +87,11 @@ describe('failed GitHub Actions jobs', () => {
     )
 
     assert.deepEqual(checks.failedRuns, [
-      { name: staticChecks, jobId: 154203527654 }
+      {
+        name: staticChecks,
+        jobId: 154203527654,
+        completedAt: checksCompletedAt
+      }
     ])
   })
 })

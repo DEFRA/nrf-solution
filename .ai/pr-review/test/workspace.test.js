@@ -63,7 +63,10 @@ describe('mergeBase and conflictMarkers', () => {
     original = config.workspaceDir
     root = mkdtempSync(join(tmpdir(), 'merge-'))
     const origin = join(root, 'origin')
-    sh({ cwd: root, args: ['init', '--bare', '--initial-branch=main', origin] })
+    sh({
+      cwd: root,
+      args: ['init', '--bare', '--initial-branch=main', origin]
+    })
     const repo = join(root, 'workspace', frontendPath)
     sh({ cwd: root, args: ['clone', origin, repo] })
     sh({ cwd: repo, args: ['config', 'user.name', 'Test'] })
@@ -190,7 +193,10 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
     originals = { ...config }
     root = mkdtempSync(join(tmpdir(), 'own-'))
     const origin = join(root, 'origin')
-    sh({ cwd: root, args: ['init', '--bare', '--initial-branch=main', origin] })
+    sh({
+      cwd: root,
+      args: ['init', '--bare', '--initial-branch=main', origin]
+    })
     pusher = join(root, 'pusher')
     sh({ cwd: root, args: ['clone', origin, pusher] })
     identify(pusher)
@@ -241,7 +247,7 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
     )
   })
 
-  it('leaves a worktree with uncommitted changes, or commits not on GitHub, for you', async () => {
+  it('leaves a worktree with uncommitted changes for you', async () => {
     const { path } = await checkOut()
     writeFileSync(join(path, conflictFile), 'unfinished\n')
 
@@ -250,8 +256,92 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
       pushBranch({ path, branch, startSha: 'unused' }),
       needsYou(/didn't commit/)
     )
+    sh({ cwd: path, args: ['checkout', '.'] })
+  })
+
+  it('rebases your commits not on GitHub onto its branch, to go out with the next push', async () => {
+    const { path } = await checkOut()
+    writeFileSync(join(path, 'yours.js'), 'yours\n')
+    sh({ cwd: path, args: ['add', '.'] })
+    sh({ cwd: path, args: ['commit', '-m', 'Not pushed'] })
+    pushFromElsewhere('rebased\n')
+
+    const { headSha, githubSha, localCommits } = await checkOut()
+
+    assert.equal(githubSha, sh({ cwd: pusher, args: ['rev-parse', 'HEAD'] }))
+    assert.equal(localCommits, 1)
+    assert.equal(sh({ cwd: path, args: ['rev-parse', 'HEAD~1'] }), githubSha)
+    assert.equal(sh({ cwd: path, args: ['rev-parse', 'HEAD'] }), headSha)
+    assert.equal(
+      sh({ cwd: path, args: ['log', '-1', '--format=%s'] }),
+      'Not pushed'
+    )
+    sh({ cwd: path, args: ['reset', '--hard', `origin/${branch}`] })
+  })
+
+  it('follows a force-push, rebasing only your commits, not the ones GitHub dropped', async () => {
+    const { path } = await checkOut()
+    sh({ cwd: pusher, args: ['commit', '--allow-empty', '-m', 'Dropped'] })
+    sh({ cwd: pusher, args: ['push', 'origin', branch] })
+    await checkOut()
+    sh({ cwd: pusher, args: ['reset', '--hard', 'HEAD~1'] })
+    sh({ cwd: pusher, args: ['commit', '--allow-empty', '-m', 'Replaced'] })
+    sh({ cwd: pusher, args: ['push', '--force', 'origin', branch] })
+
+    const untouched = await checkOut()
+    assert.equal(untouched.localCommits, 0)
+    assert.equal(untouched.headSha, untouched.githubSha)
+
+    sh({ cwd: pusher, args: ['commit', '--allow-empty', '-m', 'Dropped too'] })
+    sh({ cwd: pusher, args: ['push', 'origin', branch] })
+    await checkOut()
+    sh({ cwd: path, args: ['commit', '--allow-empty', '-m', 'Yours'] })
+    sh({ cwd: pusher, args: ['reset', '--hard', 'HEAD~1'] })
+    sh({ cwd: pusher, args: ['commit', '--allow-empty', '-m', 'Replaced too'] })
+    sh({ cwd: pusher, args: ['push', '--force', 'origin', branch] })
+
+    const rebased = await checkOut()
+    assert.equal(rebased.localCommits, 1)
+    assert.equal(
+      sh({ cwd: path, args: ['log', '--format=%s', `origin/${branch}..HEAD`] }),
+      'Yours'
+    )
+    sh({ cwd: path, args: ['reset', '--hard', `origin/${branch}`] })
+  })
+
+  it('leaves your commits not on GitHub for you when they conflict with its branch, include a merge, or come from main', async () => {
+    const { path } = await checkOut()
+    writeFileSync(join(path, conflictFile), 'yours\n')
     sh({ cwd: path, args: ['commit', '-am', 'Not pushed'] })
-    await assert.rejects(checkOut(), needsYou(/1 commit not on GitHub/))
+    pushFromElsewhere('theirs\n')
+    const before = sh({ cwd: path, args: ['rev-parse', 'HEAD'] })
+
+    await assert.rejects(
+      checkOut(),
+      needsYou(/its 1 commit not on GitHub don't rebase cleanly/)
+    )
+    assert.equal(sh({ cwd: path, args: ['rev-parse', 'HEAD'] }), before)
+    assert.equal(sh({ cwd: path, args: ['status', '--porcelain'] }), '')
+
+    sh({
+      cwd: path,
+      args: ['merge', '-X', 'theirs', '--no-edit', `origin/${branch}`]
+    })
+    sh({ cwd: path, args: ['commit', '--allow-empty', '-m', 'After'] })
+    pushFromElsewhere('later\n')
+    await assert.rejects(checkOut(), needsYou(/including a merge/))
+    sh({ cwd: path, args: ['reset', '--hard', `origin/${branch}`] })
+
+    sh({ cwd: pusher, args: ['checkout', 'main'] })
+    sh({ cwd: pusher, args: ['commit', '--allow-empty', '-m', 'On main'] })
+    sh({ cwd: pusher, args: ['push', 'origin', 'main'] })
+    sh({ cwd: pusher, args: ['checkout', branch] })
+    sh({
+      cwd: path,
+      args: ['fetch', 'origin', 'main:refs/remotes/origin/main']
+    })
+    sh({ cwd: path, args: ['reset', '--hard', 'origin/main'] })
+    await assert.rejects(checkOut(), needsYou(/some of them from main/))
     sh({ cwd: path, args: ['reset', '--hard', `origin/${branch}`] })
   })
 
@@ -397,7 +487,7 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
     }
   })
 
-  it('detaches the worktree when your checkout has the branch, and pushes to the branch by commit', async () => {
+  it('detaches the worktree when your checkout has the branch, pushes to the branch by commit, and stays detached once you switch away', async () => {
     writeFileSync(
       join(pusher, 'package.json'),
       JSON.stringify({ scripts: { 'git:pre-commit-hook': 'exit 0' } })
@@ -431,10 +521,25 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
       assert.equal(sh({ cwd: yours, args: ['rev-parse', 'HEAD'] }), yourHead)
 
       sh({ cwd: path, args: ['commit', '--allow-empty', '-m', 'Not pushed'] })
-      await assert.rejects(checkOut(), needsYou(/1 commit not on GitHub/))
+      sh({ cwd: pusher, args: ['pull', '--ff-only', 'origin', branch] })
+      pushFromElsewhere('eight\n')
+      const rebased = await checkOut()
+      assert.equal(rebased.localCommits, 1)
+      assert.equal(sh({ cwd: path, args: ['branch', '--show-current'] }), '')
+      assert.equal(
+        sh({ cwd: path, args: ['rev-parse', 'HEAD~1'] }),
+        rebased.githubSha
+      )
       sh({ cwd: path, args: ['reset', '--hard', `origin/${branch}`] })
       sh({ cwd: yours, args: ['checkout', 'main'] })
-      await assert.rejects(checkOut(), needsYou(/on no branch, not feature/))
+      pushFromElsewhere('nine\n')
+      const stillDetached = await checkOut()
+      assert.equal(sh({ cwd: path, args: ['branch', '--show-current'] }), '')
+      assert.equal(stillDetached.headSha, stillDetached.githubSha)
+      assert.equal(
+        stillDetached.headSha,
+        sh({ cwd: pusher, args: ['rev-parse', 'HEAD'] })
+      )
       sh({ cwd: path, args: ['checkout', '-b', 'other'] })
       await assert.rejects(checkOut(), needsYou(/on other, not feature/))
     } finally {
@@ -456,5 +561,123 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
       sh({ cwd: yours, args: ['checkout', 'main'] })
       sh({ cwd: yours, args: ['worktree', 'remove', '--force', path] })
     }
+  })
+
+  describe('on a branch of its own', () => {
+    const startBranch = (name) => {
+      sh({ cwd: pusher, args: ['checkout', '-b', name, 'origin/main'] })
+    }
+    const checkOutOwn = ({ number, name }) =>
+      checkOutBranch({
+        pr: { ...pr, number },
+        repoPath: frontendPath,
+        branch: name
+      })
+    const removeWorktree = (path) => {
+      sh({ cwd: yours, args: ['worktree', 'remove', '--force', path] })
+      sh({ cwd: pusher, args: ['checkout', branch] })
+    }
+    /**
+     * Commits and pushes a package.json and a package-lock.json that holds
+     * only the package itself, so npm ci needs no network.
+     * @param {{ name: string, version: string, scripts?: Record<string, string>, dependencies?: Record<string, string> }} pkg - The branch, also the package's name, its version, and any scripts and dependencies (which the lock leaves out)
+     */
+    const pushPackage = ({ name, version, scripts, dependencies }) => {
+      writeFileSync(
+        join(pusher, 'package.json'),
+        JSON.stringify({ name, version, scripts, dependencies })
+      )
+      writeFileSync(
+        join(pusher, 'package-lock.json'),
+        JSON.stringify({
+          name,
+          version,
+          lockfileVersion: 3,
+          requires: true,
+          packages: { '': { name, version } }
+        })
+      )
+      sh({ cwd: pusher, args: ['add', '.'] })
+      sh({ cwd: pusher, args: ['commit', '-m', version] })
+      sh({ cwd: pusher, args: ['push', 'origin', name] })
+    }
+
+    it("starts a new worktree at GitHub's branch when your local branch is from before a force-push", async () => {
+      const name = 'rebased'
+      startBranch(name)
+      writeFileSync(join(pusher, conflictFile), 'before\n')
+      sh({ cwd: pusher, args: ['commit', '-am', 'Before'] })
+      sh({ cwd: pusher, args: ['push', 'origin', name] })
+      sh({ cwd: yours, args: ['fetch', 'origin'] })
+      sh({ cwd: yours, args: ['branch', name, `origin/${name}`] })
+      sh({ cwd: pusher, args: ['reset', '--hard', 'HEAD~1'] })
+      writeFileSync(join(pusher, conflictFile), 'after\n')
+      sh({ cwd: pusher, args: ['commit', '-am', 'After'] })
+      sh({ cwd: pusher, args: ['push', '--force', 'origin', name] })
+
+      const { path, headSha, githubSha, localCommits } = await checkOutOwn({
+        number: 676,
+        name
+      })
+
+      try {
+        assert.equal(localCommits, 0)
+        assert.equal(headSha, sh({ cwd: pusher, args: ['rev-parse', 'HEAD'] }))
+        assert.equal(githubSha, headSha)
+      } finally {
+        removeWorktree(path)
+      }
+    })
+
+    it('installs its packages and builds its client, again only when package-lock.json changes', async () => {
+      const name = 'packages'
+      const packageAt = (version) =>
+        pushPackage({
+          name,
+          version,
+          scripts: {
+            'build:frontend':
+              "node -e \"require('fs').writeFileSync('built', '')\""
+          }
+        })
+      startBranch(name)
+      writeFileSync(join(pusher, '.gitignore'), 'node_modules\nbuilt\n')
+      packageAt('1.0.0')
+
+      const { path } = await checkOutOwn({ number: 677, name })
+
+      try {
+        assert.ok(existsSync(join(path, 'built')))
+        rmSync(join(path, 'built'))
+        await checkOutOwn({ number: 677, name })
+        assert.equal(existsSync(join(path, 'built')), false)
+        packageAt('1.0.1')
+        await checkOutOwn({ number: 677, name })
+        assert.ok(existsSync(join(path, 'built')))
+      } finally {
+        removeWorktree(path)
+      }
+    })
+
+    it("leaves the worktree for you when npm ci fails, so Claude isn't run where the checks can't be", async () => {
+      const name = 'broken-packages'
+      startBranch(name)
+      pushPackage({
+        name,
+        version: '1.0.0',
+        dependencies: { missing: '1.0.0' }
+      })
+      const path = join(config.solutionDir, `.worktrees/${frontendPath}-678`)
+
+      try {
+        await assert.rejects(
+          checkOutOwn({ number: 678, name }),
+          (error) =>
+            error instanceof WorktreeNeedsYou && /npm ci/.test(error.reason)
+        )
+      } finally {
+        removeWorktree(path)
+      }
+    })
   })
 })

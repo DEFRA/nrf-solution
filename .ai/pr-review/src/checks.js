@@ -5,7 +5,15 @@
  * @property {string[]} pending - What's still running
  * @property {string[]} [warnings] - What passed checks still found, such as "SonarCloud: 2 new issues" when its quality gate passed; these don't hold a PR back
  * @property {SonarIssues} [sonar] - Where to read SonarCloud's new issues, when it found any
- * @property {Array<{ name: string, jobId: number }>} [failedRuns] - The GitHub Actions jobs that failed, whose logs say why
+ * @property {FailedRun[]} [failedRuns] - The GitHub Actions jobs that failed, whose logs say why
+ */
+
+/**
+ * A GitHub Actions job that failed.
+ * @typedef {object} FailedRun
+ * @property {string} name - The check run's name
+ * @property {number} jobId - The job's ID, whose log says why it failed
+ * @property {string} [completedAt] - When it finished (ISO)
  */
 
 /**
@@ -18,9 +26,9 @@
 
 /** Fields for a PR's checks on its head commit, for the batched query. */
 export const CHECK_FIELDS = `
-  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 50) { pageInfo { hasNextPage } nodes {
+  commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 50) { pageInfo { hasNextPage } nodes {
     __typename
-    ... on CheckRun { databaseId name status conclusion summary checkSuite { workflowRun { workflow { name } } } }
+    ... on CheckRun { databaseId name status conclusion completedAt summary checkSuite { workflowRun { workflow { name } } } }
     ... on StatusContext { context state }
   } } } } } }`
 
@@ -32,6 +40,7 @@ export const CHECK_FIELDS = `
  * @property {string} [name] - A check run's name
  * @property {string} [status] - A check run's status, such as COMPLETED
  * @property {string | null} [conclusion] - A finished check run's result, such as SUCCESS
+ * @property {string | null} [completedAt] - When a check run finished (ISO)
  * @property {string | null} [summary] - A check run's summary
  * @property {{ workflowRun?: { workflow?: { name: string } } | null } | null} [checkSuite] - The workflow a check run is in
  * @property {string} [context] - A commit status's name
@@ -168,6 +177,7 @@ function latestRuns(contexts) {
  * @property {string[]} problems - Any SonarCloud findings
  * @property {SonarIssues | null} [sonar] - Where to read SonarCloud's new issues, if it found any
  * @property {number | null} [jobId] - A GitHub Actions job's ID, whose log says why it failed
+ * @property {string} [completedAt] - When a check run finished (ISO)
  */
 
 /**
@@ -196,7 +206,15 @@ function checkResult(context) {
   const sonar = isSonar ? sonarIssuesOf(context.summary) : null
   // A check run in a workflow is a GitHub Actions job, with the same ID.
   const jobId = workflow ? (context.databaseId ?? null) : null
-  return { name: context.name, workflow, result, problems, sonar, jobId }
+  return {
+    name: context.name,
+    workflow,
+    result,
+    problems,
+    sonar,
+    jobId,
+    ...(context.completedAt && { completedAt: context.completedAt })
+  }
 }
 
 /**
@@ -255,7 +273,11 @@ export function toChecks(rollup) {
   const sonar = results.find((result) => result.sonar)?.sonar
   const failedRuns = results
     .filter(({ result, jobId }) => result === 'failed' && jobId)
-    .map(({ name, jobId }) => ({ name, jobId }))
+    .map(({ name, jobId, completedAt }) => ({
+      name,
+      jobId,
+      ...(completedAt && { completedAt })
+    }))
   return {
     state,
     failing,

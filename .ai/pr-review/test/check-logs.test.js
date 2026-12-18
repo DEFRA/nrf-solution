@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 
-import { failureOf, fetchFailedLog } from '../src/check-logs.js'
-import { failedLog, pullRequest, sonarIssue } from './fixtures.js'
+import { failureOf, fetchFailedLog, setupFailureOf } from '../src/check-logs.js'
+import {
+  failedLog,
+  pullRequest,
+  secondForkLog,
+  sonarIssue,
+  unmergedDependencyLog
+} from './fixtures.js'
 
 const log = [
   `2026-12-17T09:45:15.5042918Z [\u001b[33mwarn\u001b[39m] ${sonarIssue.file}`,
@@ -47,5 +53,28 @@ describe('fetchFailedLog', () => {
         ]
       }
     ])
+  })
+})
+
+describe('setupFailureOf', () => {
+  it('says when Depends-On has two PRs from one repo', () => {
+    assert.match(setupFailureOf(secondForkLog), /same repo/)
+  })
+
+  it("names the repo whose Depends-On PR didn't merge with its main", () => {
+    assert.match(
+      setupFailureOf(unmergedDependencyLog),
+      /merge nrf-frontend's main/
+    )
+  })
+
+  it('leaves any other failure, including a later step failing after a merge', () => {
+    const laterStep = unmergedDependencyLog.replace(
+      'Command failed',
+      '+ cd nrf-frontend && npm ci\nCommand failed'
+    )
+
+    assert.equal(setupFailureOf(failedLog), undefined)
+    assert.equal(setupFailureOf(laterStep), undefined)
   })
 })

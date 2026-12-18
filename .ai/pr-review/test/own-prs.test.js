@@ -22,10 +22,12 @@ import {
   backendRepo,
   blockerFinding,
   branchName,
+  checksCompletedAt,
   conflictFile,
   failedLog,
   frontendPath,
   headSha,
+  headCommittedAt,
   heldQueue,
   journeyTestsCheck,
   mainSha,
@@ -40,6 +42,7 @@ import {
   reviewThread,
   reviewerLogin,
   riskyMergeDanger,
+  secondForkLog,
   signedOffReview,
   silentLogger,
   slackScopeError,
@@ -297,7 +300,12 @@ describe('feedbackActions', () => {
           status: 'answered',
           reply: 'QC covers it.'
         },
-        { review: reviewId, number: 3, status: 'needs-you', reply: designReply }
+        {
+          review: reviewId,
+          number: 3,
+          status: 'needs-you',
+          reply: designReply
+        }
       ],
       feedback: [review],
       headSha: pushedSha,
@@ -619,7 +627,12 @@ describe('createOwnPullRequests', () => {
       rerunJob: mock.fn(async () => {})
     }
     const workspace = {
-      checkOutBranch: mock.fn(async () => ({ path: frontendPath, headSha })),
+      checkOutBranch: mock.fn(async () => ({
+        path: frontendPath,
+        headSha,
+        githubSha: headSha,
+        localCommits: 0
+      })),
       pushBranch: mock.fn(async () => pushed),
       mergeBase: mock.fn(async () => ({ conflicts, baseSha: mainSha })),
       conflictMarkers: mock.fn(async () => markers)
@@ -764,7 +777,8 @@ describe('createOwnPullRequests', () => {
     assert.deepEqual(workspace.pushBranch.mock.calls[0].arguments[0], {
       path: frontendPath,
       branch: branchName,
-      startSha: headSha
+      startSha: headSha,
+      githubSha: headSha
     })
     assert.equal(
       github.replyToThread.mock.calls[0].arguments[0].body,
@@ -792,7 +806,12 @@ describe('createOwnPullRequests', () => {
       pullRequestView: withReview,
       findingDecisions: [
         { review: reviewId, number: 1, status: 'fixed', reply: fixedReply },
-        { review: reviewId, number: 2, status: 'needs-you', reply: designReply }
+        {
+          review: reviewId,
+          number: 2,
+          status: 'needs-you',
+          reply: designReply
+        }
       ]
     })
 
@@ -840,7 +859,12 @@ describe('createOwnPullRequests', () => {
       pullRequestView: withReview,
       findingDecisions: [
         { review: reviewId, number: 1, status: 'fixed', reply: fixedReply },
-        { review: reviewId, number: 2, status: 'needs-you', reply: designReply }
+        {
+          review: reviewId,
+          number: 2,
+          status: 'needs-you',
+          reply: designReply
+        }
       ]
     })
     await own.refresh({ job, view: withReview })
@@ -1153,7 +1177,9 @@ describe('createOwnPullRequests', () => {
         }))
         workspace.checkOutBranch.mock.mockImplementation(async () => ({
           path: frontendPath,
-          headSha: head
+          headSha: head,
+          githubSha: head,
+          localCommits: 0
         }))
         workspace.pushBranch.mock.mockImplementation(async () => pushes)
         await own.refresh({
@@ -1175,13 +1201,14 @@ describe('createOwnPullRequests', () => {
     describe('journey tests that need another PR', () => {
       const journeyTests = journeyTestsCheck
       const backendPr = 'https://github.com/DEFRA/nrf-backend/pull/441'
+      const journeyJobId = 7
       const journeyView = {
         ...failedView,
         checks: {
           state: 'failing',
           failing: [journeyTests],
           pending: [],
-          failedRuns: [{ name: journeyTests, jobId: 7 }]
+          failedRuns: [{ name: journeyTests, jobId: journeyJobId }]
         }
       }
       const setUpJourney = ({ dependsOn = [backendPr], ...options } = {}) => {
@@ -1226,7 +1253,7 @@ describe('createOwnPullRequests', () => {
         })
         assert.deepEqual(github.rerunJob.mock.calls[0].arguments[0], {
           pr: pullRequest,
-          jobId: 7
+          jobId: journeyJobId
         })
         const last = jobs.get(job.id).lastChecksFix
         assert.deepEqual(last.dependsOnAdded, [backendPr])
@@ -1244,6 +1271,93 @@ describe('createOwnPullRequests', () => {
         assert.equal(github.addDependsOn.mock.callCount(), 0)
       })
 
+      it('never adds a second PR from a repo the PR already depends on one in', async () => {
+        const { job, own, github, runQueued } = setUpJourney({
+          pullRequestView: {
+            ...journeyView,
+            dependsOn: ['https://github.com/DEFRA/nrf-backend/pull/440']
+          }
+        })
+
+        await own.refresh({ job, view: journeyView })
+        await runQueued()
+
+        assert.equal(github.addDependsOn.mock.callCount(), 0)
+      })
+
+      it('leaves a CI setup failure with its reason, without a Claude run', async () => {
+        const { jobs, job, own, checks, workspace, runQueued } = setUpJourney()
+        checks.fetchLog.mock.mockImplementation(async () => secondForkLog)
+
+        await own.refresh({ job, view: journeyView })
+        await runQueued()
+
+        assert.equal(checks.fix.mock.callCount(), 0)
+        assert.equal(workspace.checkOutBranch.mock.callCount(), 0)
+        const [left] = jobs.get(job.id).lastChecksFix.notFixed
+        assert.equal(left.what, journeyTests)
+        assert.match(left.reason, /same repo/)
+      })
+
+      it('re-runs failed journey tests once a PR they depend on moves, and only once', async () => {
+        const { jobs, job, own, github, checks, runQueued } = setUpJourney()
+        checks.fetchLog.mock.mockImplementation(async () => secondForkLog)
+        const dependedOn = { ...journeyView, dependsOn: [backendPr] }
+        const backend = jobs.list().find(({ pr }) => pr.url === backendPr)
+        const moveBackendTo = (sha) =>
+          jobs.update({ id: backend.id, own: { ...backend.own, headSha: sha } })
+        const refreshNow = async () => {
+          await own.refresh({ job: jobs.get(job.id), view: dependedOn })
+          await runQueued()
+        }
+
+        moveBackendTo(headSha)
+        await refreshNow()
+        await refreshNow()
+        assert.equal(github.rerunJob.mock.callCount(), 0)
+
+        moveBackendTo(pushedSha)
+        await refreshNow()
+        assert.equal(jobs.get(job.id).checksFixHead, undefined)
+        await refreshNow()
+
+        assert.deepEqual(
+          github.rerunJob.mock.calls.map(({ arguments: [call] }) => call),
+          [{ pr: pullRequest, jobId: journeyJobId }]
+        )
+      })
+
+      it('re-runs failed journey tests once, at once, when a PR they depend on has a commit made after they finished', async () => {
+        const { jobs, job, own, github, checks, runQueued } = setUpJourney()
+        checks.fetchLog.mock.mockImplementation(async () => secondForkLog)
+        const backend = jobs.list().find(({ pr }) => pr.url === backendPr)
+        jobs.update({
+          id: backend.id,
+          own: { headSha: pushedSha, headCommittedAt }
+        })
+        const finishedEarlier = {
+          ...journeyView,
+          dependsOn: [backendPr],
+          checks: {
+            ...journeyView.checks,
+            failedRuns: [
+              {
+                name: journeyTests,
+                jobId: journeyJobId,
+                completedAt: checksCompletedAt
+              }
+            ]
+          }
+        }
+
+        await own.refresh({ job, view: finishedEarlier })
+        await runQueued()
+        await own.refresh({ job: jobs.get(job.id), view: finishedEarlier })
+        await runQueued()
+
+        assert.equal(github.rerunJob.mock.callCount(), 1)
+      })
+
       it("doesn't re-run the tests when a pushed fix runs them anyway", async () => {
         const { job, own, github, runQueued } = setUpJourney({
           pushed: pushedSha
@@ -1255,6 +1369,23 @@ describe('createOwnPullRequests', () => {
         assert.equal(github.addDependsOn.mock.callCount(), 1)
         assert.equal(github.rerunJob.mock.callCount(), 0)
       })
+    })
+
+    it('gives Claude only the problems that are not CI setup failures, and lists those with why', async () => {
+      const { jobs, job, own, checks, runQueued } = setUpFailed()
+      checks.fetchLog.mock.mockImplementation(async () => secondForkLog)
+
+      await own.refresh({ job, view: failedView })
+      await runQueued()
+
+      assert.deepEqual(
+        checks.fix.mock.calls[0].arguments[0].problems.map(({ id }) => id),
+        [sonarIssue.key]
+      )
+      assert.deepEqual(
+        jobs.get(job.id).lastChecksFix.notFixed.map(({ what }) => what),
+        [staticChecks]
+      )
     })
 
     it('lists the problems it left, with why', async () => {
@@ -1287,6 +1418,23 @@ describe('createOwnPullRequests', () => {
       await runQueued()
 
       assert.match(jobs.get(job.id).checksFixError, /no commit/)
+    })
+
+    it("keeps Claude's summary when the worktree needs you, as it says why nothing was committed", async () => {
+      const { jobs, job, own, workspace, runQueued } = setUpFailed()
+      const worktree = `.worktrees/${frontendPath}-${pullRequest.number}`
+      workspace.pushBranch.mock.mockImplementation(async () => {
+        throw new WorktreeNeedsYou({
+          worktree,
+          reason: "Claude didn't commit its changes, so nothing was pushed"
+        })
+      })
+
+      await own.refresh({ job, view: failedView })
+      await runQueued()
+
+      assert.equal(jobs.get(job.id).stuckWorktree.summary, 'Used a Set.')
+      assert.equal(jobs.get(job.id).checksFixError, undefined)
     })
   })
 
@@ -1436,7 +1584,9 @@ describe('createOwnPullRequests', () => {
     const { jobs, job, own, workspace, address, runQueued } = setUp()
     workspace.checkOutBranch.mock.mockImplementation(async () => ({
       path: frontendPath,
-      headSha: pushedSha
+      headSha: pushedSha,
+      githubSha: pushedSha,
+      localCommits: 0
     }))
 
     own.queueAddress({ id: job.id, headSha })
@@ -1444,6 +1594,43 @@ describe('createOwnPullRequests', () => {
 
     assert.equal(address.mock.callCount(), 0)
     assert.match(jobs.get(job.id).addressError, /PR's head/)
+  })
+
+  describe('with your commits not on GitHub rebased onto the PR head', () => {
+    const localSha = 'd'.repeat(40)
+    const setUpLocal = (options) => {
+      const setup = setUp(options)
+      setup.workspace.checkOutBranch.mock.mockImplementation(async () => ({
+        path: frontendPath,
+        headSha: localSha,
+        githubSha: headSha,
+        localCommits: 1
+      }))
+      return setup
+    }
+
+    it('builds on them, and flags them while nothing has been pushed', async () => {
+      const { jobs, job, own, address, runQueued } = setUpLocal({
+        decisions: [{ id: 'T1', status: 'answered', reply: 'It is.' }],
+        pushed: localSha
+      })
+
+      own.queueAddress({ id: job.id, headSha })
+      await runQueued()
+
+      assert.equal(address.mock.calls[0].arguments[0].headSha, localSha)
+      assert.equal(jobs.get(job.id).localCommits, 1)
+    })
+
+    it('stops flagging them once a push takes them to GitHub', async () => {
+      const { jobs, job, own, runQueued } = setUpLocal()
+
+      own.queueAddress({ id: job.id, headSha })
+      await runQueued()
+
+      assert.equal(jobs.get(job.id).localCommits, undefined)
+      assert.equal(jobs.get(job.id).addressError, undefined)
+    })
   })
 
   it('names the worktree that needs you, until a later checkout works', async () => {

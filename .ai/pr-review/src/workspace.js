@@ -1,5 +1,13 @@
+import { createHash } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
-import { appendFile, mkdir, readFile, rename, rm } from 'node:fs/promises'
+import {
+  appendFile,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  writeFile
+} from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 
 import { claudeEnv } from './claude.js'
@@ -393,29 +401,115 @@ async function hasOperationInProgress(dir) {
 }
 
 /**
- * Why a worktree can't be brought up to date unattended, if it can't: changes
- * not committed (including a merge in progress), or commits not on GitHub.
- * @param {{ dir: string, branch: string }} worktree - The worktree, and its branch
- * @returns {Promise<string | undefined>} The reason, or undefined if it's safe
+ * How many commits are in a range, in a worktree.
+ * @param {{ dir: string, range: string, merges?: boolean }} count - The worktree, the range (e.g. origin/feature..HEAD), and whether to count only merge commits
+ * @returns {Promise<number>} The count
  */
-async function whyNotSafe({ dir, branch }) {
-  const uncommitted = (
-    await git({ cwd: dir, args: ['status', '--porcelain'] })
-  ).trim()
-  if (uncommitted) {
-    return 'it has uncommitted changes'
-  }
-  const ahead = Number(
-    (
-      await git({
-        cwd: dir,
-        args: ['rev-list', '--count', `origin/${branch}..HEAD`]
-      })
-    ).trim()
+async function countCommits({ dir, range, merges = false }) {
+  const count = await git({
+    cwd: dir,
+    args: ['rev-list', '--count', ...(merges ? ['--merges'] : []), range]
+  })
+  return Number(count.trim())
+}
+
+/**
+ * Where a worktree's own commits start: the last commit it has that was ever
+ * on GitHub's branch, from the branch's history in your repo, so commits
+ * dropped from GitHub by a force-push aren't taken for yours. Where the two
+ * meet, if that history doesn't go back far enough.
+ * @param {{ dir: string, branch: string }} worktree - The worktree, and its branch
+ * @returns {Promise<string>} The commit
+ */
+async function ownCommitsBase({ dir, branch }) {
+  const upstream = `origin/${branch}`
+  const base = await git({
+    cwd: dir,
+    args: ['merge-base', '--fork-point', upstream, 'HEAD']
+  }).catch(() => git({ cwd: dir, args: ['merge-base', upstream, 'HEAD'] }))
+  return base.trim()
+}
+
+/**
+ * Whether any commit in a range is on main, such as a worktree detached or
+ * reset at a newer main: those aren't yours to rebase onto the PR.
+ * @param {{ dir: string, range: string }} commits - The worktree, and the range
+ * @returns {Promise<boolean>} Whether any is, or false if main wasn't fetched
+ */
+async function hasCommitsFromMain({ dir, range }) {
+  const hasMain = await git({
+    cwd: dir,
+    args: ['rev-parse', '--verify', '--quiet', 'origin/main']
+  }).then(
+    () => true,
+    () => false
   )
-  return ahead > 0
-    ? `it has ${ahead} commit${ahead === 1 ? '' : 's'} not on GitHub`
-    : undefined
+  if (!hasMain) {
+    return false
+  }
+  const notOnMain = await git({
+    cwd: dir,
+    args: ['rev-list', '--count', range, '^origin/main']
+  })
+  return Number(notOnMain.trim()) < (await countCommits({ dir, range }))
+}
+
+/**
+ * Rebases a worktree's own commits onto GitHub's branch, so they sit on the
+ * PR's head and go out with the next push. A rebase that fails (a conflict,
+ * say) is undone and left for you, as are merge commits, which a rebase would
+ * flatten.
+ * @param {{ dir: string, branch: string, base: string, ahead: number, stuck: (reason: string) => WorktreeNeedsYou }} worktree - The worktree, its branch, where its own commits start and how many there are, and how to say it needs you
+ */
+async function rebaseOntoGitHub({ dir, branch, base, ahead, stuck }) {
+  const commits = `${ahead} commit${ahead === 1 ? '' : 's'} not on GitHub`
+  if (await countCommits({ dir, range: `${base}..HEAD`, merges: true })) {
+    throw stuck(
+      `it has ${commits}, including a merge, so they can't be rebased`
+    )
+  }
+  if (await hasCommitsFromMain({ dir, range: `${base}..HEAD` })) {
+    throw stuck(
+      `it has ${commits}, some of them from main, so they can't be rebased onto the PR`
+    )
+  }
+  await git({
+    cwd: dir,
+    args: ['rebase', '--onto', `origin/${branch}`, base]
+  }).catch(async (error) => {
+    if (await hasOperationInProgress(dir)) {
+      await git({ cwd: dir, args: ['rebase', '--abort'] })
+    }
+    throw new WorktreeNeedsYou({
+      worktree: worktreeName(dir),
+      reason: `its ${commits} don't rebase cleanly onto GitHub's branch`,
+      details: outputTail(error)
+    })
+  })
+}
+
+/**
+ * Moves a clean worktree to GitHub's branch, even after a force-push, with
+ * its own commits rebased on top (see rebaseOntoGitHub).
+ * @param {{ dir: string, branch: string, onBranch: boolean, stuck: (reason: string) => WorktreeNeedsYou }} worktree - The worktree, its PR's branch, whether it's on it (not detached), and how to say it needs you
+ * @returns {Promise<number>} How many of its own commits are on top, not counting any the rebase found already on GitHub
+ */
+async function catchUp({ dir, branch, onBranch, stuck }) {
+  const upstream = `origin/${branch}`
+  const base = await ownCommitsBase({ dir, branch })
+  const ahead = await countCommits({ dir, range: `${base}..HEAD` })
+  if (ahead > 0) {
+    await rebaseOntoGitHub({ dir, branch, base, ahead, stuck })
+  } else {
+    // None of its commits are yours, and it's clean, so nothing is lost.
+    await git({
+      cwd: dir,
+      args: onBranch
+        ? ['reset', '--hard', upstream]
+        : ['checkout', '--detach', upstream]
+    })
+  }
+  return countCommits({ dir, range: `${upstream}..HEAD` })
 }
 
 /**
@@ -468,14 +562,16 @@ async function addWorktree({ repoDir, dir, branch }) {
 }
 
 /**
- * Brings one of your PRs' worktrees up to date with GitHub's branch: a
- * fast-forward on the branch, or a move to it when detached because you have
- * the branch checked out. Left for you if it's on another branch, detached
- * for any other reason, part way through an operation (such as a bisect), or
- * holds work that isn't on GitHub.
- * @param {{ repoDir: string, dir: string, branch: string }} worktree - Your repo, the worktree, and its PR's branch
+ * Brings one of your PRs' worktrees up to date with GitHub's branch (see
+ * catchUp): on the branch, or detached at it. A detached worktree stays
+ * detached even once you no longer have the branch checked out, as pushes go
+ * to the branch by commit either way. Left for you if it's on another
+ * branch, part way through an operation (such as a bisect), or has
+ * uncommitted changes.
+ * @param {{ dir: string, branch: string }} worktree - The worktree, and its PR's branch
+ * @returns {Promise<number>} How many of your commits not on GitHub are on top
  */
-async function bringUpToDate({ repoDir, dir, branch }) {
+async function bringUpToDate({ dir, branch }) {
   const stuck = (reason) =>
     new WorktreeNeedsYou({ worktree: worktreeName(dir), reason })
   const current = (
@@ -484,43 +580,97 @@ async function bringUpToDate({ repoDir, dir, branch }) {
   if (current && current !== branch) {
     throw stuck(`it's on ${current}, not ${branch}`)
   }
-  if (!current && !(await isCheckedOut({ repoDir, branch }))) {
-    throw stuck(`it's on no branch, not ${branch}`)
-  }
   if (await hasOperationInProgress(dir)) {
     throw stuck('it has a merge, rebase, bisect or cherry-pick in progress')
   }
-  const reason = await whyNotSafe({ dir, branch })
-  if (reason) {
-    throw stuck(reason)
+  if ((await git({ cwd: dir, args: ['status', '--porcelain'] })).trim()) {
+    throw stuck('it has uncommitted changes')
   }
-  await git({
-    cwd: dir,
-    args: current
-      ? ['merge', '--ff-only', `origin/${branch}`]
-      : ['checkout', '--detach', `origin/${branch}`]
+  return catchUp({ dir, branch, onBranch: Boolean(current), stuck })
+}
+
+/**
+ * Where a worktree records the package-lock.json it last installed, inside
+ * node_modules so it goes when they do.
+ */
+const INSTALLED_MARKER = join('node_modules', '.pr-review-installed')
+
+/** How long installing a repo's packages and building its client may take. */
+const INSTALL_TIMEOUT_MS = 15 * 60 * 1000
+
+/**
+ * Runs npm ci in a worktree, then the repo's client build if it has one,
+ * which some tests and the pre-commit checks need.
+ * @param {string} dir - One of your PRs' worktrees
+ */
+async function installAndBuild(dir) {
+  const npm = (args) =>
+    run({
+      command: 'npm',
+      args,
+      cwd: dir,
+      env: claudeEnv(process.env),
+      timeoutMs: INSTALL_TIMEOUT_MS
+    })
+  await npm(['ci'])
+  const { scripts } = JSON.parse(
+    await readFile(join(dir, 'package.json'), 'utf8')
+  )
+  if (scripts?.['build:frontend']) {
+    await npm(['run', 'build:frontend'])
+  }
+}
+
+/**
+ * Installs a worktree's packages when they're missing, or its
+ * package-lock.json has changed since they were installed, so a Claude run
+ * can run the repo's checks and commit through its hooks without having to
+ * remember to install them first.
+ * @param {string} dir - One of your PRs' worktrees
+ */
+async function installPackages(dir) {
+  const lockFile = join(dir, 'package-lock.json')
+  if (!existsSync(lockFile)) {
+    return
+  }
+  const lock = createHash('sha256')
+    .update(await readFile(lockFile))
+    .digest('hex')
+  const marker = join(dir, INSTALLED_MARKER)
+  if ((await readFile(marker, 'utf8').catch(() => '')) === lock) {
+    return
+  }
+  await installAndBuild(dir).catch((error) => {
+    throw new WorktreeNeedsYou({
+      worktree: worktreeName(dir),
+      reason: "npm ci or the client build fails in it, so its checks can't run",
+      details: outputTail(error)
+    })
   })
+  await mkdir(dirname(marker), { recursive: true })
+  await writeFile(marker, lock)
 }
 
 /**
  * Checks out one of your PRs in its worktree in your nrf-solution checkout
  * (added the first time), and brings it up to date with GitHub: on its real
- * branch, or detached at it if you have the branch checked out. The
- * workspace moves to main, for the rules and skills Claude runs with. A
- * worktree with uncommitted changes, an operation in progress or commits not
- * on GitHub is left alone for you, so nothing is lost. A repo that isn't an
+ * branch, or detached at it if you had the branch checked out when it was
+ * added. The
+ * workspace moves to main, for the rules and skills Claude runs with. Your
+ * commits not on GitHub are rebased onto it, to go out with the next push; a
+ * worktree with uncommitted changes, an operation in progress, or commits
+ * that won't rebase cleanly is left alone for you, so nothing is lost. Its
+ * packages are installed (see installPackages). A repo that isn't an
  * nrf-solution submodule is checked out in the workspace.
  * @param {{ pr: import('./types.js').PullRequest, repoPath: string, branch: string }} checkout - The PR, its repo's path in nrf-solution (from the repo locator), and its head branch
- * @returns {Promise<{ path: string, headSha: string }>} Where it's checked out, and the branch's head commit SHA
+ * @returns {Promise<{ path: string, headSha: string, githubSha: string, localCommits: number }>} Where it's checked out, the commit checked out, GitHub's head of the branch (headSha, unless you have commits not on GitHub), and how many of those you have
  */
 export async function checkOutBranch({ pr, repoPath, branch }) {
   // Claude runs in the workspace, so it uses main's rules and skills.
   await checkOutSolution(undefined)
   if (repoPath.startsWith(OTHER_REPOS_DIR)) {
-    return {
-      path: repoPath,
-      headSha: await checkOutInWorkspace({ path: repoPath, branch })
-    }
+    const headSha = await checkOutInWorkspace({ path: repoPath, branch })
+    return { path: repoPath, headSha, githubSha: headSha, localCommits: 0 }
   }
   const repoDir = yourRepoDir(repoPath)
   const dir = ownWorktreeDir({ pr, repoPath })
@@ -537,10 +687,15 @@ export async function checkOutBranch({ pr, repoPath, branch }) {
   if (!existsSync(dir)) {
     await addWorktree({ repoDir, dir, branch })
   }
-  await bringUpToDate({ repoDir, dir, branch })
+  const localCommits = await bringUpToDate({ dir, branch })
+  await installPackages(dir)
+  const sha = async (ref) =>
+    (await git({ cwd: dir, args: ['rev-parse', ref] })).trim()
   return {
     path: dir,
-    headSha: (await git({ cwd: dir, args: ['rev-parse', 'HEAD'] })).trim()
+    headSha: await sha('HEAD'),
+    githubSha: await sha(`origin/${branch}`),
+    localCommits
   }
 }
 
@@ -668,6 +823,7 @@ const CHECKS_TIMEOUT_MS = 30 * 60 * 1000
  * @typedef {object} PushFrom
  * @property {string} path - Your PR's worktree
  * @property {string} startSha - The commit it started at
+ * @property {string} [githubSha] - GitHub's head of the branch when it was checked out, if your commits not on GitHub were on top: the checks before pushing cover those too
  * @property {string} [baseSha] - The commit of main merged in, if one was
  */
 
@@ -800,17 +956,11 @@ async function checkBeforePush({ path, startSha, baseSha }) {
 }
 
 /**
- * Pushes any commits made on a checked-out branch to the PR. Never forced, so
- * if someone else pushed in the meantime the push fails rather than losing
- * their work. Refuses if changes were left uncommitted, since the replies
- * would then describe code that isn't on the PR. From your own PRs'
- * worktrees, the repo's pre-commit checks must pass first (see
- * checkBeforePush), and your pre-push hook runs; elsewhere hooks are off.
- * @param {PushFrom & { branch: string }} push - Where the repo lives in nrf-solution (Your PR's worktree, or a path in the workspace), the commit it was checked out at, any commit of main merged in, and the branch
- * @returns {Promise<string>} The branch's head commit now: startSha if there was nothing to push
+ * Refuses to push with changes left uncommitted, since the replies would then
+ * describe code that isn't on the PR: from your PR's worktree, it needs you.
+ * @param {{ path: string, repoDir: string }} checkout - Where the repo lives in nrf-solution, and its folder
  */
-export async function pushBranch({ path, branch, startSha, baseSha }) {
-  const repoDir = repoDirOf(path)
+async function refuseUncommitted({ path, repoDir }) {
   const uncommitted = (
     await git({ cwd: repoDir, args: ['status', '--porcelain'] })
   ).trim()
@@ -823,11 +973,32 @@ export async function pushBranch({ path, branch, startSha, baseSha }) {
   if (uncommitted) {
     throw new Error(`${UNCOMMITTED[0].toUpperCase()}${UNCOMMITTED.slice(1)}`)
   }
+}
+
+/**
+ * Pushes any commits made on a checked-out branch to the PR. Never forced, so
+ * if someone else pushed in the meantime the push fails rather than losing
+ * their work. Refuses if changes were left uncommitted, since the replies
+ * would then describe code that isn't on the PR. From your own PRs'
+ * worktrees, the repo's pre-commit checks must pass first (see
+ * checkBeforePush), and your pre-push hook runs; elsewhere hooks are off.
+ * @param {PushFrom & { branch: string }} push - Where the repo lives in nrf-solution (Your PR's worktree, or a path in the workspace), the commit it was checked out at, any commit of main merged in, and the branch
+ * @returns {Promise<string>} The branch's head commit now: startSha if there was nothing to push
+ */
+export async function pushBranch({
+  path,
+  branch,
+  startSha,
+  githubSha,
+  baseSha
+}) {
+  const repoDir = repoDirOf(path)
+  await refuseUncommitted({ path, repoDir })
   const headSha = (
     await git({ cwd: repoDir, args: ['rev-parse', 'HEAD'] })
   ).trim()
   if (headSha !== startSha && isAbsolute(path)) {
-    await checkBeforePush({ path, startSha, baseSha })
+    await checkBeforePush({ path, startSha: githubSha ?? startSha, baseSha })
     const checkedSha = (
       await git({ cwd: repoDir, args: ['rev-parse', 'HEAD'] })
     ).trim()
@@ -847,7 +1018,7 @@ export async function pushBranch({ path, branch, startSha, baseSha }) {
       // Your repo's pre-push hook runs, as when you push.
       hooks: isAbsolute(path)
     }).catch((error) => {
-      // Its commits stay in your worktree, which later runs leave alone.
+      // Its commits stay in your worktree, rebased by later runs to go out with their pushes.
       throw isAbsolute(path)
         ? new WorktreeNeedsYou({
             worktree: worktreeName(path),

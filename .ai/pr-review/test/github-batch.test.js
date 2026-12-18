@@ -8,6 +8,7 @@ import {
   toSnapshot
 } from '../src/github-batch.js'
 import {
+  headCommittedAt,
   botLogin,
   branchName,
   commentedAt,
@@ -56,6 +57,7 @@ const node = {
     nodes: [
       {
         commit: {
+          committedDate: headCommittedAt,
           statusCheckRollup: {
             contexts: {
               nodes: [
@@ -120,12 +122,13 @@ describe('buildQuery', () => {
 describe('toSnapshot', () => {
   const { view, threads } = toSnapshot({ node, myLogin })
 
-  it("reads the head commit's checks", () => {
+  it("reads the head commit's checks, and when it was made", () => {
     assert.deepEqual(view.checks, {
       ...passingChecks,
       state: 'pending',
       pending: [journeyTestsCheck]
     })
+    assert.equal(view.headCommittedAt, headCommittedAt)
   })
 
   it("counts people's comments and leaves bots out of the reviewers", () => {
