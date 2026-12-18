@@ -1,7 +1,7 @@
 You are bringing one of your own pull requests for the NRF team up to date with its base branch. You are running unattended: nobody will answer questions, so make reasonable decisions and carry on.
 
 - PR: {{url}}
-- Repo: `{{repo}}`, checked out at `{{path}}/` on its branch `{{branch}}`.
+- Repo: `{{repo}}`, checked out at `{{path}}/` for its branch `{{branch}}` (possibly detached; the bridge pushes to the branch).
 - `origin/{{base}}` has been merged into it, and the merge is in progress with conflicts in:
 
 {{files}}

@@ -1,7 +1,7 @@
 You are fixing the failed checks on one of your own pull requests for the NRF team. You are running unattended: nobody will answer questions, so make reasonable decisions and carry on.
 
 - PR: {{url}}
-- Repo: `{{repo}}`, checked out at `{{path}}/` on its branch `{{branch}}`, at `{{sha}}`.
+- Repo: `{{repo}}`, checked out at `{{path}}/` for its branch `{{branch}}` (possibly detached; the bridge pushes to the branch), at `{{sha}}`.
 - Use `gh pr view {{url}} --json title,body` and `gh pr diff {{url}}` for what the PR does.
 
 These are the problems, each with an `id`. `source` is `check` for a CI job that failed (`log` is the end of its log, up to the failure) or `sonar` for an issue SonarCloud found (`file` is relative to `{{path}}/`):
