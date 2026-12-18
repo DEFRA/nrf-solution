@@ -8,7 +8,11 @@ import {
   rerunJob,
   updateBranch
 } from './github-reviews.js'
-import { fetchFailedLog, setupFailureOf } from './check-logs.js'
+import {
+  fetchFailedLog,
+  fetchServiceErrors,
+  setupFailureOf
+} from './check-logs.js'
 import { unresolvedBy } from './groups.js'
 import { awaitsSignOff } from './merge-danger.js'
 import { addressComments, fixChecks, resolveConflicts } from './review.js'
@@ -157,7 +161,7 @@ const MAX_FIX_ATTEMPTS = 2
  * @property {string} id - The check's name, or SonarCloud's key for the issue
  * @property {'check' | 'sonar'} source - A failed CI job, or a SonarCloud issue
  * @property {string} what - How the dashboard names it
- * @property {{ log: string } | import('./sonar.js').SonarIssue} details - What went wrong: the end of the job's log, or the issue
+ * @property {{ log: string, serviceErrors?: string } | import('./sonar.js').SonarIssue} details - What went wrong: the end of the job's log (and for the journey tests, what the services logged), or the issue
  * @property {number} [jobId] - A failed CI job's ID, to re-run it
  */
 
@@ -260,6 +264,24 @@ function hasDependencyMoved({ failed, seen, dependencies }) {
       ? seen.heads[url] !== undefined && seen.heads[url] !== own.headSha
       : Date.parse(own.headCommittedAt ?? '') > finished
   )
+}
+
+/**
+ * Why a checks fix that said it fixed something left nothing to push, with
+ * the Depends-On lines it asked for that weren't added (see addDependsOnFrom)
+ * and what Claude said, so the dashboard shows why.
+ * @param {{ result: import('./review.js').ChecksFixResult, view: import('./github-reviews.js').PullRequestView }} fix - Claude's result, and how GitHub has the PR
+ * @returns {string} The error message
+ */
+function noCommitMessage({ result, view }) {
+  const refused = (result.dependsOn ?? []).filter(
+    (url) => !(view.dependsOn ?? []).includes(url)
+  )
+  const asked =
+    refused.length > 0
+      ? ` It asked for Depends-On ${refused.join(', ')}, which the bridge only adds for a PR it offered in a service or journey tests repo, one per repo.`
+      : ''
+  return `Claude said it fixed some checks but made no commit.${asked} Claude said: ${result.summary}`
 }
 
 /** What a checks fix says when every failure was a CI setup failure. */
@@ -747,7 +769,7 @@ function pendingFrom({ result, waiting, startSha, headSha, myLogin }) {
  * addresses the team's with Claude (changing and pushing the code, and
  * replying in each thread), tells the reviewers in the PR's Slack thread, and
  * flags a PR once it's ready to merge.
- * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, commentOnPullRequest: typeof commentOnPullRequest, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, Claude, and the failed checks and SonarCloud issues with Claude's fixes for them
+ * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, commentOnPullRequest: typeof commentOnPullRequest, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fetchServiceErrors: typeof fetchServiceErrors, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, Claude, and the failed checks and SonarCloud issues with Claude's fixes for them
  */
 export function createOwnPullRequests({
   jobs,
@@ -774,6 +796,7 @@ export function createOwnPullRequests({
   checks = {
     fetchIssues: fetchSonarIssues,
     fetchLog: fetchFailedLog,
+    fetchServiceErrors,
     fix: fixChecks
   }
 }) {
@@ -868,7 +891,7 @@ export function createOwnPullRequests({
               ...(error.summary && { summary: error.summary.slice(0, 1000) })
             }
           }
-        : { id, [field]: error.message.slice(0, 500) }
+        : { id, [field]: error.message.slice(0, 1000) }
     )
   }
 
@@ -1288,8 +1311,24 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Reads what went wrong: the end of each failed CI job's log, and
-   * SonarCloud's open issues.
+   * What a failed CI job's problem holds: the end of its log and, for the
+   * journey tests, the warnings and errors the services logged, which
+   * usually name the cause.
+   * @param {{ pr: import('./types.js').PullRequest, name: string, jobId: number }} failed - The PR, and the job's name and ID
+   * @returns {Promise<{ log: string, serviceErrors?: string }>} Its details
+   */
+  async function failedJobDetails({ pr, name, jobId }) {
+    const log = await checks.fetchLog({ pr, jobId })
+    const serviceErrors =
+      JOURNEY_TESTS.test(name) && !setupFailureOf(log)
+        ? await checks.fetchServiceErrors({ pr, jobId })
+        : ''
+    return { log, ...(serviceErrors && { serviceErrors }) }
+  }
+
+  /**
+   * Reads what went wrong: each failed CI job's details (see
+   * failedJobDetails), and SonarCloud's open issues.
    * @param {{ pr: import('./types.js').PullRequest, found: import('./checks.js').Checks }} lookup - The PR, and its checks
    * @returns {Promise<CheckProblem[]>} The problems
    */
@@ -1300,7 +1339,7 @@ export function createOwnPullRequests({
         source: /** @type {const} */ ('check'),
         what: name,
         jobId,
-        details: { log: await checks.fetchLog({ pr, jobId }) }
+        details: await failedJobDetails({ pr, name, jobId })
       }))
     )
     const issues = found.sonar
@@ -1435,7 +1474,7 @@ export function createOwnPullRequests({
       pushed
     })
     if (result.fixed.length > 0 && !pushed && dependsOnAdded.length === 0) {
-      throw new Error('Claude said it fixed some checks but made no commit')
+      throw new Error(noCommitMessage({ result, view }))
     }
     return checksFixRecord({
       job,

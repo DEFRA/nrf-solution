@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { run } from './run.js'
 
 /** How much of a failed job's log the fix is given, ending at the failure. */
@@ -79,4 +83,88 @@ export function setupFailureOf(log) {
   return repo
     ? `CI couldn't merge ${repo}'s main into the Depends-On PR there, so no tests ran. Update that PR with main, then re-run the tests; with auto-fix on, the bridge re-runs them when it's one of your PRs.`
     : undefined
+}
+
+/** The artifact the journey tests' CI action uploads the services' logs in. */
+const SERVICE_LOGS_ARTIFACT = 'docker-compose-logs'
+
+/** A docker compose log line from one of the team's services, e.g. `nrf-backend-1  | …`. */
+const SERVICE_LINE = /^(nrf-[a-z-]+?)-\d+\s+\|\s?(.*)$/
+
+/** A warning or error, as pino, ECS JSON or the impact assessor's JSON logs mark it. */
+const PROBLEM_LEVEL =
+  /\b(?:ERROR|WARN|WARNING)\b|"(?:log\.)?level":\s*"(?:error|warn|warning)"/
+
+/** A UUID, so lines that differ only by ID count as one. */
+const UUID = /[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/gi
+
+/** How many distinct warnings and errors the fix is given, and how much of each. */
+const MAX_SERVICE_ERRORS = 40
+const MAX_LINE_LENGTH = 300
+
+/**
+ * The distinct warnings and errors the team's services logged during a
+ * journey test run, each once with how often it came up, in the order they
+ * first did. Lines differing only by numbers or IDs (times, ports, tile
+ * coordinates) count as one, so a noisy repeat doesn't crowd out the cause.
+ * @param {string} logs - The run's docker compose logs
+ * @returns {string} One line per warning or error, or empty if there were none
+ */
+export function serviceErrorsOf(logs) {
+  const seen = new Map()
+  for (const line of logs.split('\n')) {
+    const [, service, message] = line.match(SERVICE_LINE) ?? []
+    if (message && PROBLEM_LEVEL.test(message)) {
+      const text = `${service}: ${message.trim()}`.slice(0, MAX_LINE_LENGTH)
+      const key = text.replaceAll(UUID, 'ID').replaceAll(/\d+/g, 'N')
+      const entry = seen.get(key) ?? { text, count: 0 }
+      seen.set(key, { ...entry, count: entry.count + 1 })
+    }
+  }
+  const entries = [...seen.values()]
+  const lines = entries
+    .slice(0, MAX_SERVICE_ERRORS)
+    .map(({ text, count }) => (count > 1 ? `${text} (x${count})` : text))
+  const more = entries.length - lines.length
+  return [...lines, ...(more > 0 ? [`...and ${more} more`] : [])].join('\n')
+}
+
+/**
+ * Reads the warnings and errors the services logged in a failed journey
+ * tests job, from the logs its run uploaded. These name the cause, such as a
+ * backend rejecting a request, that the job's own log only shows as a page
+ * not loading. Empty if the run has no logs (yet).
+ * @param {{ pr: import('./types.js').PullRequest, jobId: number, gh?: typeof run }} lookup - The PR, the job (its check run's ID), and how to run gh
+ * @returns {Promise<string>} The warnings and errors (see serviceErrorsOf)
+ */
+export async function fetchServiceErrors({ pr, jobId, gh = run }) {
+  const repo = `${pr.owner}/${pr.repo}`
+  // Its own folder: the artifact is the PR's CI output, not to be mixed
+  // with anything else.
+  const dir = await mkdtemp(join(tmpdir(), 'pr-review-service-logs-'))
+  try {
+    const runId = await gh({
+      command: 'gh',
+      args: ['api', `repos/${repo}/actions/jobs/${jobId}`, '--jq', '.run_id']
+    })
+    await gh({
+      command: 'gh',
+      args: [
+        'run',
+        'download',
+        runId.trim(),
+        '-R',
+        repo,
+        '-n',
+        SERVICE_LOGS_ARTIFACT,
+        '-D',
+        dir
+      ]
+    })
+    return serviceErrorsOf(await readFile(join(dir, 'logs.txt'), 'utf8'))
+  } catch {
+    return ''
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 }
