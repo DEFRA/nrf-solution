@@ -1197,6 +1197,13 @@
           }
         }
         lines.push(...dependsOnClashLines(job))
+        if (job.setAside) {
+          const { ref, commits } = job.setAside
+          lines.push([
+            'muted',
+            `Set aside ${commits} local commit${commits === 1 ? '' : 's'} not on GitHub that clashed with the PR's branch, which moved meanwhile (likely the same change pushed elsewhere). Kept at ${ref}`
+          ])
+        }
         // Pushed by the next job that pushes, so you know before it happens.
         if (job.localCommits) {
           const commits = `${job.localCommits} local commit${job.localCommits === 1 ? '' : 's'}`

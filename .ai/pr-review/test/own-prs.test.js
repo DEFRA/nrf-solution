@@ -1682,18 +1682,27 @@ describe('createOwnPullRequests', () => {
     assert.match(jobs.get(job.id).addressError, /PR's head/)
   })
 
+  /**
+   * @param {{ checkout: { headSha: string, localCommits: number, setAside?: import('../src/workspace.js').SetAside } } & Parameters<typeof setUp>[0]} options - What checking out the PR's branch finds, and setUp's options
+   * @returns {ReturnType<typeof setUp>} setUp's result, with checkOutBranch returning that
+   */
+  const setUpCheckedOut = ({ checkout, ...options }) => {
+    const setup = setUp(options)
+    setup.workspace.checkOutBranch.mock.mockImplementation(async () => ({
+      path: frontendPath,
+      githubSha: headSha,
+      ...checkout
+    }))
+    return setup
+  }
+
   describe('with your commits not on GitHub rebased onto the PR head', () => {
     const localSha = 'd'.repeat(40)
-    const setUpLocal = (options) => {
-      const setup = setUp(options)
-      setup.workspace.checkOutBranch.mock.mockImplementation(async () => ({
-        path: frontendPath,
-        headSha: localSha,
-        githubSha: headSha,
-        localCommits: 1
-      }))
-      return setup
-    }
+    const setUpLocal = (options) =>
+      setUpCheckedOut({
+        checkout: { headSha: localSha, localCommits: 1 },
+        ...options
+      })
 
     it('builds on them, and flags them while nothing has been pushed', async () => {
       const { jobs, job, own, address, runQueued } = setUpLocal({
@@ -1716,6 +1725,41 @@ describe('createOwnPullRequests', () => {
 
       assert.equal(jobs.get(job.id).localCommits, undefined)
       assert.equal(jobs.get(job.id).addressError, undefined)
+    })
+  })
+
+  describe('with your commits not on GitHub set aside, as they clashed with the PR head', () => {
+    const setAside = {
+      ref: `refs/pr-review/set-aside/${frontendPath}-${pullRequest.number}-ddddddd`,
+      commits: 1
+    }
+    const setUpSetAside = (options) =>
+      setUpCheckedOut({
+        checkout: { headSha, localCommits: 0, setAside },
+        ...options
+      })
+
+    it('carries on from the PR head, and says where they were kept', async () => {
+      const { jobs, job, own, address, runQueued } = setUpSetAside({
+        decisions: [{ id: 'T1', status: 'answered', reply: 'It is.' }],
+        pushed: headSha
+      })
+
+      own.queueAddress({ id: job.id, headSha })
+      await runQueued()
+
+      assert.equal(address.mock.calls[0].arguments[0].headSha, headSha)
+      assert.deepEqual(jobs.get(job.id).setAside, setAside)
+      assert.equal(jobs.get(job.id).stuckWorktree, undefined)
+    })
+
+    it('stops saying so once a push goes out', async () => {
+      const { jobs, job, own, runQueued } = setUpSetAside()
+
+      own.queueAddress({ id: job.id, headSha })
+      await runQueued()
+
+      assert.equal(jobs.get(job.id).setAside, undefined)
     })
   })
 

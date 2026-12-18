@@ -118,12 +118,23 @@ export function run({
 }
 
 /**
- * Copies an environment without the Slack tokens, so Claude runs and git
- * hooks never have them.
- * @param {NodeJS.ProcessEnv} env - Environment to copy
- * @returns {NodeJS.ProcessEnv} The environment without SLACK_* variables
+ * What `npm start` adds to the bridge's environment for its own script. A
+ * child that inherits these runs with the bridge's npm settings: with
+ * npm_config_prefix set, `nvm use` in a repo's git hook refuses to run, so
+ * the commit fails.
  */
-export const withoutSlackTokens = (env) =>
+const NPM_SCRIPT_ENV = /^(?:npm_|INIT_CWD$)/
+
+/**
+ * Copies an environment for the commands the bridge runs: without the Slack
+ * tokens, so Claude runs and git hooks never have them, and without the
+ * npm script variables (see NPM_SCRIPT_ENV).
+ * @param {NodeJS.ProcessEnv} env - Environment to copy
+ * @returns {NodeJS.ProcessEnv} The environment without SLACK_* or npm script variables
+ */
+export const childEnv = (env) =>
   Object.fromEntries(
-    Object.entries(env).filter(([name]) => !name.startsWith('SLACK_'))
+    Object.entries(env).filter(
+      ([name]) => !name.startsWith('SLACK_') && !NPM_SCRIPT_ENV.test(name)
+    )
   )

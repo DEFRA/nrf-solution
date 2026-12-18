@@ -806,7 +806,8 @@ export function createOwnPullRequests({
    * Checks out a PR's branch in its worktree, refusing if GitHub's branch
    * isn't at the PR's head yet, so nothing is built on a stale commit. Your
    * commits not on GitHub are on top, and recorded, as they go out with the
-   * next push.
+   * next push; any that clashed with GitHub's branch were set aside, which is
+   * recorded until a push, so you can look at them.
    * @param {{ job: import('./jobs.js').Job, branch: string, headSha: string }} checkout - One of your PRs, its branch, and its head commit
    * @returns {Promise<{ path: string, startSha: string, githubSha: string }>} Where it's checked out, the commit checked out (the PR's head, plus any of your commits not on GitHub), and the PR's head
    */
@@ -817,7 +818,8 @@ export function createOwnPullRequests({
       path,
       headSha: startSha,
       githubSha,
-      localCommits
+      localCommits,
+      setAside
     } = await workspace.checkOutBranch({
       pr,
       repoPath: await pathOf(pr),
@@ -826,7 +828,8 @@ export function createOwnPullRequests({
     jobs.update({
       id: job.id,
       stuckWorktree: undefined,
-      localCommits: localCommits || undefined
+      localCommits: localCommits || undefined,
+      ...(setAside && { setAside })
     })
     if (githubSha !== headSha) {
       throw new Error(
@@ -852,7 +855,7 @@ export function createOwnPullRequests({
       throw error
     })
     if (pushedSha !== push.startSha) {
-      jobs.update({ id: job.id, localCommits: undefined })
+      jobs.update({ id: job.id, localCommits: undefined, setAside: undefined })
     }
     return pushedSha
   }
