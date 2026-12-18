@@ -91,3 +91,9 @@
 {"date":"2026-12-18","ref":"nrf-frontend#676","stage":"pr","source":"recheck","findings":0}
 {"date":"2026-12-18","ref":"nrf-journey-tests#224","stage":"pr","source":"recheck","findings":0}
 {"date":"2026-12-18","ref":"nrf-solution#179","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-impact-assessor#239","stage":"pr","source":"review","findings":1}
+{"date":"2026-12-18","ref":"nrf-journey-tests#226","stage":"pr","source":"review","findings":1}
+{"date":"2026-12-18","ref":"nrf-admin-frontend#218","stage":"pr","source":"review","findings":0}
+{"date":"2026-12-18","ref":"nrf-journey-tests#225","stage":"pr","source":"review","findings":1}
+{"date":"2026-12-18","ref":"nrf-backend#449","stage":"pr","source":"review","findings":3}
+{"date":"2026-12-18","ref":"nrf-solution#180","stage":"pr","source":"review","findings":1}
