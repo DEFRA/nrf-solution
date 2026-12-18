@@ -44,7 +44,7 @@ Diagrams it links (same directory):
 
 Defra ID returns `expires_in: 3600` (1 hour) in the token response, and the access token is never
 refreshed, so a Defra ID session ends after 1 hour. The auth session store lasts 2 hours and the
-session that holds the journey answers (`SESSION_CACHE_TTL`, `SESSION_COOKIE_TTL`) 3 hours.
+session that holds the journey answers (`SESSION_CACHE_TTL`, `SESSION_COOKIE_TTL`) 4 hours.
 Whichever ends first, the next request to a `requireAuth` page redirects to Defra ID sign-in and
 returns to that page. During the private beta a request without access goes to the private beta
 access page before any of that (see `docs/features/private-beta/README.md`). Details in the docs

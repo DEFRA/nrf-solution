@@ -35,12 +35,12 @@ The list is in `skipped-paths.js` beside the gate.
 
 | | Default | Config | Restarted by |
 | --- | --- | --- | --- |
-| Access | 2 hours | `PRIVATE_BETA_ACCESS_TTL` (milliseconds) | Every request through the gate |
-| The session that holds the answers | 3 hours | `SESSION_CACHE_TTL`, `SESSION_COOKIE_TTL` | The last request that saved something to the session |
+| Access | 3 hours | `PRIVATE_BETA_ACCESS_TTL` (milliseconds) | Every request through the gate |
+| The session that holds the answers | 4 hours | `SESSION_CACHE_TTL`, `SESSION_COOKIE_TTL` | The last request that saved something to the session |
 
 The session lasts an hour longer than the access on purpose. When access runs out the user is asked for their email address again, and on returning to the page they came from their answers are still there. A user who comes back later than that starts again from the start page. Keep the session TTL above the access TTL when either is changed for an environment.
 
-Signing out of Defra ID does not end the access: it has its own two hours.
+Signing out of Defra ID does not end the access: it has its own three hours.
 
 ## The switch
 

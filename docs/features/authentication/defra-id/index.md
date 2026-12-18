@@ -128,7 +128,7 @@ receives any other fields the form has (`checkEmail` and `csrfToken` on the chec
 skips the CSRF check so the header form has no token to pass on; the session cookie is `SameSite=Lax`, so a
 cross-site post arrives signed out and does nothing. The sign-out fields are rendered with the page, so a page left
 open sends the id token of the session it was rendered in. Signing out does not end private beta access, which keeps
-its own two hours (see [private-beta](../../private-beta/README.md)).
+its own three hours (see [private-beta](../../private-beta/README.md)).
 
 The CSP `form-action` directive is enforced on every redirect after a form submission, so every host in Defra ID's
 sign-out chain must be listed in it: `defraId.baseUrl` plus `defraId.cspRedirectHosts` (`DEFRA_ID_REDIRECT_HOSTS`).
@@ -170,22 +170,22 @@ out locally only, not from Defra ID.
   is the `state` the sign-out forms send (unset in sessions made before it was added).
   `profile.organisation` is derived from the token by `getOrganisationFromToken`.
 - **Yar cookie:** server-side backed (`maxCookieSize: 0`), `httpOnly`, `SameSite=Lax`. Stores only
-  `sessionId`, plus transient `oauth_state`, `signOutState` and `redirectTo`. Default 3h TTL
+  `sessionId`, plus transient `oauth_state`, `signOutState` and `redirectTo`. Default 4h TTL
   (`session.cookie.ttl`, env `SESSION_COOKIE_TTL`). The yar server-side store (`session.cache.ttl`,
-  env `SESSION_CACHE_TTL`) also defaults to 3h: an hour longer than private beta access lasts, so
+  env `SESSION_CACHE_TTL`) also defaults to 4h: an hour longer than private beta access lasts, so
   a user's answers are still there when they are asked for their email address again.
 - **Private beta access cookie:** `private-beta-access`, an opaque id for a cache entry with its
-  own 2h TTL, restarted by every request. See [private-beta](../../private-beta/README.md).
+  own 3h TTL, restarted by every request. See [private-beta](../../private-beta/README.md).
 - **Token expiry:** on every request that carries a session (the scheme runs on all routes in `try`
   mode) the access token is decoded and time-checked (60s skew). Tokens are **never refreshed**: an
   expired access token drops the session and the user signs in again.
 - **Three clocks:** the Defra ID session lasts as long as the token response's `expires_in` claim,
   which Defra ID sets to 3600 (1 hour). The auth session store lasts 2 hours (`AUTH_SESSION_TTL_HOURS`)
-  and the yar session that holds the journey answers 3 hours (the cache and cookie TTLs above). In
+  and the yar session that holds the journey answers 4 hours (the cache and cookie TTLs above). In
   practice the Defra ID token expires first, so a user returning after 1 hour is redirected to Defra ID
   sign-in and back to the page they were on (`redirectTo`); after 2 hours the auth session itself is
-  gone too, with the same result; after 3 hours so are the journey answers. The first two are covered by
-  `request-to-use/enter-address/session-expiry.test.js`. The 3-hour default of the yar session is
+  gone too, with the same result; after 4 hours so are the journey answers. The first two are covered by
+  `request-to-use/enter-address/session-expiry.test.js`. The 4-hour default of the yar session is
   asserted in `src/config/config.test.js`; no test expires the journey answers. On that return sign-in the request to use
   address survives when the same account signs in again and is cleared when
   another account does (`request-to-use/enter-address/account-change.test.js`).
