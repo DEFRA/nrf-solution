@@ -2,6 +2,8 @@
 
 Read the section that matches the target URL. Every use of something beyond the browser is a black-box exception: note it in the results table.
 
+**Private beta access (every target):** the service shows a page only to a browser that has entered an invited email address on `/private-beta-signup`, which then sends it on to the page it came from. Start each browser test there, unless the access page is the page under test. The address has to be on the invite list of the environment under test.
+
 ## Local (`localhost` targets)
 
 More than the browser is available for setup and verification:
@@ -10,6 +12,7 @@ More than the browser is available for setup and verification:
 - **Postgres DB:** `docker compose exec -T postgres psql -U postgres -d <db> -c "<SQL>"` to inspect or set up test state directly (e.g. expiring/exhausting a token to reach a state a user can't reach manually).
 - **Notify API:** emails can be verified against the GOV.UK Notify API (real key locally, not a stub). See `journey-tests/test/support/find-notify-email.js` for how to query notifications by recipient, status, body text, and a `sentAfter` cutoff. Use this to confirm email content (subject/body) or that no email was sent.
 - **Signing in:** locally the frontend uses the real Defra ID pre-prod tenant, so request-to-use scenarios sign in with the same test accounts and shared password as deployed environments: see the [Test users (non-prod)](https://eaflood.atlassian.net/wiki/spaces/NRFDT/pages/6575620298) Confluence page (read it with the `util-read-confluence-page` skill). Don't look for the password in `journey-tests/.env.local` or other `.env*` files, and never copy it into the repo or output. Choose "Sign in with GOV UK One Login"; the browser may already hold a One Login session, in which case no password is asked for.
+- **An invited email address:** the admin needs no sign-in locally, so add one on the private beta users list at `http://localhost:3002/private-beta-users`, or use `nrfjourneytests@gmail.com`, which the journey tests add when they find it missing.
 - **Starting the request-to-use journey:** the same `seed-request-to-use.mjs` tool works against `http://localhost:3000` (see [Request-to-use journey](#request-to-use-journey) below).
 
 ## Deployed environments (e.g. `*.cdp-int.defra.cloud`)
