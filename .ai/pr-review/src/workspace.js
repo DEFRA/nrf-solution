@@ -2,23 +2,26 @@ import { existsSync, realpathSync } from 'node:fs'
 import { appendFile, mkdir, readFile, rename, rm } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 
+import { claudeEnv } from './claude.js'
 import { config } from './config.js'
 import { run, withoutSlackTokens } from './run.js'
 
 // Git hooks off, and no Slack tokens: a PR's hooks are untrusted, and running
 // a PR's npm ci points git at hooks inside the repo (husky), where a run
-// addressing comments can edit them.
+// addressing comments can edit them. Pushing your own PRs' worktrees is the
+// one exception: your pre-push hook runs, with the same environment as a
+// Claude run, after checkBeforePush has refused any change to the scripts.
 const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 /**
- * @param {{ cwd: string, args: string[] }} command - Where to run git, and its arguments
+ * @param {{ cwd: string, args: string[], hooks?: boolean }} command - Where to run git, its arguments, and whether to run the repo's hooks: only for pushing your own PRs' worktrees, whose hooks are yours
  * @returns {Promise<string>} stdout
  */
-const git = ({ cwd, args }) =>
+const git = ({ cwd, args, hooks = false }) =>
   run({
     command: 'git',
-    args: [...NO_HOOKS, ...args],
+    args: hooks ? args : [...NO_HOOKS, ...args],
     cwd,
-    env: withoutSlackTokens(process.env)
+    env: hooks ? claudeEnv(process.env) : withoutSlackTokens(process.env)
   })
 
 /**
@@ -306,10 +309,10 @@ const UNCOMMITTED = "Claude didn't commit its changes, so nothing was pushed"
 // A class, as extending Error is the only way to keep a stack trace and instanceof.
 export class WorktreeNeedsYou extends Error {
   /**
-   * @param {{ worktree: string, reason: string }} stuck - The worktree, relative to your nrf-solution checkout (e.g. .worktrees/frontend-675), and what's wrong, as a clause: "it has uncommitted changes"
+   * @param {{ worktree: string, reason: string, details?: string }} stuck - The worktree, relative to your nrf-solution checkout (e.g. .worktrees/frontend-675), what's wrong as a clause ("it has uncommitted changes"), and any output that says more, for the log
    */
-  constructor({ worktree, reason }) {
-    super(`${reason}, in ${worktree}`)
+  constructor({ worktree, reason, details }) {
+    super(`${reason}, in ${worktree}${details ? `\n${details}` : ''}`)
     this.name = 'WorktreeNeedsYou'
     this.worktree = worktree
     this.reason = reason
@@ -598,10 +601,66 @@ export async function conflictMarkers({ path }) {
 }
 
 /**
+ * @param {Error & { stderr?: string }} error - A failed command
+ * @returns {string} The end of what it said, which is where the failure is
+ */
+const outputTail = (error) => String(error.stderr ?? error.message).slice(-1000)
+
+/** How long the repo's pre-commit checks may take before a push: its tests. */
+const CHECKS_TIMEOUT_MS = 30 * 60 * 1000
+
+/**
+ * Runs the repo's pre-commit checks (its git:pre-commit-hook script) on the
+ * commits about to be pushed from your PR's worktree, so they pass whether or
+ * not a commit skipped its hook. Refuses if the commits change package.json's
+ * scripts, which the checks and hooks run.
+ * @param {{ path: string, startSha: string }} push - Your PR's worktree, and the commit it started at
+ */
+async function checkBeforePush({ path, startSha }) {
+  const worktree = worktreeName(path)
+  const scriptsAt = async (ref) =>
+    JSON.parse(
+      await git({ cwd: path, args: ['show', `${ref}:package.json`] }).catch(
+        () => '{}'
+      )
+    ).scripts ?? {}
+  const [before, after] = await Promise.all([
+    scriptsAt(startSha),
+    scriptsAt('HEAD')
+  ])
+  if (JSON.stringify(before) !== JSON.stringify(after)) {
+    throw new WorktreeNeedsYou({
+      worktree,
+      reason:
+        "the commits change package.json's scripts, so check them before pushing"
+    })
+  }
+  if (!after['git:pre-commit-hook']) {
+    return
+  }
+  await run({
+    command: 'npm',
+    args: ['run', 'git:pre-commit-hook'],
+    cwd: path,
+    env: claudeEnv(process.env),
+    timeoutMs: CHECKS_TIMEOUT_MS
+  }).catch((error) => {
+    throw new WorktreeNeedsYou({
+      worktree,
+      reason:
+        "the repo's pre-commit checks fail on these commits, so nothing was pushed",
+      details: outputTail(error)
+    })
+  })
+}
+
+/**
  * Pushes any commits made on a checked-out branch to the PR. Never forced, so
  * if someone else pushed in the meantime the push fails rather than losing
- * their work, and with hooks off like every git call here. Refuses if changes were left uncommitted, since the replies
- * would then describe code that isn't on the PR.
+ * their work. Refuses if changes were left uncommitted, since the replies
+ * would then describe code that isn't on the PR. From your own PRs'
+ * worktrees, the repo's pre-commit checks must pass first (see
+ * checkBeforePush), and your pre-push hook runs; elsewhere hooks are off.
  * @param {{ path: string, branch: string, startSha: string }} push - Where the repo lives in nrf-solution, the branch, and the commit it was checked out at
  * @returns {Promise<string>} The branch's head commit now: startSha if there was nothing to push
  */
@@ -622,16 +681,23 @@ export async function pushBranch({ path, branch, startSha }) {
   const headSha = (
     await git({ cwd: repoDir, args: ['rev-parse', 'HEAD'] })
   ).trim()
+  if (headSha !== startSha && isAbsolute(path)) {
+    await checkBeforePush({ path, startSha })
+  }
   if (headSha !== startSha) {
     await git({
       cwd: repoDir,
-      args: ['push', 'origin', `HEAD:refs/heads/${branch}`]
+      args: ['push', 'origin', `HEAD:refs/heads/${branch}`],
+      // Your repo's pre-push hook runs, as when you push.
+      hooks: isAbsolute(path)
     }).catch((error) => {
       // Its commits stay in your worktree, which later runs leave alone.
       throw isAbsolute(path)
         ? new WorktreeNeedsYou({
             worktree: worktreeName(path),
-            reason: 'GitHub refused the push, perhaps as someone pushed since'
+            reason:
+              'the push failed: your pre-push hook failed, or someone pushed since',
+            details: outputTail(error)
           })
         : error
     })

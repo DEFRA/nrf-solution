@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import {
   addressTools,
+  disallowedFor,
   allowedTools,
   describeReviews,
   describeThreads,
@@ -89,6 +90,25 @@ describe('addressTools in your worktree', () => {
       assert.ok(tools.includes(`${tool}(/${worktree}/**)`))
     }
     assert.ok(tools.includes(`Bash(git -C ${worktree} commit:*)`))
+  })
+})
+
+describe('disallowedFor', () => {
+  it("never lets a run skip the repo's hooks, or edit them in your worktree", () => {
+    const worktree = '/repos/nrf-solution/.worktrees/backend-443'
+    const refused = disallowedFor(worktree)
+
+    assert.ok(refused.includes('Bash(git * --no-v*)'))
+    assert.ok(refused.includes('Bash(git * commit -n*)'))
+    assert.ok(refused.includes(`Edit(/${worktree}/.husky/**)`))
+  })
+})
+
+describe('addressTools builds', () => {
+  it('lets the run build the client, which some tests need', () => {
+    const tools = addressTools({ path: backendPath, url: pullRequest.url })
+
+    assert.ok(tools.includes('Bash(npm --prefix backend run build*)'))
   })
 })
 

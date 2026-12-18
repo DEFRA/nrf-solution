@@ -728,6 +728,23 @@ describe('createOwnPullRequests', () => {
     assert.equal(jobs.get(job.id).own.readyToMerge, true)
   })
 
+  it('shows each step Claude takes while addressing, then clears it', async () => {
+    const { jobs, job, own, address, runQueued } = setUp({ autoAddress: true })
+    const seen = []
+    address.mock.mockImplementation(async ({ onStep }) => {
+      onStep('Editing src/server/index.js')
+      seen.push(jobs.get(job.id).progress)
+      return { summary: 'Done.', threads: [], findings: [] }
+    })
+
+    await own.refresh({ job, view })
+    await runQueued()
+
+    assert.equal(seen[0].step, 'Editing src/server/index.js')
+    assert.ok(seen[0].since)
+    assert.equal(jobs.get(job.id).progress, undefined)
+  })
+
   it('addresses, pushes, replies and tells the reviewers in Slack', async () => {
     const replyInThread = mock.fn(async () => {})
     const { jobs, job, own, github, workspace, runQueued } = setUp({

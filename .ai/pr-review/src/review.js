@@ -1,9 +1,10 @@
 import { isAbsolute } from 'node:path'
 
 import { config } from './config.js'
+import { STREAMED_OUTPUT, progressReader } from './analysis-progress.js'
 import { loadPrompt } from './prompt.js'
 import { SOLUTION_PATH } from './workspace.js'
-import { runClaudeCode } from './claude.js'
+import { resultOf, runClaudeCode } from './claude.js'
 import { FINDING_PROPERTIES } from './insights.js'
 
 /** A follow-up check's JSON schema: a decision per open thread, and new findings. */
@@ -162,24 +163,34 @@ const ALWAYS_DISALLOWED = [
   // git diff, log and show write anywhere with --output=<file> (or an
   // abbreviation of it, such as --outp), so text planted in a PR could get
   // the read-only reviewer to overwrite files.
-  'Bash(git * --out*)'
+  'Bash(git * --out*)',
+  // Commits run the repo's hooks. git takes a shortened --no-verify, and a
+  // grouped -n (-an) can't be told apart here from a message, so the bridge
+  // also runs the pre-commit checks itself before pushing your PR.
+  'Bash(git * --no-v*)',
+  'Bash(git * commit -n*)',
+  'Bash(git * commit * -n*)'
 ]
 
 /**
  * The tools refused to a run that edits a PR's repo: as always, plus its git
  * files when it's your PR's worktree, outside the workspace the ./ rules
  * cover. A worktree's .git is a file pointing at the repo; rewriting it could
- * point the bridge's own git commands at a planted config.
+ * point the bridge's own git commands at a planted config. Its git hooks are
+ * refused too, since they run on its commits and the bridge's push.
  * @param {string} path - Where the PR's repo lives
  * @returns {string[]} Refused tool patterns
  */
-const disallowedFor = (path) => [
+export const disallowedFor = (path) => [
   ...ALWAYS_DISALLOWED,
   ...(isAbsolute(path)
     ? ['Edit', 'Write'].flatMap((tool) => [
         `${tool}(/${path}/.git)`,
         `${tool}(/${path}/**/.git)`,
-        `${tool}(/${path}/**/.git/**)`
+        `${tool}(/${path}/**/.git/**)`,
+        // Its hook files; the scripts they run are in package.json, which the
+        // bridge refuses to push changes to the scripts of.
+        `${tool}(/${path}/.husky/**)`
       ])
     : [])
 ]
@@ -201,14 +212,20 @@ const runReviewer = ({ prompt, schema, paths }) =>
 /**
  * Runs a fresh, headless Claude Code session in the workspace. With
  * --permission-mode dontAsk, any tool not allowed is refused.
- * @param {{ prompt: string, schema: Record<string, unknown>, allowed: string[], disallowed: string[], dirs?: string[] }} run - What to ask, the JSON schema to answer in, the tools allowed and refused, and any folders outside the workspace it works in
+ * @param {{ prompt: string, schema: Record<string, unknown>, allowed: string[], disallowed: string[], dirs?: string[], onStep?: import('./analysis-progress.js').OnStep }} run - What to ask, the JSON schema to answer in, the tools allowed and refused, any folders outside the workspace it works in, and what to call with each step it takes, to show progress
  * @returns {Promise<any>} The structured answer
  */
-async function runClaude({ prompt, schema, allowed, disallowed, dirs = [] }) {
+async function runClaude({
+  prompt,
+  schema,
+  allowed,
+  disallowed,
+  dirs = [],
+  onStep
+}) {
   const args = [
     '--print',
-    '--output-format',
-    'json',
+    ...(onStep ? STREAMED_OUTPUT : ['--output-format', 'json']),
     '--json-schema',
     JSON.stringify(schema),
     '--no-session-persistence',
@@ -228,9 +245,19 @@ async function runClaude({ prompt, schema, allowed, disallowed, dirs = [] }) {
     args,
     cwd: config.workspaceDir,
     input: prompt,
-    timeoutMs: config.reviewTimeoutMs
+    timeoutMs: config.reviewTimeoutMs,
+    // Steps name files relative to where the work is: your PR's worktree,
+    // if it's in one.
+    ...(onStep
+      ? {
+          onStdout: progressReader({
+            cwd: dirs[0] ?? config.workspaceDir,
+            onStep
+          })
+        }
+      : {})
   })
-  return parseClaudeOutput(stdout)
+  return parseClaudeOutput(JSON.stringify(resultOf(stdout)))
 }
 
 const ADDRESS_STATUS = { enum: ['fixed', 'answered', 'needs-you'] }
@@ -312,7 +339,9 @@ export function addressTools({ path, url }) {
     `Bash(npm --prefix ${path} test:*)`,
     // No colon, so lint:fix, format:check and the like are covered too;
     // chained commands are refused.
-    ...['run lint', 'run test', 'run format'].map(
+    // run build covers a client build (build:frontend), which some tests
+    // and the pre-commit hook need in a fresh worktree.
+    ...['run lint', 'run test', 'run format', 'run build'].map(
       (script) => `Bash(npm --prefix ${path} ${script}*)`
     )
   ]
@@ -346,7 +375,7 @@ export function addressTools({ path, url }) {
  * Addresses the unanswered comments on one of your PRs, checked out on its
  * branch: changes and commits the code (but doesn't push), and drafts a reply
  * for each thread and each point of feedback outside threads.
- * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, threads: import('./threads.js').AgentThread[], reviews?: import('./github-reviews.js').Feedback[] }} address - The PR, where it's checked out, its branch and commit, and the threads and feedback (review summaries and conversation comments) to address
+ * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, threads: import('./threads.js').AgentThread[], reviews?: import('./github-reviews.js').Feedback[], onStep?: import('./analysis-progress.js').OnStep }} address - The PR, where it's checked out, its branch and commit, the threads and feedback (review summaries and conversation comments) to address, and what to call with each step it takes
  * @returns {Promise<AddressResult>} What was done
  */
 export async function addressComments({
@@ -355,7 +384,8 @@ export async function addressComments({
   branch,
   headSha,
   threads,
-  reviews = []
+  reviews = [],
+  onStep
 }) {
   const prompt = await loadPrompt({
     name: 'address',
@@ -374,7 +404,8 @@ export async function addressComments({
     schema: ADDRESS_SCHEMA,
     allowed: addressTools({ path, url: pr.url }),
     disallowed: disallowedFor(path),
-    dirs: dirsFor(path)
+    dirs: dirsFor(path),
+    onStep
   })
 }
 
@@ -408,7 +439,7 @@ const CHECKS_FIX_SCHEMA = {
 /**
  * Fixes the failed checks and SonarCloud issues on one of your PRs, checked
  * out on its branch: changes and commits the code, but doesn't push.
- * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, problems: import('./own-prs.js').CheckProblem[], dependsOn: string[], related: Array<{ url: string, title: string }> }} fix - The PR, where it's checked out, its branch and commit, the problems, the PRs its description depends on, and other open PRs it might need to
+ * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, problems: import('./own-prs.js').CheckProblem[], dependsOn: string[], related: Array<{ url: string, title: string }>, onStep?: import('./analysis-progress.js').OnStep }} fix - The PR, where it's checked out, its branch and commit, the problems, the PRs its description depends on, other open PRs it might need to, and what to call with each step it takes
  * @returns {Promise<ChecksFixResult>} What was done
  */
 export async function fixChecks({
@@ -418,7 +449,8 @@ export async function fixChecks({
   headSha,
   problems,
   dependsOn,
-  related
+  related,
+  onStep
 }) {
   const prompt = await loadPrompt({
     name: 'fix-checks',
@@ -449,7 +481,8 @@ export async function fixChecks({
     schema: CHECKS_FIX_SCHEMA,
     allowed: addressTools({ path, url: pr.url }),
     disallowed: disallowedFor(path),
-    dirs: dirsFor(path)
+    dirs: dirsFor(path),
+    onStep
   })
 }
 
@@ -472,10 +505,17 @@ const CONFLICTS_SCHEMA = {
 /**
  * Resolves the conflicts left by merging a PR's base branch into it, checked
  * out with the merge in progress: commits the merge, but doesn't push.
- * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, base: string, files: string[] }} merge - The PR, where it's checked out, its branch and base branch, and the files that conflict
+ * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, base: string, files: string[], onStep?: import('./analysis-progress.js').OnStep }} merge - The PR, where it's checked out, its branch and base branch, the files that conflict, and what to call with each step it takes
  * @returns {Promise<ConflictsResult>} What was done
  */
-export async function resolveConflicts({ pr, path, branch, base, files }) {
+export async function resolveConflicts({
+  pr,
+  path,
+  branch,
+  base,
+  files,
+  onStep
+}) {
   const prompt = await loadPrompt({
     name: 'resolve-conflicts',
     values: {
@@ -495,7 +535,8 @@ export async function resolveConflicts({ pr, path, branch, base, files }) {
       `Bash(git -C ${path} merge --abort)`
     ],
     dirs: dirsFor(path),
-    disallowed: disallowedFor(path)
+    disallowed: disallowedFor(path),
+    onStep
   })
 }
 

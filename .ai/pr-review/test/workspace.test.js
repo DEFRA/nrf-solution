@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
@@ -211,6 +217,62 @@ describe('checkOutBranch and removeOwnWorktree, on your own PRs', () => {
       undefined
     )
     assert.equal(existsSync(path), false)
+  })
+
+  it('runs your pre-push hook, and leaves the worktree for you when it fails', async () => {
+    const { path, headSha } = await checkOut()
+    writeFileSync(join(path, 'new.js'), 'new\n')
+    sh({ cwd: path, args: ['add', '.'] })
+    sh({ cwd: path, args: ['commit', '-m', 'New'] })
+    const hooks = join(root, 'hooks')
+    mkdirSync(hooks, { recursive: true })
+    writeFileSync(join(hooks, 'pre-push'), '#!/bin/sh\nexit 1\n', {
+      mode: 0o755
+    })
+    sh({ cwd: yours, args: ['config', 'core.hooksPath', hooks] })
+
+    try {
+      await assert.rejects(
+        pushBranch({ path, branch, startSha: headSha }),
+        needsYou(/pre-push hook/)
+      )
+    } finally {
+      sh({ cwd: yours, args: ['config', '--unset', 'core.hooksPath'] })
+      sh({ cwd: yours, args: ['worktree', 'remove', '--force', path] })
+      sh({ cwd: yours, args: ['branch', '-f', branch, `origin/${branch}`] })
+    }
+  })
+
+  it("refuses to push commits that change the scripts, or fail the repo's pre-commit checks", async () => {
+    const failingChecks = JSON.stringify({
+      scripts: { 'git:pre-commit-hook': 'exit 1' }
+    })
+    const { path, headSha } = await checkOut()
+    try {
+      writeFileSync(join(path, 'package.json'), failingChecks)
+      sh({ cwd: path, args: ['add', '.'] })
+      sh({ cwd: path, args: ['commit', '-m', 'Scripts'] })
+      await assert.rejects(
+        pushBranch({ path, branch, startSha: headSha }),
+        needsYou(/change package.json's scripts/)
+      )
+
+      sh({ cwd: path, args: ['reset', '--hard', `origin/${branch}`] })
+      writeFileSync(join(pusher, 'package.json'), failingChecks)
+      sh({ cwd: pusher, args: ['add', '.'] })
+      pushFromElsewhere('four\n')
+      const current = await checkOut()
+      writeFileSync(join(path, 'new.js'), 'new\n')
+      sh({ cwd: path, args: ['add', '.'] })
+      sh({ cwd: path, args: ['commit', '-m', 'New'] })
+      await assert.rejects(
+        pushBranch({ path, branch, startSha: current.headSha }),
+        needsYou(/pre-commit checks fail/)
+      )
+    } finally {
+      sh({ cwd: yours, args: ['worktree', 'remove', '--force', path] })
+      sh({ cwd: yours, args: ['branch', '-f', branch, `origin/${branch}`] })
+    }
   })
 
   it('names your checkout when it has the branch, since git allows it in one place', async () => {

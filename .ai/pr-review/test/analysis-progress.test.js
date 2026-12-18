@@ -68,6 +68,25 @@ describe('stepsOf', () => {
     )
   })
 
+  it('describes edits and new files, for runs that change code', () => {
+    assert.deepEqual(
+      stepsOf({
+        event: said(
+          toolCall({
+            name: 'Edit',
+            input: { file_path: `${cwd}/src/server/index.js` }
+          }),
+          toolCall({
+            name: 'Write',
+            input: { file_path: `${cwd}/src/server/index.test.js` }
+          })
+        ),
+        cwd
+      }),
+      ['Editing src/server/index.js', 'Writing src/server/index.test.js']
+    )
+  })
+
   it('shows the first line of what the model says, cut to fit one line', () => {
     const [step] = stepsOf({
       event: said({ type: 'text', text: `${'a'.repeat(200)}\nmore` }),

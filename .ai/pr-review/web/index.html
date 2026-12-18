@@ -1144,7 +1144,7 @@
         if (job.addressing === 'queued') {
           lines.push(['muted', 'Waiting to address comments'])
         } else if (job.addressing === 'running') {
-          lines.push(['muted', 'Addressing comments…'])
+          lines.push(['muted', 'Addressing comments…'], ...stepLines(job))
         } else if (job.pendingAddress) {
           lines.push([
             'no-reviews',
@@ -1198,17 +1198,32 @@
         )
       }
 
+      // The step a job on your PR has reached, and for how long it's been
+      // running: "↳ Running npm --prefix . test · 4m".
+      const stepLines = (job) =>
+        job.progress
+          ? [
+              [
+                'muted',
+                `↳ ${job.progress.step} · ${formatAge(job.progress.since)}`
+              ]
+            ]
+          : []
+
       // What bringing your PR up to date with main is doing. Once it's
       // done, nothing is said; only a failure stays.
       const branchUpdateLines = (job) => {
         const lines = []
         if (job.branchUpdating) {
-          lines.push([
-            'muted',
-            job.branchUpdateConflicts
-              ? 'Fixing merge conflicts'
-              : 'Updating with main'
-          ])
+          lines.push(
+            [
+              'muted',
+              job.branchUpdateConflicts
+                ? 'Fixing merge conflicts'
+                : 'Updating with main'
+            ],
+            ...stepLines(job)
+          )
         }
         const last = job.lastBranchUpdate
         if (!job.branchUpdating && last && !last.pushed) {
@@ -1232,7 +1247,7 @@
         if (job.checksFixing === 'queued') {
           lines.push(['muted', 'Waiting to fix failed checks'])
         } else if (job.checksFixing === 'running') {
-          lines.push(['muted', 'Fixing failed checks…'])
+          lines.push(['muted', 'Fixing failed checks…'], ...stepLines(job))
         }
         const last = job.lastChecksFix
         if (last) {

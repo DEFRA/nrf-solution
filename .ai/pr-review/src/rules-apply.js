@@ -200,7 +200,7 @@ const applyPrompt = ({ analysis, clean, skipped, categories }) =>
  * and lint settings, with the code they flag fixed, in each submodule once
  * it's on the latest main. Makes sure it changed nothing else, including
  * submodules it couldn't switch to main.
- * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: (step: string) => void, ask?: typeof askModel, repos?: typeof applyRepos, outside?: typeof changesOutsideRules, inRepos?: typeof changesIn, changed?: typeof changedRepos, categories?: () => Promise<string[]> }} edit - The analysis, what to call with each step the model takes, how to ask the model, switch the submodules to the latest main, see changes outside them and the rules, see changes in submodules, see which submodules changed, and list the findings' categories
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, ask?: typeof askModel, repos?: typeof applyRepos, outside?: typeof changesOutsideRules, inRepos?: typeof changesIn, changed?: typeof changedRepos, categories?: () => Promise<string[]> }} edit - The analysis, what to call with each step the model takes, how to ask the model, switch the submodules to the latest main, see changes outside them and the rules, see changes in submodules, see which submodules changed, and list the findings' categories
  * @returns {Promise<import('./rules-analysis.js').RuleChanges>} What it changed, where, and what it left
  */
 export async function editRules({
@@ -335,7 +335,7 @@ export function appliedReport(analysis) {
  * Makes an analysis's proposals in the checkout's rules, then records it as
  * applied, so the rule edits and the insights they came from go in one
  * commit.
- * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: (step: string) => void, edit?: typeof editRules, now?: Date }} apply - The analysis, what to call with each step, how to edit the rules, and the time now
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, edit?: typeof editRules, now?: Date }} apply - The analysis, what to call with each step, how to edit the rules, and the time now
  * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis, marked applied
  */
 export async function applyRuleChanges({
