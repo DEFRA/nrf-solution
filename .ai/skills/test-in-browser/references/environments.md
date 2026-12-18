@@ -2,7 +2,7 @@
 
 Read the section that matches the target URL. Every use of something beyond the browser is a black-box exception: note it in the results table.
 
-**Private beta access (every target where the gate is on):** the service shows a page only to a browser that has entered an invited email address on `/private-beta-signup`, which then sends it on to the page it came from. Start each browser test there, unless the access page is the page under test. The address has to be on the invite list of the environment under test.
+**Private beta access (every target):** the service shows a page only to a browser that has entered an invited email address on `/private-beta-signup`, which then sends it on to the page it came from. Start each browser test there, unless the access page is the page under test. The address has to be on the invite list of the environment under test.
 
 ## Local (`localhost` targets)
 

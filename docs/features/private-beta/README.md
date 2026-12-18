@@ -12,13 +12,13 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 | Invited | `signup/controller-post.js`, `helpers/private-beta-access/access-grant/` | The address is stored under a new random id in Redis (cache segment `private-beta-access`) and the id becomes the cookie `private-beta-access` (HttpOnly, SameSite=Lax). The user is sent to the page they were sent to the access page from, or to the start page. |
 | Not invited | `signup/controller-post.js` | The page shows the "not in beta" error with the address as typed, and a warning is logged with the address masked to its first character and its domain, as in `j***@example.com`. |
 | The gate | `helpers/private-beta-access/` | A server-level `onPreHandler` registered first in `server.js`, so that it runs ahead of the redirect to Defra ID sign-in and of the journey session guards. |
-| Reading the list | `backend/src/services/db/private-beta-users/has-private-beta-user.js`, called by the check endpoint's controller | `SELECT 1 FROM private_beta_users WHERE email = $1 LIMIT 1`. It is read on every gated request. |
+| Reading the list | `backend/src/services/db/private-beta-users/has-private-beta-user.js`, called by the check endpoint's controller | `SELECT 1 FROM private_beta_users WHERE email = $1 LIMIT 1`. It is read on every page request. |
 
 ### What the gate does with a request
 
 1. Skipped paths are let through (see below).
 2. Without access, because the browser holds no access cookie or its cache entry has expired, the browser is sent to the access page: a 302 for a GET and a 303 for anything else, so a submitted form is not sent again. The path and query string of a page request are remembered in the session as `privateBeta.redirectTo`, so the user comes back to that page after entering an email address. Requests a page makes for data (map tiles, the OS Names proxy, browser logs) are refused the same way but never replace the remembered page.
-3. With access, the backend is asked whether the address is still invited. If it is, the period of access starts again. If not, the entry is dropped, the cookie is cleared, the masked address is logged, and the browser is sent to the access page.
+3. With access, the period of access starts again. On a page request the backend is also asked whether the address is still invited. If it is not, the entry is dropped, the cookie is cleared, the masked address is logged, and the browser is sent to the access page. Requests a page makes for data are not asked, because a single map pan makes dozens of them; a removed user is caught on their next page.
 4. If the backend cannot answer, the request fails with the error page. Access is never granted because the list could not be read.
 
 ### What is not gated
@@ -35,18 +35,18 @@ The list is in `skipped-paths.js` beside the gate.
 
 | | Default | Config | Restarted by |
 | --- | --- | --- | --- |
-| Access | 3 hours | `PRIVATE_BETA_ACCESS_TTL` (milliseconds) | Every request through the gate |
+| Access | 3 hours | None. A constant, `ACCESS_TTL_MS` in `helpers/private-beta-access/index.js` | Every request through the gate |
 | The session that holds the answers | 4 hours | `SESSION_CACHE_TTL`, `SESSION_COOKIE_TTL` | The last request that saved something to the session |
 
-The session lasts an hour longer than the access on purpose. When access runs out the user is asked for their email address again, and on returning to the page they came from their answers are still there. A user who comes back later than that starts again from the start page. Keep the session TTL above the access TTL when either is changed for an environment.
+The session lasts an hour longer than the access on purpose. When access runs out the user is asked for their email address again, and on returning to the page they came from their answers are still there. A user who comes back later than that starts again from the start page. Keep the session TTL above the access period when either is changed.
 
 Signing out of Defra ID does not end the access: it has its own three hours.
 
-## The switch
+## No switch
 
-`PRIVATE_BETA_ACCESS_REQUIRED` is on by default and off in the frontend's unit tests, which switch it on for the tests of the gate.
+There is no environment variable for the gate. It is on in every environment. The only off setting is `privateBeta.accessRequired` in `frontend/src/config/config.js`, which is off under the frontend's unit tests; those tests switch it on for their own checks of the gate.
 
-An environment that cannot enter an email address has to switch the gate off with `PRIVATE_BETA_ACCESS_REQUIRED=false` in the frontend's config. The performance test plan is one: it cannot enter an email address yet, so this has to be set for perf-test before its next run. Nothing sets it at the time of writing.
+Anything that uses the service without a browser has to enter an invited email address on the access page first. The performance test plan does so in a separate, untimed step at the start of each iteration (see `performance-tests/README.md`).
 
 ## Local development and tests
 
