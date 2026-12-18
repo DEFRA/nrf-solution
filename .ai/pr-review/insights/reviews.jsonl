@@ -78,3 +78,16 @@
 {"date":"2026-12-18","ref":"nrf-impact-assessor@nrf2-1383-impact-only-callback","stage":"coding","source":"skill","findings":0}
 {"date":"2026-12-18","ref":"nrf-frontend@nrf2-1383-reassess-impact","stage":"coding","source":"skill","findings":10}
 {"date":"2026-12-18","ref":"nrf-admin-frontend@nrf2-1383-drop-edp-start-date","stage":"coding","source":"skill","findings":0}
+{"date":"2026-12-18","ref":"nrf-frontend#676","stage":"pr","source":"recheck","findings":1}
+{"date":"2026-12-18","ref":"nrf-journey-tests#224","stage":"pr","source":"recheck","findings":1}
+{"date":"2026-12-18","ref":"nrf-frontend#676","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-journey-tests#224","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":4}
+{"date":"2026-12-18","ref":"nrf-journey-tests#224","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-solution#179","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-frontend#676","stage":"pr","source":"recheck","findings":1}
+{"date":"2026-12-18","ref":"nrf-backend#446","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-solution#179","stage":"pr","source":"recheck","findings":1}
+{"date":"2026-12-18","ref":"nrf-frontend#676","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-journey-tests#224","stage":"pr","source":"recheck","findings":0}
+{"date":"2026-12-18","ref":"nrf-solution#179","stage":"pr","source":"recheck","findings":0}
