@@ -30,3 +30,5 @@ contain application code — it provides the glue to run everything together.
 
 [Performance testing](./docs/perf-testing.md)
 
+[Private beta access](./docs/features/private-beta/README.md)
+

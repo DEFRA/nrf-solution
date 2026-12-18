@@ -46,6 +46,14 @@ it by Docker service name only. The Node debugger ports (9229–9231) are only
 useful with an inspector attached; see each service's `package.json` for the
 `--inspect` flag wiring.
 
+The Node inspector has no authentication: anyone who can reach it can run code
+as the app. The debugger ports are published on `127.0.0.1` only, and outside
+Docker the `server:watch` / `server:debug` scripts bind to `127.0.0.1` unless
+`NODE_INSPECT_HOST` is set (the development image sets it to `0.0.0.0`, which
+is safe only because compose publishes the port on localhost). Never publish a
+debug port on `0.0.0.0` or set `NODE_INSPECT_HOST=0.0.0.0` on your machine. To
+debug a remote host, use an SSH tunnel: `ssh -L 9229:127.0.0.1:9229 user@host`.
+
 The Tilt dashboard groups services by label:
 
 | Label | Services |
