@@ -162,7 +162,7 @@
         if (justApplied) {
           return `Changes made: ${whereChanged(analysis?.changes)}`
         }
-        return analysis ? FINISHED : 'No analysis yet.'
+        return analysis ? FINISHED : ''
       }
 
       // How long since a time, as minutes and seconds, e.g. "2:05".
