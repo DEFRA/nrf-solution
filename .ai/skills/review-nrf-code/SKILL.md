@@ -14,7 +14,7 @@ The agent that wrote the code must not run these steps itself: its context is lo
 
 Claude Code starts the subagent itself, from `context: fork` above; other tools ignore that setting. Either way the subagent can't see your conversation, so pass it the repo and branch, or the PR URL.
 
-- **Model:** set `model: "sonnet"` on the Agent call unless the user asks for another. A subagent otherwise runs on your model, and the review is mostly reading, where a larger model costs minutes and adds little.
+- **Model:** unless the user asks for another, set `model: "opus"` on the Agent call, and for a review of a batch of changes also `effort: "low"`. Low effort keeps Opus's judgement on bugs that span files while cutting most of its thinking time, as most of a batch review is checking code against written rules. A review of the whole branch, such as before raising a PR, runs at the default effort. Tell the subagent the model and effort you set, for step 9.
 - **Scope:** after a batch of changes, pass the files you changed in it as **Files to review**, and the commit the batch started from (`HEAD` if nothing is committed yet). Without them, the review covers the whole branch against `origin/main`, which on a long-lived branch is hundreds of files reviewed again on every run. Leave them out only for a review of the whole branch, such as before raising a PR.
 
 ## Parameters
@@ -43,8 +43,7 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
    - For a new journey scenario, check whether an existing scenario's seed could reach the outcome, and flag tags that limit it to an environment or stub mode.
    - For each inline JSDoc type (`{{ ... }}`, `Awaited<ReturnType<...>>`, `import(...)` shapes) and each new `@typedef`, grep the repo for the same or an equivalent shape. A shape that already has a typedef, or that is written out in two or more places, is a Blocker under the typedef rule in `javascript.md`.
    - For each new exported option, enum value or fault in a test helper, check that a test in the files under review uses it. Report an unused one as a Suggestion: coverage tools do not measure `src/test-utils/`.
-   - Report every match that breaks a rule. List any other repeated value or shape you decided not to report, with the reason, under "Matches not reported" (see the output format), so nothing is dropped silently.
-   - For each finding from any step, search the other files under review for the same problem (e.g. one test that mocks an internal helper means checking every changed test's `vi.mock` calls). List every instance in the finding, not one example.
+   - For each exported function, schema or constant whose behaviour the change alters (what it accepts, returns or throws), grep the repo for its callers, and check each still works with it. A caller it breaks is a Blocker, even though the caller isn't under review.
 7. Output a structured report grouped by file (format below). Within each file, group findings by severity:
    - **Blocker** — violates a project rule and must be fixed before merge
    - **Suggestion** — improvement that would be good to address but is not a rule violation
@@ -58,7 +57,7 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
 
 9. **Record the findings** in the team's review insights, unless the caller says not to. A problem found while coding was still missed by whoever wrote the code, so it counts as much as one found in a PR. Run this even when there are no findings: a clean review counts too.
    - Classify each finding as [classify.md](../../pr-review/prompts/classify.md) describes. For `category`, reuse one that `node .ai/pr-review/scripts/record-findings.js --categories` lists if it fits.
-   - From the nrf-solution root, pipe JSON to `node .ai/pr-review/scripts/record-findings.js`: `{ "repo": "nrf-frontend", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "detectedBy", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
+   - From the nrf-solution root, pipe JSON to `node .ai/pr-review/scripts/record-findings.js`: `{ "repo": "nrf-frontend", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "model": "<the model you run on, e.g. opus>", "effort": "<the effort the caller set, if it said>", "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "detectedBy", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
    - If it lists invalid fields, fix them and run it again. If it says it's time to update the rules, add that line to the end of the report.
    - Keep the finding IDs it prints, in the order you gave the findings: posting to GitHub marks each comment with its finding's ID.
    - For a PR, it also checks the findings against the comments already on the PR and lists any already raised. Don't post those; it has logged the repeats so each problem is counted once.

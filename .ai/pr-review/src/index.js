@@ -469,7 +469,14 @@ async function saveInsights({ results, source }) {
     await appendRecords({
       file: config.reviewsFile,
       records: results.map(({ pr, findings }) =>
-        reviewRecord({ date, ref: prRefOf(pr), stage: 'pr', source, findings })
+        reviewRecord({
+          date,
+          ref: prRefOf(pr),
+          stage: 'pr',
+          source,
+          findings,
+          model: config.reviewModel
+        })
       )
     })
   } catch (error) {

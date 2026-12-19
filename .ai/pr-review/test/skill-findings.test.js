@@ -54,6 +54,20 @@ describe('parseSkillReview', () => {
     assert.equal(review.pullRequest.number, pullRequest.number)
   })
 
+  it('keeps the model and effort the review ran on, to compare what each finds', () => {
+    const { review } = parse({
+      repo: pullRequest.repo,
+      branch,
+      headSha,
+      model: 'opus',
+      effort: 'low',
+      findings: []
+    })
+
+    assert.equal(review.model, 'opus')
+    assert.equal(review.effort, 'low')
+  })
+
   it('rejects input that is not JSON', () => {
     const { review, problems } = parseSkillReview({
       json: '{ repo:',

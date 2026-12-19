@@ -120,6 +120,8 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  * @property {Stage} stage - Whether it ran while coding or on a PR
  * @property {FindingSource} source - Which run it was
  * @property {number | null} findings - How many findings it recorded, or null for a migrated review
+ * @property {string} [model] - The model it ran on, e.g. opus or sonnet, to compare what each finds; missing for reviews recorded before it was
+ * @property {string} [effort] - The effort it ran at, e.g. low, if one was set
  */
 
 /**
@@ -133,12 +135,22 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  * @param {Omit<ReviewRecord, 'findings'> & { findings: unknown[] }} review - The review, with the findings it recorded
  * @returns {ReviewRecord} Its line in the reviews log
  */
-export const reviewRecord = ({ date, ref, stage, source, findings }) => ({
+export const reviewRecord = ({
   date,
   ref,
   stage,
   source,
-  findings: findings.length
+  findings,
+  model,
+  effort
+}) => ({
+  date,
+  ref,
+  stage,
+  source,
+  findings: findings.length,
+  ...(model && { model }),
+  ...(effort && { effort })
 })
 
 /**
