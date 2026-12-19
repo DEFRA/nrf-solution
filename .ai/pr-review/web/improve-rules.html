@@ -8,12 +8,19 @@
     <link rel="stylesheet" href="/common.css" />
     <style>
       /* The heading's green, as it shows on the page, with black text. */
-      #analyse,
-      #analyse:hover:not(:disabled) {
+      :root {
         --heading-green: color-mix(in srgb, var(--sage) 85%, var(--page));
+      }
+      #analyse,
+      #analyse:hover:not(:disabled),
+      #analyse-continue,
+      #analyse-continue:hover:not(:disabled) {
         background: var(--heading-green);
         border-color: var(--heading-green);
         color: #000;
+      }
+      .analyse-warning {
+        border-left-color: var(--heading-green);
       }
       .analysis-actions {
         display: flex;
@@ -122,14 +129,6 @@
 
       // How often to check on an analysis that's waiting or running.
       const ANALYSIS_POLL_MS = 2000
-
-      // The bridge's messages mark commands in backticks: shows them as code.
-      const withCode = (message) =>
-        message
-          .split('`')
-          .map((part, index) =>
-            index % 2 ? el({ tag: 'code', text: part }) : part
-          )
 
       // The latest rules-run reminder, to warn before analysing too early.
       let latestRulesRun = null
@@ -279,12 +278,8 @@
           startAnalysis()
           return
         }
-        document
-          .getElementById('analyse-warning-text')
-          .replaceChildren(
-            ...withCode(latestRulesRun.message),
-            ' Analyse anyway? Themes may not show yet, and it uses a few minutes of Opus.'
-          )
+        document.getElementById('analyse-warning-text').textContent =
+          `Recommend waiting for at least ${latestRulesRun.prsPerRun} new PRs, for a big enough sample to show patterns. Analyse anyway?`
         showAnalyseWarning(true)
         document.getElementById('analyse-continue').focus()
       }

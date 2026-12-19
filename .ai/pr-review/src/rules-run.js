@@ -53,6 +53,7 @@ export const rulesRunSnapshot = ({ patterns, outcomes, date }) => ({
  * @property {import('./rules-updates.js').RulesUpdate | null} lastUpdate - When the latest applied analysis's rule changes merged to main, or null if none has
  * @property {number} unmerged - Analyses applied in this checkout whose changes haven't merged to main yet
  * @property {number} prsSince - Different PRs reviewed since the last update
+ * @property {number} prsPerRun - How many different PRs to wait for between updates
  * @property {string} message - One line saying where things stand
  */
 
@@ -77,6 +78,7 @@ export function rulesRunStatus({ updates, prsSince, prsPerRun }) {
     lastUpdate: latest,
     unmerged,
     prsSince,
+    prsPerRun,
     message: `${
       due
         ? `${since}: time to analyse them for rule changes, on the Improve rules page.`

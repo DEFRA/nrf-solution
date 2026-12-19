@@ -40,6 +40,7 @@ describe('rulesRunStatus', () => {
     const status = rulesRunStatus({ updates, prsSince: 21, prsPerRun })
 
     assert.equal(status.due, false)
+    assert.equal(status.prsPerRun, prsPerRun)
     assert.match(status.message, /analyse after 9 more PRs, /)
   })
 
