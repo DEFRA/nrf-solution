@@ -3,7 +3,7 @@ name: develop-backend-database
 description: >
   Reading from or writing to the backend Postgres DB database (`nrf_backend`, schema `public`) —
   the quote domain: `users`, `organisations`, `quotes`, `quote_access_tokens`,
-  `quote_edp_results`, `quote_email_notifications`. TRIGGER when writing SQL, adding or changing a
+  `quote_levy_history`, `quote_edp_impacts`, `quote_email_notifications`. TRIGGER when writing SQL, adding or changing a
   Liquibase migration/changelog under backend/changelog/, adding a query or repository function
   under backend/src/services/db/, touching backend/src/common/helpers/postgres.js, or otherwise
   reading/writing schema, tables, columns, or rows in the backend database. Not for the
@@ -14,7 +14,7 @@ description: >
 
 The backend (`nrf-backend`) owns one Postgres database, `nrf_backend` (schema `public`,
 image `postgis/postgis`). It holds the quote domain: users, organisations, quotes, and
-their related access tokens, EDP levy results, and email notifications.
+their related access tokens, levy history, impact assessments, and email notifications.
 
 - **Schema reference (ERD):** [backend/docs/quote-database-diagram.md](../../../backend/docs/quote-database-diagram.md) —
   the current tables, columns, keys, and relationships. Read this before writing any query

@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
+import { askModel, modelFailure } from '../src/ask-model.js'
+
+describe('modelFailure', () => {
+  /**
+   * @param {{ stdout?: string, stderr?: string }} output - What the run printed
+   * @returns {Error & { reason: string, stdout: string, stderr: string }} The error `run` fails with when the model exits 1
+   */
+  const failed = (output) =>
+    Object.assign(new Error('claude --print exited 1: {"type":"assistant"}'), {
+      reason: 'exited 1',
+      stdout: '',
+      stderr: '',
+      ...output
+    })
+
+  it('says why the run failed and what stderr says, not the streamed output', () => {
+    const failure = failed({ stderr: 'Not logged in\n' })
+    const error = modelFailure(failure)
+
+    assert.equal(error.message, 'The model exited 1: Not logged in')
+    assert.equal(error.cause, failure)
+  })
+
+  it("says the result event's message when stderr says nothing", () => {
+    const stdout = [
+      JSON.stringify({ type: 'assistant' }),
+      JSON.stringify({
+        type: 'result',
+        subtype: 'error_max_turns',
+        result: 'Ran out of turns'
+      })
+    ].join('\n')
+
+    assert.equal(
+      modelFailure(failed({ stdout })).message,
+      'The model exited 1: error_max_turns: Ran out of turns'
+    )
+  })
+
+  it("gives the reason alone when there's no result event, and an error that isn't the run's as it is", () => {
+    assert.equal(
+      modelFailure(failed({ stdout: 'partial' })).message,
+      'The model exited 1.'
+    )
+    assert.equal(
+      modelFailure(new Error('spawn claude ENOENT')).message,
+      'spawn claude ENOENT'
+    )
+  })
+})
+
+describe('askModel', () => {
+  it('fails, saying why, when the model gives no answer in the shape asked for', async () => {
+    const result = { type: 'result', subtype: 'success', result: 'Done' }
+
+    await assert.rejects(
+      askModel({
+        prompt: 'Apply the rules',
+        cwd: '.',
+        schema: {},
+        tools: [],
+        onStep: () => {},
+        run: async () => `${JSON.stringify(result)}\n`
+      }),
+      /no answer in the shape asked for: Done/
+    )
+  })
+})

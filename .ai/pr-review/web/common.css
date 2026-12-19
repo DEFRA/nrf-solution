@@ -1,0 +1,142 @@
+/* Styles every review page shares: a dark theme, after Graphite's. */
+:root {
+  color-scheme: dark;
+  --page: #161618;
+  --panel: #1f1f22;
+  --panel-raised: #26262a;
+  --text: #ececef;
+  --quiet: #c8c8cd;
+  --muted: #9a9aa2;
+  --line: #34343a;
+  --accent: #8b7cf6;
+  --lilac: #a99cff;
+  /* GitHub's green (#008531), muted, for the page heading and favicon */
+  --sage: #74b48b;
+  --good: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  /* Comments still open on a PR: redder than --bad, still 5.4:1 on --panel */
+  --blocker: #ff5c5c;
+}
+/* Keeps room for the scrollbar on a page too short to scroll, so the
+   layout doesn't shift between a short page and a long one. */
+html {
+  scrollbar-gutter: stable;
+  background: var(--page);
+}
+body {
+  font:
+    14px/1.5 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: var(--text);
+  background: var(--page);
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: normal;
+  color: color-mix(in srgb, var(--sage) 85%, transparent);
+  margin: 0;
+}
+h1 .logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+h2 {
+  font-size: 16px;
+  font-weight: 500;
+  margin: 32px 0 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+}
+/* Links, and buttons that read as links, are white and underlined. */
+a,
+button.link {
+  color: var(--text);
+  text-decoration: underline;
+}
+button.link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.muted {
+  color: var(--muted);
+}
+nav {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+/* Every link has the same padding and weight, so they don't move when
+   the current page changes; only its background marks it. */
+nav a {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--quiet);
+  padding: 2px 8px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+nav a[aria-current='page'] {
+  background: #3a3a41;
+}
+button {
+  font: inherit;
+  color: var(--text);
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-raised);
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+/* Settings are rarely changed, so their ticks are quiet: light grey. */
+input[type='checkbox'] {
+  accent-color: var(--quiet);
+}
+
+/* A reminder that needs acting on, such as rules due an update. */
+.due {
+  border-left: 4px solid var(--accent);
+  padding: 4px 12px;
+}
+
+/* Read out by screen readers, but not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

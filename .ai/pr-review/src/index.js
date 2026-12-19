@@ -1,0 +1,1567 @@
+import { join } from 'node:path'
+
+import bolt from '@slack/bolt'
+
+import {
+  ALLOWED_CHANNEL_ID,
+  createChannelClient,
+  onlyAllowedChannel
+} from './channel.js'
+import { config } from './config.js'
+import { postReview } from './github-post.js'
+import {
+  fetchMyLogin,
+  fetchPullRequest,
+  isReviewedByYou,
+  searchTrackedPullRequests,
+  withOpenThreads
+} from './github-reviews.js'
+import { fetchPullRequests, nextCheckDelay } from './github-batch.js'
+import {
+  appendRecords,
+  findingRecords,
+  isProductionRef,
+  localDateOf,
+  outcomeRecords,
+  repeatRecords,
+  prRefOf,
+  reviewRecord,
+  rulesVersionOf,
+  severityCounts,
+  withIds
+} from './insights.js'
+import { createJobStore } from './jobs.js'
+import {
+  OUTCOME_REACTIONS,
+  outcomeReaction,
+  reviewedMessage
+} from './outcome.js'
+import { categoriesOf, currentPatterns } from './patterns.js'
+import {
+  approvedMessages,
+  findingsFor,
+  groupFor,
+  heldBackMessages,
+  messagesWithFindings
+} from './groups.js'
+import { compareWithOthers, fetchOtherAgentReviews } from './overlap.js'
+import { createOwnPullRequests } from './own-prs.js'
+import { createPeople } from './people.js'
+import { findPullRequests } from './pr-links.js'
+import { readReports, saveReport, setReportFields } from './reports.js'
+import { pruneTokens, tokensInWindow } from './claude.js'
+import { followedJob } from './ready.js'
+import { currentInsightsReport } from './insights-report.js'
+import { readSettings, writeSettings } from './saved-settings.js'
+import { withoutRepeats } from './repeats.js'
+import {
+  fetchThreads,
+  followUpActions,
+  followUpReason,
+  replyToThread,
+  fetchYourOpenThreads,
+  resolveThread,
+  yourOpenThreads
+} from './threads.js'
+import { recheckPullRequest, reviewPullRequests } from './review.js'
+import { createRulesAnalyser } from './rules-analyser.js'
+import { INSIGHTS_PAGE_FILE, PAGE_FILE, startWebServer } from './web.js'
+import { readLastSeen, scanStart, writeLastSeen } from './last-seen.js'
+import {
+  checkOutPullRequests,
+  createRepoLocator,
+  ensureWorkspace,
+  removeOwnWorktree
+} from './workspace.js'
+
+const { App, LogLevel } = bolt
+
+/**
+ * A review that has finished, as it's summarised and recorded.
+ * @typedef {object} FinishedReview
+ * @property {import('./jobs.js').Job} job - The job
+ * @property {string} startedAt - When it started (ISO)
+ * @property {string} headSha - The commit reviewed
+ * @property {import('./types.js').ReviewResult} review - The review
+ * @property {boolean} [posted] - Whether its findings were posted
+ * @property {number} [alreadyRaised] - How many were left out as already raised
+ */
+
+/**
+ * A linked PR: where it was linked, and who by.
+ * @typedef {object} PullRequestLink
+ * @property {import('./types.js').PullRequest} pr - The PR
+ * @property {string} [messageTs] - The message that linked it (none if it was found on GitHub)
+ * @property {string} [threadTs] - The Slack thread it's in: the message itself if it's top-level
+ * @property {boolean} isFromBot - Whether a bot posted it
+ */
+
+// bot_message is kept because the GitHub Slack app posts PR links that way,
+// and thread_broadcast for a thread reply also sent to the channel.
+const NEW_POST_SUBTYPES = new Set(['bot_message', 'thread_broadcast'])
+
+/**
+ * @param {{ subtype?: string }} event - Slack message event
+ * @returns {boolean} Whether it's a new post rather than an edit, join or similar
+ */
+const isNewPost = (event) =>
+  !event.subtype || NEW_POST_SUBTYPES.has(event.subtype)
+
+const missingTokens = ['SLACK_BOT_TOKEN', 'SLACK_APP_TOKEN'].filter(
+  (name) => !process.env[name]
+)
+if (missingTokens.length > 0) {
+  console.error(
+    `Missing ${missingTokens.join(' and ')}. Set them in .ai/pr-review/.env.`
+  )
+  process.exit(1)
+}
+
+const app = new App({
+  token: process.env.SLACK_BOT_TOKEN,
+  appToken: process.env.SLACK_APP_TOKEN,
+  socketMode: true,
+  logLevel: LogLevel.INFO
+})
+
+// Runs before every listener, so nothing from another channel gets through.
+app.use(onlyAllowedChannel(app.logger))
+
+const slack = createChannelClient({ client: app.client, logger: app.logger })
+const repoPaths = await ensureWorkspace()
+/** How often to look on GitHub for PRs to track that Slack didn't show. */
+const TRACK_FROM_GITHUB_MS = 15 * 60 * 1000
+// Where each PR's repo lives in the workspace, cloning any repo that isn't an
+// nrf-solution submodule the first time it's linked.
+const pathOf = createRepoLocator(repoPaths)
+// Tells your agent's reviews and your own apart from everyone else's.
+const myLogin = await fetchMyLogin()
+const jobs = createJobStore({ reports: await readReports(config.reportsDir) })
+await pruneTokens({ file: config.usageFile }).catch((error) =>
+  app.logger.warn(`Couldn't tidy the token log: ${error.message}`)
+)
+let queue = Promise.resolve()
+// Until startup has scanned Slack, searched GitHub and refreshed every PR
+// once, the review page says it's still loading rather than show a part list.
+let loading = true
+// PRs being looked up before they're added to the open PRs.
+const offering = new Set()
+// Changed from the review page, and saved so the bridge starts as you left
+// it: PRs found in Slack at startup are auto-reviewed if that was on.
+const settings = await readSettings(config.settingsFile)
+app.logger.info(
+  `Settings: ${Object.entries(settings)
+    .map(([name, value]) => `${name} ${value ? 'on' : 'off'}`)
+    .join(', ')}`
+)
+
+/**
+ * Queues work that uses the workspace: one run at a time, since each checks
+ * out code into the same folders. The catch keeps one failure from stopping
+ * every later run.
+ * @param {() => Promise<void>} task - The work
+ */
+function enqueue(task) {
+  queue = queue
+    .then(task)
+    .catch((error) => app.logger.error('Queued work failed', error))
+}
+
+const ownPullRequests = createOwnPullRequests({
+  jobs,
+  slack,
+  people: createPeople({
+    listPeople: slack.listPeople,
+    logger: app.logger
+  }),
+  settings,
+  logger: app.logger,
+  myLogin,
+  pathOf,
+  enqueue
+})
+
+// Open PRs in a reviewed PR's group that are given to the review as context,
+// including ones reviewed before, so it can check the PRs fit together.
+const CONTEXT_STATUSES = new Set([
+  'pending',
+  'queued',
+  'done',
+  'yours',
+  'reviewedByYou',
+  'skipped'
+])
+
+/**
+ * @param {import('./jobs.js').Job[]} members - The PRs being reviewed
+ * @returns {import('./jobs.js').Job[]} Other open PRs in their group, one job each
+ */
+function contextJobs(members) {
+  const reviewedUrls = new Set(members.map((job) => job.pr.url))
+  const byUrl = new Map()
+  for (const job of members[0].groupId
+    ? jobs.inGroup(members[0].groupId)
+    : []) {
+    const isContext =
+      CONTEXT_STATUSES.has(job.status) &&
+      !job.prState &&
+      !reviewedUrls.has(job.pr.url)
+    if (isContext && !byUrl.has(job.pr.url)) {
+      byUrl.set(job.pr.url, job)
+    }
+  }
+  return [...byUrl.values()]
+}
+
+/**
+ * @param {import('./jobs.js').Job[]} group - Some jobs
+ * @returns {string} Their PRs, for the log
+ */
+const describeJobs = (group) => group.map((job) => job.pr.url).join(', ')
+
+/**
+ * Checks out a group of PRs, with the other open PRs in their group for
+ * context, and reviews them together.
+ * @param {import('./jobs.js').Job[]} members - The PRs to review
+ * @returns {Promise<{ checkouts: Map<string, import('./workspace.js').CheckedOut>, review: import('./types.js').ReviewResult }>} Where each PR was checked out and at which commit, and the review
+ */
+async function reviewGroup(members) {
+  const listed = [
+    ...members.map((job) => ({ job, isContext: false })),
+    ...contextJobs(members).map((job) => ({ job, isContext: true }))
+  ]
+  // One at a time, so a repo linked twice is only cloned once.
+  const located = []
+  for (const { job, isContext } of listed) {
+    located.push({ pr: job.pr, path: await pathOf(job.pr), isContext })
+  }
+  const checkouts = await checkOutPullRequests(located)
+  app.logger.info(`Reviewing ${describeJobs(members)}`)
+  const review = await reviewPullRequests({
+    targets: located.map((target) => ({
+      ...target,
+      ...checkouts.get(target.pr.url)
+    })),
+    categories: categoriesOf(await currentPatterns())
+  })
+  return { checkouts, review }
+}
+
+/**
+ * Posts the findings on the PR as one GitHub review, leaving out any that
+ * someone has already raised there, checked against the PR's comments as
+ * they are now. A review with no findings posts a note that it found nothing
+ * to raise; one whose findings were all raised already posts nothing.
+ * @param {import('./types.js').ReviewToPost} review - The PR, the commit reviewed and the findings
+ * @returns {Promise<number>} How many findings were left out as already raised
+ */
+async function postFindings({ pr, headSha, findings }) {
+  const { toPost, repeated, links } =
+    findings.length === 0
+      ? { toPost: [], repeated: [], links: [] }
+      : await withoutRepeats({ pr, findings, logger: app.logger })
+  await saveRepeats({ pr, links })
+  if (repeated.length > 0) {
+    app.logger.info(
+      `Not posting ${repeated.length} of the findings on ${pr.url}: already raised on the PR`
+    )
+  }
+  if (toPost.length > 0 || findings.length === 0) {
+    const { inline } = await postReview({ pr, headSha, findings: toPost })
+    app.logger.info(
+      `Posted the review on ${pr.url}${inline ? '' : ' (comments in the review body: GitHub rejected the line numbers)'}`
+    )
+  }
+  return repeated.length
+}
+
+/**
+ * Records which findings repeat one already posted on the PR, so each problem
+ * is counted once in the insights. Best effort: it only logs a failure.
+ * @param {{ pr: import('./types.js').PullRequest, links: import('./repeats.js').RepeatCheck['links'] }} found - The PR, and each repeat with the finding it repeats
+ */
+async function saveRepeats({ pr, links }) {
+  try {
+    await appendRecords({
+      file: config.repeatsFile,
+      records: repeatRecords({ links, pr, date: localDateOf(new Date()) })
+    })
+  } catch (error) {
+    app.logger.error("Couldn't record the findings already raised", error)
+  }
+}
+
+/**
+ * Replies in the PR's Slack thread once its review is on GitHub, saying how
+ * many comments were posted. Nothing is said when every finding had already
+ * been raised, since nothing was posted. Best effort: it only logs a failure.
+ * @param {{ job: import('./jobs.js').Job, found: number, alreadyRaised: number }} reviewed - The PR's job, how many findings the review had, and how many were left out as already raised
+ */
+async function sayReviewed({ job, found, alreadyRaised }) {
+  const threadTs = job.threadTs ?? job.messageTs
+  const comments = found - alreadyRaised
+  if (!threadTs || (found > 0 && comments === 0)) {
+    return
+  }
+  const sameMessage = job.groupId
+    ? jobs
+        .inGroup(job.groupId)
+        .filter((member) => member.messageTs === job.messageTs)
+    : [job]
+  const text = reviewedMessage({
+    login: myLogin,
+    comments,
+    pr: job.pr,
+    namePr: sameMessage.length > 1
+  })
+  try {
+    await slack.replyInThread({ threadTs, text })
+  } catch (error) {
+    app.logger.warn(
+      `Couldn't say in Slack that ${job.pr.url} was reviewed (${error.data?.error ?? error.message})`
+    )
+  }
+}
+
+/**
+ * Posts the findings, or the note that there's nothing to raise, straight
+ * away if auto-review is on, since it posts too. A failure only leaves them
+ * unposted, with Post comments to try again: other PRs in the group may
+ * already have theirs.
+ * @param {{ job: import('./jobs.js').Job, headSha: string, findings: import('./types.js').Finding[] }} review - The PR's job, the commit reviewed and the findings
+ * @returns {Promise<{ posted: boolean, alreadyRaised?: number }>} Whether they were posted, and how many were left out as already raised
+ */
+async function postIfAuto({ job, headSha, findings }) {
+  if (!settings.autoReview) {
+    return { posted: false }
+  }
+  let alreadyRaised
+  try {
+    alreadyRaised = await postFindings({ pr: job.pr, headSha, findings })
+  } catch (error) {
+    app.logger.error(
+      `Couldn't post the review on ${job.pr.url}. Use the Post button to try again`,
+      error
+    )
+    return { posted: false }
+  }
+  await sayReviewed({ job, found: findings.length, alreadyRaised })
+  return { posted: true, alreadyRaised }
+}
+
+/**
+ * Posts a finished review's findings when you click Post comments. The saved
+ * report is marked posted first, so a failure part-way can never bring the
+ * button back after a restart and post them twice; it's put back if posting
+ * fails.
+ * @param {{ id: string }} request - Which job
+ */
+async function postSavedFindings({ id }) {
+  const job = jobs.update({ id, posting: true })
+  const { reportPath } = job
+  let alreadyRaised
+  try {
+    if (reportPath) {
+      await setReportFields({ reportPath, fields: { posted: true } })
+    }
+    alreadyRaised = await postFindings(job).catch(async (error) => {
+      app.logger.error(`Couldn't post the comments on ${job.pr.url}`, error)
+      if (reportPath) {
+        await setReportFields({ reportPath, fields: { posted: false } })
+      }
+      throw error
+    })
+    jobs.update({ id, posted: true, alreadyRaised })
+  } finally {
+    jobs.update({ id, posting: false })
+  }
+  await sayReviewed({ job, found: job.findings.length, alreadyRaised })
+  await refreshReviews(job)
+}
+
+/**
+ * Updates a job's GitHub reviews. Best effort: it only logs a failure.
+ * @param {import('./jobs.js').Job} job - The job
+ */
+async function refreshReviews({ id, pr }) {
+  try {
+    const view = await fetchPullRequest({ url: pr.url, myLogin })
+    jobs.update({ id, reviews: view.reviews, mergeDanger: view.mergeDanger })
+  } catch (error) {
+    app.logger.warn(`Couldn't refresh ${pr.url}: ${error.message}`)
+  }
+}
+
+/**
+ * @param {FinishedReview} reviewed - The job, when it started, the commit reviewed, its review, whether its findings were posted, and how many were left out as already raised
+ * @returns {Omit<import('./reports.js').ReportSummary, 'id' | 'reportPath'>} What the job and report record about the review
+ */
+function summarise({ job, startedAt, headSha, review, posted, alreadyRaised }) {
+  const counts = severityCounts(review.findings)
+  return {
+    pr: job.pr,
+    title: job.title,
+    author: job.author,
+    messageTs: job.messageTs,
+    threadTs: job.threadTs,
+    headSha,
+    outcome: outcomeReaction(review.findings),
+    blockers: counts.blocker,
+    suggestions: counts.suggestion,
+    nits: counts.nit,
+    findings: review.findings,
+    posted,
+    alreadyRaised,
+    startedAt,
+    finishedAt: new Date().toISOString()
+  }
+}
+
+/**
+ * Marks one PR's review done, saves its report and refreshes the PR's
+ * reviews. Never throws: findings may already be on GitHub, so failing here
+ * would let a retry post them twice.
+ * @param {FinishedReview} reviewed - The job, when it started, the commit reviewed, its review (with only its own findings), whether they were posted, and how many were left out as already raised
+ */
+async function recordReview(reviewed) {
+  const { job, review } = reviewed
+  const summary = summarise(reviewed)
+  jobs.update({ id: job.id, ...summary, status: 'done', error: undefined })
+  try {
+    const { reportPath } = await saveReport({
+      reportsDir: config.reportsDir,
+      ...summary,
+      review
+    })
+    jobs.update({ id: job.id, reportPath })
+  } catch (error) {
+    app.logger.error(`Couldn't save the review of ${job.pr.url}`, error)
+  }
+  await refreshReviews(job)
+  app.logger.info(`Reviewed ${job.pr.url}: ${review.findings.length} findings`)
+}
+
+/**
+ * @param {{ job: import('./jobs.js').Job, findings: import('./types.js').Finding[], headSha: string }} reviewed - The reviewed PR's job, its findings, and the commit reviewed
+ * @returns {import('./types.js').PullRequestFindings} What the insights record of it
+ */
+const pullRequestFindings = ({ job, findings, headSha }) => ({
+  pr: job.pr,
+  messageTs: job.messageTs,
+  findings,
+  headSha,
+  openedAt: job.openedAt,
+  linesChanged: job.linesChanged
+})
+
+/**
+ * Records each PR's review and findings in the reviews and findings logs,
+ * but not a tooling repo's (see isProductionRef). Both only grow, so nothing
+ * anyone else recorded is overwritten. Best effort: it only logs a failure.
+ * @param {{ results: import('./types.js').PullRequestFindings[], source: import('./insights.js').FindingSource }} found - Each PR's findings and commit, and which run found them
+ */
+async function saveInsights({ results: all, source }) {
+  const date = localDateOf(new Date())
+  const results = all.filter(({ pr }) => isProductionRef(prRefOf(pr)))
+  if (results.length === 0) return
+  try {
+    const rulesVersion = await rulesVersionOf(
+      join(config.workspaceDir, '.ai', 'rules')
+    )
+    await appendRecords({
+      file: config.findingsFile,
+      records: results.flatMap(({ pr, headSha, findings }) =>
+        findingRecords({
+          findings,
+          ref: prRefOf(pr),
+          stage: 'pr',
+          headSha,
+          rulesVersion,
+          source,
+          date,
+          model: config.reviewModel
+        })
+      )
+    })
+    await appendRecords({
+      file: config.reviewsFile,
+      records: results.map(
+        ({ pr, findings, headSha, openedAt, linesChanged }) =>
+          reviewRecord({
+            date,
+            ref: prRefOf(pr),
+            stage: 'pr',
+            source,
+            findings,
+            model: config.reviewModel,
+            rulesVersion,
+            headSha,
+            linesChanged,
+            prOpenedAt: openedAt
+          })
+      )
+    })
+  } catch (error) {
+    app.logger.error("Couldn't update the shared insights", error)
+  }
+}
+
+/** Commits already compared with other agent reviews, as `<PR URL>@<sha>`. */
+const comparedCommits = new Set()
+
+/**
+ * Compares a review's blockers with other people's agent reviews of the same
+ * commit, and records which blockers each caught, to learn whether more than
+ * one AI review of a PR is worth it. Best effort: it only logs a failure.
+ * Each commit is compared once, so reviewing it again adds no records.
+ * @param {import('./types.js').ReviewToPost} reviewed - The PR, the commit reviewed and its findings
+ */
+async function saveOverlaps({ pr, headSha, findings }) {
+  const commit = `${pr.url}@${headSha}`
+  if (comparedCommits.has(commit)) {
+    return
+  }
+  comparedCommits.add(commit)
+  try {
+    const others = await fetchOtherAgentReviews({ pr, headSha, myLogin })
+    if (others.length === 0) {
+      return
+    }
+    const date = localDateOf(new Date())
+    const ref = prRefOf(pr)
+    const counts = await compareWithOthers({ findings, others })
+    await appendRecords({
+      file: config.overlapsFile,
+      records: counts.map((compared) => ({ date, ref, headSha, ...compared }))
+    })
+  } catch (error) {
+    app.logger.warn(
+      `Couldn't compare ${pr.url} with other agent reviews: ${error.message}`
+    )
+  }
+}
+
+/**
+ * Records what authors did about the agent's findings, as a follow-up check
+ * judged it. Best effort: it only logs a failure.
+ * @param {Parameters<typeof outcomeRecords>[0]} check - The check's decisions, the threads, the PR and the date
+ */
+async function saveOutcomes(check) {
+  if (!isProductionRef(prRefOf(check.pr))) return
+  try {
+    await appendRecords({
+      file: config.outcomesFile,
+      records: outcomeRecords(check)
+    })
+  } catch (error) {
+    app.logger.error("Couldn't record the findings' outcomes", error)
+  }
+}
+
+/**
+ * Posts each PR's findings (with auto-review on), records each PR's review and
+ * updates the patterns. Nothing here throws.
+ * @param {{ members: import('./jobs.js').Job[], startedAt: string, checkouts: Map<string, import('./workspace.js').CheckedOut>, review: import('./types.js').ReviewResult }} finished - The reviewed jobs, when they started, where each PR was checked out, and the group review
+ * @returns {Promise<import('./types.js').PullRequestFindings[]>} Each PR's message and findings
+ */
+async function recordGroupReview({ members, startedAt, checkouts, review }) {
+  const results = []
+  for (const job of members) {
+    const { path, headSha } = checkouts.get(job.pr.url)
+    const findings = withIds(
+      findingsFor({ findings: review.findings, url: job.pr.url, path })
+    )
+    const { posted, alreadyRaised } = await postIfAuto({
+      job,
+      headSha,
+      findings
+    })
+    await recordReview({
+      job,
+      startedAt,
+      headSha,
+      review: { ...review, findings },
+      posted,
+      alreadyRaised
+    })
+    results.push(pullRequestFindings({ job, findings, headSha }))
+    await saveOverlaps({ pr: job.pr, headSha, findings })
+  }
+  await saveInsights({ results, source: 'review' })
+  return results
+}
+
+/**
+ * Reviews a group of approved PRs together and, with auto-review on, posts each
+ * PR's findings on it as one GitHub review of inline comments. With it
+ * off, they wait on the review page for you to post them. It then marks each
+ * Slack message that linked them: 💬 if any of its PRs has comments, ❌ if
+ * the review failed, and no reaction if there was nothing to raise. Once a
+ * PR's review is on GitHub, a reply in the Slack thread says how many
+ * comments it has. A failed review goes back to the open PRs, so it can be
+ * tried again; nothing has been posted or saved by then.
+ * @param {import('./jobs.js').Job[]} members - The approved jobs
+ */
+async function runGroupReview(members) {
+  const messages = [
+    ...new Set(members.map((job) => job.messageTs).filter(Boolean))
+  ]
+  const reactAll = ({ action, name }) =>
+    Promise.all(
+      messages.map((messageTs) => slack.react({ action, messageTs, name }))
+    )
+  const startedAt = new Date().toISOString()
+
+  for (const job of members) {
+    jobs.update({ id: job.id, status: 'running', startedAt })
+  }
+  await reactAll({ action: 'add', name: 'eyes' })
+  try {
+    const { checkouts, review } = await reviewGroup(members)
+    const results = await recordGroupReview({
+      members,
+      startedAt,
+      checkouts,
+      review
+    })
+    await reactAll({ action: 'remove', name: 'x' })
+    for (const messageTs of messagesWithFindings(results)) {
+      await slack.react({ action: 'add', messageTs, name: 'speech_balloon' })
+    }
+  } catch (error) {
+    app.logger.error(`Review of ${describeJobs(members)} failed`, error)
+    for (const job of members) {
+      // Waits a full day again before expiring.
+      jobs.update({
+        id: job.id,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+        error: error.message.slice(0, 500)
+      })
+    }
+    await reactAll({ action: 'add', name: 'x' })
+  } finally {
+    await reactAll({ action: 'remove', name: 'eyes' })
+  }
+}
+
+/**
+ * Handles your answer from the review page for a PR and the other PRs in its
+ * group waiting for you: queues one review of them all, or marks them
+ * skipped. Auto-review passes only the PRs it was just offered, so PRs left
+ * waiting for you aren't reviewed without your say.
+ * @param {{ id: string, review: boolean, onlyIds?: Set<string> }} decision - Which job, whether to review it, and optionally which of its group's waiting jobs to include
+ */
+async function decide({ id, review, onlyIds }) {
+  const job = jobs.get(id)
+  const group = job.groupId ? jobs.inGroup(job.groupId) : [job]
+  const members = group.filter(
+    (member) =>
+      member.status === 'pending' && (!onlyIds || onlyIds.has(member.id))
+  )
+  if (members.length === 0) {
+    return
+  }
+  if (!review) {
+    for (const member of members) {
+      jobs.update({
+        id: member.id,
+        status: 'skipped',
+        finishedAt: new Date().toISOString()
+      })
+    }
+    app.logger.info(`Skipping ${describeJobs(members)}: not approved`)
+    return
+  }
+  for (const member of members) {
+    jobs.update({ id: member.id, status: 'queued' })
+  }
+  app.logger.info(`Queued ${describeJobs(members)}`)
+  enqueue(() => runGroupReview(members))
+}
+
+/**
+ * Decides whether a linked PR needs reviewing and, if so, adds it to the review
+ * page. Nothing appears in Slack unless a review runs.
+ * A link posted by a bot (such as the GitHub app, which posts on every comment,
+ * push and merge) is only offered if the PR has never been reviewed; a person
+ * posting it again is offered a review of any new commits.
+ * @param {PullRequestLink} link - The PR, the message that linked it and the Slack thread it's in (the message itself if it's top-level; neither if it was found on GitHub), and who posted it
+ * @returns {Promise<import('./jobs.js').Job | undefined>} Its job on the page, if it was added
+ */
+async function offerReview({ pr, messageTs, threadTs, isFromBot }) {
+  if (jobs.hasOpenJob(pr) || offering.has(pr.url)) {
+    app.logger.info(`Skipping ${pr.url}: already waiting or in progress`)
+    return undefined
+  }
+  // Several messages can link the same PR at once, such as at startup.
+  offering.add(pr.url)
+  try {
+    return await addOpenPullRequest({ pr, messageTs, threadTs, isFromBot })
+  } finally {
+    offering.delete(pr.url)
+  }
+}
+
+// A PR linked again reuses its row in one of these, so the GitHub app's
+// repeated links don't add a row each time. Finished reviews are kept: they're
+// the record of which commits were reviewed.
+const REUSED_STATUSES = [
+  'yours',
+  'reviewedByYou',
+  'skipped',
+  'expired',
+  'closed'
+]
+
+/**
+ * @param {{ view: { author: string, reviews: import('./github-reviews.js').PeerReview[], headSha: string }, isFromBot: boolean }} lookup - The PR as GitHub has it, and whether a bot linked it
+ * @returns {'yours' | 'reviewedByYou' | 'pending'} yours if you opened it; reviewedByYou if you or your agent already reviewed it (any commit, for a bot's link, as with the bridge's own reviews); otherwise waiting for you
+ */
+function statusOf({ view, isFromBot }) {
+  if (view.author === myLogin) {
+    return 'yours'
+  }
+  return isReviewedByYou({ ...view, anyCommit: isFromBot })
+    ? 'reviewedByYou'
+    : 'pending'
+}
+
+/**
+ * The group a linked PR joins: its message's, or that of a PR it's linked
+ * to by Depends-On. Groups it links together are merged into it.
+ * @param {{ pr: import('./types.js').PullRequest, messageTs?: string, dependsOn: string[] }} link - The PR, the message that linked it, and the PRs it depends on
+ * @returns {string} The group's ID
+ */
+function joinGroup({ pr, messageTs, dependsOn }) {
+  const { groupId, mergeFrom } = groupFor({
+    pr,
+    messageTs,
+    dependsOn,
+    jobs: jobs.list()
+  })
+  for (const from of mergeFrom) {
+    jobs.regroup({ from, to: groupId })
+  }
+  return groupId
+}
+
+/**
+ * What a linked PR's job records: the PR as GitHub has it, where it was
+ * linked, and where it's listed. A job reused for it is reset as if new.
+ * @param {{ view: import('./github-reviews.js').PullRequestView, groupId: string, messageTs?: string, threadTs?: string, status: import('./jobs.js').JobStatus }} link - The PR as GitHub has it, its group, the message that linked it and its thread, and where it's listed
+ * @returns {Partial<import('./jobs.js').Job>} The job's fields
+ */
+const linkedJobDetails = ({ view, groupId, messageTs, threadTs, status }) => ({
+  groupId,
+  dependsOn: view.dependsOn,
+  branch: view.branch,
+  baseBranch: view.baseBranch,
+  title: view.title,
+  author: view.author,
+  openedAt: view.openedAt,
+  linesChanged: view.linesChanged,
+  reviews: view.reviews,
+  mergeDanger: view.mergeDanger,
+  messageTs,
+  threadTs,
+  status,
+  createdAt: new Date().toISOString(),
+  finishedAt: undefined,
+  error: undefined,
+  // Open again, if it was closed.
+  prState: undefined
+})
+
+/**
+ * Lists a linked open PR on the review page, in its feature's group: under
+ * Your PRs, under Reviewed if you've already reviewed it, or under
+ * PRs others have opened, waiting for you.
+ * @param {PullRequestLink} link - The PR, the message that linked it and the Slack thread it's in (the message itself if it's top-level; neither if it was found on GitHub), and who posted it
+ * @returns {Promise<import('./jobs.js').Job | undefined>} Its job, if it was added
+ */
+async function addOpenPullRequest({ pr, messageTs, threadTs, isFromBot }) {
+  const view = await fetchPullRequest({ url: pr.url, myLogin })
+  if (view.state !== 'OPEN') {
+    app.logger.info(`Skipping ${pr.url}: ${view.state}`)
+    return undefined
+  }
+  const status = statusOf({ view, isFromBot })
+  const isReviewed = jobs.isReviewed({
+    pr,
+    headSha: isFromBot ? undefined : view.headSha
+  })
+  if (status === 'pending' && isReviewed) {
+    app.logger.info(`Skipping ${pr.url}: already reviewed`)
+    return undefined
+  }
+
+  const details = linkedJobDetails({
+    view,
+    groupId: joinGroup({ pr, messageTs, dependsOn: view.dependsOn }),
+    messageTs,
+    threadTs,
+    status
+  })
+  const existing = jobs.latestFor({ pr, statuses: REUSED_STATUSES })
+  const job = existing
+    ? jobs.update({ id: existing.id, ...details })
+    : jobs.add({ pr, ...details })
+  app.logger.info(
+    status === 'pending'
+      ? `Waiting for approval on the review page: ${pr.url}`
+      : `Not offering ${pr.url}: ${status}`
+  )
+  return job
+}
+
+/**
+ * A PR with too many threads for the batch query has them read in full, so
+ * each reviewer's open threads are counted.
+ * @param {{ snapshot: import('./github-batch.js').PullRequestSnapshot, pr: import('./types.js').PullRequest }} lookup - The PR as the batch read it, and which PR it is
+ * @returns {Promise<{ view: import('./github-reviews.js').PullRequestView, threads: import('./threads.js').ReviewThread[] }>} The PR and all its threads
+ */
+async function withAllThreads({ snapshot, pr }) {
+  if (snapshot.threads) {
+    return { view: snapshot.view, threads: snapshot.threads }
+  }
+  const threads = await fetchThreads({ pr })
+  return {
+    view: {
+      ...snapshot.view,
+      reviews: withOpenThreads({
+        reviews: snapshot.view.reviews,
+        threads,
+        myLogin
+      })
+    },
+    threads
+  }
+}
+
+/**
+ * Updates one PR's jobs from what the batch read: its reviews, checks and
+ * state, its follow-up, and if it's yours, its comments.
+ * @param {{ snapshot: import('./github-batch.js').PullRequestSnapshot, group: import('./jobs.js').Job[] }} refresh - The PR as the batch read it, and its jobs
+ */
+async function refreshPullRequest({ snapshot, group }) {
+  const { view, threads } = await withAllThreads({ snapshot, pr: group[0].pr })
+  for (const job of group) {
+    jobs.update({
+      id: job.id,
+      reviews: view.reviews,
+      mergeDanger: view.mergeDanger,
+      checks: view.checks,
+      // Kept current for the review page's notes on PRs it depends on, and
+      // on stacks.
+      dependsOn: view.dependsOn,
+      branch: view.branch,
+      baseBranch: view.baseBranch,
+      openedAt: view.openedAt,
+      linesChanged: view.linesChanged,
+      ...(view.state === 'OPEN'
+        ? reviewedChanges({ job, view })
+        : closedChanges({ job, state: view.state }))
+    })
+  }
+  if (view.state === 'OPEN') {
+    await checkForFollowUp({ group, headSha: view.headSha, threads })
+    const own = group.find((job) => job.status === 'yours')
+    if (own) {
+      await ownPullRequests.refresh({ job: own, view, threads })
+    }
+  } else if (group.some((job) => job.status === 'yours')) {
+    enqueue(() => removeWorktree(group[0].pr))
+  }
+}
+
+/**
+ * Removes a closed PR of yours' worktree, unless it holds work not on GitHub.
+ * Best effort: it only logs.
+ * @param {import('./types.js').PullRequest} pr - The PR
+ */
+async function removeWorktree(pr) {
+  try {
+    const kept = await removeOwnWorktree({ pr, repoPath: await pathOf(pr) })
+    if (kept) {
+      app.logger.warn(`${pr.url} is closed: ${kept}`)
+    }
+  } catch (error) {
+    app.logger.warn(
+      `Couldn't remove the worktree for ${pr.url}: ${error.message}`
+    )
+  }
+}
+
+/**
+ * Refreshes every tracked PR from GitHub in one query: its reviews, its
+ * follow-up state and, for your own PRs, their comments. Drops PRs waiting
+ * for you that have been merged or closed since they were linked. A reviewed
+ * PR that's been merged keeps its last reviews and isn't looked up again.
+ * @returns {Promise<import('./github-batch.js').QueryCost | undefined>} What the query cost, if one ran
+ */
+async function refreshPullRequests() {
+  const tracked = Map.groupBy(
+    jobs
+      .list()
+      .filter((job) => REFRESHED_STATUSES.has(job.status) && !job.prState),
+    (job) => job.pr.url
+  )
+  if (tracked.size === 0) {
+    return undefined
+  }
+  // One query for every PR, rather than several calls each.
+  const { snapshots, errors, rateLimit } = await fetchPullRequests({
+    prs: [...tracked.values()].map(([job]) => job.pr),
+    myLogin
+  })
+  for (const [url, error] of errors) {
+    app.logger.warn(`Couldn't refresh ${url}: ${error}`)
+  }
+  if (snapshots.size === 0 && errors.size > 0) {
+    throw new Error('No PR could be read from GitHub')
+  }
+  for (const [url, snapshot] of snapshots) {
+    await refreshPullRequest({ snapshot, group: tracked.get(url) }).catch(
+      (error) => app.logger.warn(`Couldn't refresh ${url}: ${error.message}`)
+    )
+  }
+  await markApprovedMessages()
+  return rateLimit
+}
+
+// Messages already marked ✅, or had it taken off, since the bridge started.
+// Doing either again after a restart does no harm: Slack keeps one reaction
+// per person, and taking off one that isn't there is ignored.
+const markedApproved = new Set()
+const markedHeldBack = new Set()
+
+/**
+ * Marks each Slack message whose PRs have all been approved on GitHub with ✅,
+ * in place of the bridge's 💬. A message whose PR was approved but then has
+ * another reviewer's comments open, or a change request, goes back to 💬.
+ */
+async function markApprovedMessages() {
+  const all = jobs.list()
+  for (const messageTs of approvedMessages(all)) {
+    if (!markedApproved.has(messageTs)) {
+      markedApproved.add(messageTs)
+      markedHeldBack.delete(messageTs)
+      await slack.react({ action: 'add', messageTs, name: 'white_check_mark' })
+      await slack.react({ action: 'remove', messageTs, name: 'speech_balloon' })
+    }
+  }
+  for (const messageTs of heldBackMessages(all)) {
+    if (!markedHeldBack.has(messageTs)) {
+      markedHeldBack.add(messageTs)
+      markedApproved.delete(messageTs)
+      await slack.react({
+        action: 'remove',
+        messageTs,
+        name: 'white_check_mark'
+      })
+      await slack.react({ action: 'add', messageTs, name: 'speech_balloon' })
+    }
+  }
+}
+
+const REFRESHED_STATUSES = new Set([
+  'pending',
+  'done',
+  'yours',
+  'reviewedByYou'
+])
+
+/**
+ * @param {{ job: import('./jobs.js').Job, view: { reviews: import('./github-reviews.js').PeerReview[], headSha: string } }} pr - A job whose PR is open, and the PR's reviews and head commit
+ * @returns {Partial<import('./jobs.js').Job>} A waiting PR you've since reviewed yourself, such as from a Claude session, moves to Reviewed
+ */
+const reviewedChanges = ({ job, view }) =>
+  job.status === 'pending' && isReviewedByYou(view)
+    ? { status: 'reviewedByYou', finishedAt: new Date().toISOString() }
+    : {}
+
+/**
+ * @param {{ job: import('./jobs.js').Job, state: string }} pr - A job whose PR has been merged or closed, and its state: MERGED or CLOSED
+ * @returns {Partial<import('./jobs.js').Job>} A waiting PR or one of yours drops off; every one records the state and isn't looked up again
+ */
+const closedChanges = ({ job, state }) =>
+  job.status === 'pending' || job.status === 'yours'
+    ? { status: 'closed', prState: state, finishedAt: new Date().toISOString() }
+    : { prState: state }
+
+/**
+ * Clears what's recorded about follow-ups on a PR's older reviews: only the
+ * followed one is checked, so anything left on the others is out of date.
+ * @param {{ group: import('./jobs.js').Job[], job: import('./jobs.js').Job }} pr - The PR's jobs, and the one followed
+ */
+function clearOlderFollowUps({ group, job }) {
+  for (const member of group) {
+    if (
+      member !== job &&
+      (member.followUp || member.openThreads !== undefined)
+    ) {
+      jobs.update({
+        id: member.id,
+        followUp: undefined,
+        followUpSeenHead: undefined,
+        openThreads: undefined
+      })
+    }
+  }
+}
+
+/**
+ * Flags a PR your agent posted on for a follow-up check when its author has
+ * pushed commits or replied in one of the agent's open threads since the last
+ * check, or (for a PR reviewed here) pushed any new commits. Only the latest
+ * review is followed up, and not while the PR is waiting for or having a
+ * full review. With auto-review on, the check is queued straight away, unless
+ * the last automatic check of this head commit failed: then it waits for
+ * Review on the review page, so a failing check isn't run every few seconds.
+ * @param {{ group: import('./jobs.js').Job[], headSha: string, threads: import('./threads.js').ReviewThread[] }} pr - The PR's jobs, newest first, its head commit now, and its review threads
+ */
+async function checkForFollowUp({ group, headSha, threads: allThreads }) {
+  const job = followedJob(group)
+  if (!job) {
+    return
+  }
+  clearOlderFollowUps({ group, job })
+  const isBeingReviewed = group.some((member) =>
+    ['pending', 'queued', 'running'].includes(member.status)
+  )
+  const threads = allThreads
+    ? yourOpenThreads({ threads: allThreads, myLogin })
+    : await fetchYourOpenThreads({ pr: job.pr, myLogin })
+  // For the review page's Ready to approve section.
+  jobs.update({ id: job.id, openThreads: threads.length })
+  const baseline = followUpBaseline(job)
+  if (!baseline || isBeingReviewed || job.rechecking || job.pendingFollowUp) {
+    return
+  }
+  const followUp = followUpReason({
+    threads,
+    headSha,
+    myLogin,
+    // Any new commits are reviewed on a PR your agent reviewed here; one you
+    // reviewed yourself is only followed up for your agent's threads.
+    watchCommits: job.status === 'done',
+    ...baseline
+  })
+  jobs.update({ id: job.id, followUp, followUpSeenHead: followUp && headSha })
+  const failedBefore = job.followUpError && job.followUpHead === headSha
+  if (followUp && settings.autoReview && !failedBefore) {
+    app.logger.info(`Auto-rechecking ${job.pr.url}: ${followUp}`)
+    queueRecheck({ id: job.id, headSha })
+  }
+}
+
+/**
+ * What a follow-up check compares against: the commit first reviewed, and the
+ * commit and time last checked. For a review the bridge posted, that's its
+ * own record; for one posted elsewhere (such as from a Claude session), it's
+ * the commit your latest review on GitHub was of.
+ * @param {import('./jobs.js').Job} job - A reviewed PR's job
+ * @returns {{ sinceSha: string, checkedSha: string, checkedAt: string } | undefined} The baseline, or undefined if there's no review to follow up
+ */
+function followUpBaseline(job) {
+  const sinceSha =
+    job.headSha ??
+    job.reviews?.find((review) => review.kind !== 'human' && review.commit)
+      ?.commit
+  if (!sinceSha) {
+    return undefined
+  }
+  return {
+    sinceSha,
+    checkedSha: job.checkedSha ?? sinceSha,
+    // Any reply counts until the first check.
+    checkedAt: job.checkedAt ?? job.finishedAt ?? new Date(0).toISOString()
+  }
+}
+
+/**
+ * Queues a follow-up check of a reviewed PR, one at a time with reviews.
+ * @param {{ id: string, headSha?: string }} request - Which job, and the PR's head commit when it was flagged
+ */
+function queueRecheck({ id, headSha }) {
+  const job = jobs.update({
+    id,
+    rechecking: 'queued',
+    followUpError: undefined,
+    followUpHead: headSha
+  })
+  enqueue(() => runRecheck(job))
+}
+
+/**
+ * Checks the PR out at its head and asks Claude about the agent's open
+ * threads and the commits since the last check.
+ * @param {import('./jobs.js').Job} job - The reviewed PR's job
+ * @returns {Promise<import('./types.js').FollowUp>} What to post
+ */
+async function buildFollowUp(job) {
+  const { pr } = job
+  // Taken before the threads are read, so a reply posted during the check is
+  // still new next time.
+  const checkedAt = new Date().toISOString()
+  const threads = await fetchYourOpenThreads({ pr, myLogin })
+  const checkouts = await checkOutPullRequests([{ pr, path: await pathOf(pr) }])
+  const { path, headSha } = checkouts.get(pr.url)
+  app.logger.info(`Rechecking ${pr.url} at ${headSha}`)
+  const result = await recheckPullRequest({
+    target: { pr, path, headSha, isContext: false },
+    ...followUpBaseline(job),
+    threads,
+    categories: categoriesOf(await currentPatterns())
+  })
+  const findings = withIds(
+    findingsFor({
+      findings: result.findings.map((finding) => ({ ...finding, pr: pr.url })),
+      url: pr.url,
+      path
+    })
+  )
+  await saveInsights({
+    results: [pullRequestFindings({ job, findings, headSha })],
+    source: 'recheck'
+  })
+  await saveOutcomes({
+    decisions: result.threads,
+    threads,
+    pr,
+    date: localDateOf(new Date(checkedAt))
+  })
+  return {
+    headSha,
+    checkedAt,
+    summary: result.summary,
+    actions: followUpActions({ decisions: result.threads, threads }),
+    findings
+  }
+}
+
+/**
+ * Runs a follow-up check. With auto-review on, its replies, resolutions and new
+ * comments are posted straight away; otherwise they wait for Post follow-up.
+ * The check is only recorded once its results are posted, so a restart before
+ * then flags the PR again rather than losing them.
+ * @param {import('./jobs.js').Job} job - The reviewed PR's job
+ */
+async function runRecheck(job) {
+  const { id, pr } = job
+  jobs.update({ id, rechecking: 'running' })
+  try {
+    const followUp = await buildFollowUp(job)
+    jobs.update({ id, pendingFollowUp: followUp, rechecking: undefined })
+    const isEmpty =
+      followUp.actions.length === 0 && followUp.findings.length === 0
+    if (settings.autoReview || isEmpty) {
+      await postFollowUp({ id })
+    }
+  } catch (error) {
+    app.logger.error(`Recheck of ${pr.url} failed`, error)
+    jobs.update({ id, followUpError: error.message.slice(0, 500) })
+  } finally {
+    jobs.update({ id, rechecking: undefined })
+  }
+}
+
+/**
+ * Skips a follow-up check from the review page: the PR is treated as checked
+ * at the commit it was flagged at, so it isn't flagged again until something
+ * new happens.
+ * @param {{ id: string }} request - Which job
+ */
+async function skipFollowUp({ id }) {
+  const job = jobs.get(id)
+  await recordCheck({
+    job,
+    headSha: job.followUpSeenHead ?? job.checkedSha ?? job.headSha,
+    checkedAt: new Date().toISOString()
+  })
+  app.logger.info(`Skipping the follow-up on ${job.pr.url} (${job.followUp})`)
+}
+
+/**
+ * Records which commit a follow-up check looked at, and when, so the PR isn't
+ * flagged again until something new happens. Saved in the report too, for
+ * restarts.
+ * @param {{ job: import('./jobs.js').Job, headSha: string, checkedAt: string }} check - The job, the commit checked, and when the check read the threads
+ */
+async function recordCheck({ job, headSha, checkedAt }) {
+  const fields = { checkedSha: headSha, checkedAt }
+  jobs.update({ id: job.id, ...fields, followUp: undefined })
+  if (job.reportPath) {
+    await setReportFields({ reportPath: job.reportPath, fields }).catch(
+      (error) =>
+        app.logger.error(`Couldn't save the check of ${job.pr.url}`, error)
+    )
+  }
+}
+
+/**
+ * Posts one thread's reply, then resolves it if it's fixed. The steps are
+ * marked done as they go, so trying again after a failure never repeats one.
+ * @param {{ pr: import('./types.js').PullRequest, action: import('./threads.js').ThreadAction }} post - The PR, and the reply to post
+ */
+async function postAction({ pr, action }) {
+  if (!action.replied) {
+    await replyToThread({ pr, thread: action.thread, body: action.body })
+    action.replied = true
+  }
+  if (action.resolve) {
+    await resolveThread({ thread: action.thread })
+  }
+}
+
+/**
+ * Posts a follow-up check's results: each reply (resolving the threads it
+ * judged fixed), then any new findings as a review, then records the check.
+ * Each reply is dropped from the waiting results once posted, and only one
+ * post runs at a time, so nothing is ever posted twice.
+ * @param {{ id: string }} request - Which job
+ */
+async function postFollowUp({ id }) {
+  const job = jobs.update({ id, posting: true })
+  const { pr, pendingFollowUp: followUp } = job
+  followUp.done ??= { resolved: 0, notAddressed: 0 }
+  const { done } = followUp
+  try {
+    while (followUp.actions.length > 0) {
+      const [action] = followUp.actions
+      await postAction({ pr, action })
+      followUp.actions.shift()
+      done[action.resolve ? 'resolved' : 'notAddressed']++
+    }
+    if (followUp.findings.length > 0) {
+      const { headSha, findings } = followUp
+      await postFindings({ pr, headSha, findings })
+      followUp.findings = []
+    }
+    await recordCheck({ job, ...followUp })
+    jobs.update({
+      id,
+      pendingFollowUp: undefined,
+      followUpError: undefined,
+      lastFollowUp: { ...done, at: new Date().toISOString() }
+    })
+    app.logger.info(
+      `Followed up on ${pr.url}: ${done.resolved} resolved, ${done.notAddressed} still open`
+    )
+  } catch (error) {
+    app.logger.error(`Couldn't post the follow-up on ${pr.url}`, error)
+    jobs.update({ id, followUpError: error.message.slice(0, 500) })
+    throw error
+  } finally {
+    jobs.update({ id, posting: false })
+  }
+  await refreshReviews(job)
+}
+
+/**
+ * Offers a review of each PR a message links to. They're looked up together,
+ * so with auto-review on, each group is queued once with all its PRs.
+ * @param {import('./channel.js').SlackMessage} message - A message in the allowed channel
+ */
+async function offerLinkedPullRequests(message) {
+  const { accepted, ignored } = findPullRequests({
+    event: message,
+    owner: config.githubOwner
+  })
+  for (const url of ignored) {
+    app.logger.info(`Skipping ${url}: not a ${config.githubOwner} repo`)
+  }
+  const offered = await Promise.all(
+    accepted.map((pr) =>
+      offerReview({
+        pr,
+        messageTs: message.ts,
+        threadTs: message.thread_ts ?? message.ts,
+        isFromBot: Boolean(message.bot_id)
+      }).catch((error) => {
+        app.logger.error(`Couldn't offer a review of ${pr.url}`, error)
+        return undefined
+      })
+    )
+  )
+  if (!settings.autoReview) {
+    return
+  }
+  const waiting = offered.filter((job) => job?.status === 'pending')
+  const onlyIds = new Set(waiting.map((job) => job.id))
+  for (const groupId of new Set(waiting.map((job) => job.groupId))) {
+    const first = waiting.find((job) => job.groupId === groupId)
+    app.logger.info(`Auto-reviewing ${first.pr.url} and its group`)
+    await decide({ id: first.id, review: true, onlyIds })
+  }
+}
+
+/**
+ * Offers a message's PRs without waiting: they show on the page even while
+ * another review is running.
+ * @param {{ ts: string }} message - A message in the allowed channel
+ */
+const offerAll = (message) => {
+  offerLinkedPullRequests(message).catch((error) =>
+    app.logger.error(`Couldn't offer the PRs in message ${message.ts}`, error)
+  )
+}
+
+/**
+ * Remembers the latest message seen, for the next startup's scan. Best
+ * effort: it only logs a failure.
+ * @param {string} ts - A Slack message's timestamp
+ */
+function recordSeen(ts) {
+  // One write at a time, so a later message is never overwritten by an
+  // earlier one.
+  seenWrites = seenWrites
+    .then(() => writeLastSeen({ file: config.lastSeenFile, ts }))
+    .catch((error) =>
+      app.logger.warn(`Couldn't save the last message seen: ${error.message}`)
+    )
+}
+let seenWrites = Promise.resolve()
+
+/**
+ * Offers again any PR linked since the bridge last ran (see scanStart),
+ * including in threads, that it hasn't reviewed, so a restart loses nothing.
+ * A message with 💬 from the bridge (or ❓ from older reviews), or ✅ because
+ * its PRs are approved, is skipped; one with nothing to raise has no reaction, so its PRs are looked
+ * up again, but already reviewed at that commit, they aren't offered. PRs
+ * that were skipped or whose review failed are offered again too. Reviews
+ * restored without their Slack message are linked back to it first.
+ * @param {string} botUserId - The bot's Slack user ID
+ */
+async function offerUnfinishedLinks(botUserId) {
+  const since = scanStart({
+    lastSeen: await readLastSeen(config.lastSeenFile),
+    now: Date.now(),
+    minAgeMs: config.pendingMaxAgeMs,
+    maxAgeMs: config.catchUpMaxAgeMs
+  })
+  const { messages, isFinished } = await readWeekOfLinks({ botUserId, since })
+  for (const message of messages) {
+    if (
+      Number(message.ts) * 1000 >= since.getTime() &&
+      !isFinished(message) &&
+      isNewPost(message) &&
+      message.user !== botUserId
+    ) {
+      offerAll(message)
+    }
+  }
+  const latest = messages.at(-1)
+  if (latest) {
+    recordSeen(latest.ts)
+  }
+}
+
+/**
+ * Reads the last week of the channel, and links reviews restored without
+ * their Slack message back to it: messages the bridge marked first, as those
+ * are what its reviews were of.
+ * @param {{ botUserId: string, since: Date }} scan - The bot's Slack user ID, and where the scan for links to offer starts
+ * @returns {Promise<{ messages: import('./channel.js').SlackMessage[], isFinished: (message: import('./channel.js').SlackMessage) => boolean }>} The messages, and whether the bridge has marked one as reviewed
+ */
+async function readWeekOfLinks({ botUserId, since }) {
+  app.logger.info(
+    `Scanning the channel for PR links since ${since.toISOString()}`
+  )
+  // The whole week is read, so reviews restored without their Slack message
+  // can be linked back to it, but only messages since then are offered.
+  const weekAgo = new Date(Date.now() - config.catchUpMaxAgeMs)
+  const messages = await slack.recentMessages({
+    since: weekAgo,
+    threadsSince: weekAgo
+  })
+  const isFinished = (message) =>
+    message.reactions?.some(
+      (reaction) =>
+        OUTCOME_REACTIONS.includes(reaction.name) &&
+        reaction.users?.includes(botUserId)
+    )
+  // Messages the bridge marked first, as those are what its reviews were of.
+  for (const message of [
+    ...messages.filter(isFinished),
+    ...messages.filter((message) => !isFinished(message))
+  ]) {
+    await relinkReviews(message)
+  }
+  return { messages, isFinished }
+}
+
+/**
+ * Links PRs with no Slack message (reviews restored from reports saved before
+ * they kept it, and PRs found on GitHub) back to a message linking them, so
+ * ✅ on approval and replies in the thread reach it. A review's report saves
+ * the link too.
+ * @param {import('./channel.js').SlackMessage} message - A message in the allowed channel
+ */
+async function relinkReviews(message) {
+  const { accepted } = findPullRequests({
+    event: message,
+    owner: config.githubOwner
+  })
+  const link = {
+    messageTs: message.ts,
+    threadTs: message.thread_ts ?? message.ts
+  }
+  for (const job of jobs.list()) {
+    const isUnlinked =
+      !job.messageTs &&
+      accepted.some(
+        (pr) => pr.repo === job.pr.repo && pr.number === job.pr.number
+      )
+    if (!isUnlinked) {
+      continue
+    }
+    jobs.update({ id: job.id, ...link })
+    if (job.reportPath) {
+      await setReportFields({ reportPath: job.reportPath, fields: link }).catch(
+        (error) =>
+          app.logger.warn(
+            `Couldn't save the Slack message for ${job.pr.url}: ${error.message}`
+          )
+      )
+    }
+  }
+}
+
+app.event('message', async ({ event, context }) => {
+  const isOwnMessage =
+    event.user === context.botUserId || event.bot_id === context.botId
+  // Checked again here as well as in the middleware, in case it's ever removed.
+  if (
+    event.channel !== ALLOWED_CHANNEL_ID ||
+    !isNewPost(event) ||
+    isOwnMessage
+  ) {
+    return
+  }
+  recordSeen(event.ts)
+  await relinkReviews(event).catch((error) =>
+    app.logger.warn(`Couldn't link ${event.ts} to its PRs: ${error.message}`)
+  )
+  offerAll(event)
+})
+
+await startWebServer({
+  store: jobs,
+  port: config.webPort,
+  pageFile: PAGE_FILE,
+  onDecision: decide,
+  onPost: ({ id }) => {
+    const job = jobs.get(id)
+    if (job.pendingAddress) {
+      return ownPullRequests.postAddress({ id })
+    }
+    return job.pendingFollowUp
+      ? postFollowUp({ id })
+      : postSavedFindings({ id })
+  },
+  onRecheck: queueRecheck,
+  onSkipFollowUp: skipFollowUp,
+  onAddress: ({ id }) => ownPullRequests.queueAddress({ id }),
+  settings,
+  onSettingsChange: (changed) =>
+    writeSettings({ file: config.settingsFile, settings: changed }),
+  recentTokens: () =>
+    tokensInWindow({
+      file: config.usageFile,
+      windowMs: config.usageWindowMs
+    }),
+  tokenWindowHours: config.usageWindowMs / (60 * 60 * 1000),
+  insightsPageFile: INSIGHTS_PAGE_FILE,
+  insightsReport: currentInsightsReport,
+  rulesAnalysis: createRulesAnalyser({ enqueue, logger: app.logger }),
+  isLoading: () => loading,
+  logger: app.logger
+})
+setInterval(
+  () => jobs.expirePending(config.pendingMaxAgeMs),
+  60 * 60 * 1000
+).unref()
+
+/**
+ * Starts tracking open PRs the bridge has no record of that you opened, have
+ * reviewed or have been asked to review, such as one whose Slack link was too
+ * old for the startup scan. Found this way, a PR has no Slack message to
+ * react to. One you approved whose approval was dismissed by new commits is
+ * waiting for your review again.
+ */
+async function trackPullRequestsFromGitHub() {
+  try {
+    const found = await searchTrackedPullRequests({
+      owner: config.githubOwner,
+      // The team's repos, including those outside the workspace such as
+      // nrf-library.
+      isWanted: (repo) => repo.startsWith('nrf-')
+    })
+    const isTracked = (pr) =>
+      jobs
+        .list()
+        .some((job) => job.pr.repo === pr.repo && job.pr.number === pr.number)
+    for (const pr of found.filter((candidate) => !isTracked(candidate))) {
+      app.logger.info(`Found ${pr.url} on GitHub, not in Slack`)
+      const job = await offerReview({
+        pr,
+        messageTs: undefined,
+        threadTs: undefined,
+        isFromBot: false
+      })
+      if (job?.status === 'pending' && settings.autoReview) {
+        app.logger.info(`Auto-reviewing ${pr.url} and its group`)
+        await decide({ id: job.id, review: true, onlyIds: new Set([job.id]) })
+      }
+    }
+  } catch (error) {
+    app.logger.warn(`Couldn't look for PRs on GitHub: ${error.message}`)
+  }
+}
+
+setInterval(trackPullRequestsFromGitHub, TRACK_FROM_GITHUB_MS).unref()
+/**
+ * Refreshes every tracked PR from GitHub.
+ * @returns {Promise<{ rateLimit?: import('./github-batch.js').QueryCost, failed: boolean }>} What the check cost, and whether it failed
+ */
+const refresh = () =>
+  refreshPullRequests().then(
+    (rateLimit) => ({ rateLimit, failed: false }),
+    (error) => {
+      app.logger.error("Couldn't refresh PRs from GitHub", error)
+      return { failed: true }
+    }
+  )
+
+/**
+ * Checks GitHub again and again, each check starting once the last has
+ * finished, paced to stay within the share of GitHub's hourly query points
+ * set aside for it.
+ */
+async function keepRefreshing(lastDelay) {
+  const { rateLimit, failed } = await refresh()
+  const delay = nextCheckDelay({
+    rateLimit,
+    failed,
+    lastDelay,
+    minMs: config.refreshMinMs,
+    maxMs: config.refreshMaxMs,
+    budgetPerHour: config.refreshPointsPerHour,
+    reserve: config.refreshPointsReserve,
+    now: Date.now()
+  })
+  setTimeout(() => keepRefreshing(delay), delay).unref()
+}
+
+await app.start()
+app.logger.info(`Listening for PR links in channel ${ALLOWED_CHANNEL_ID} only`)
+const { user_id: botUserId } = await app.client.auth.test()
+try {
+  await offerUnfinishedLinks(botUserId)
+  await trackPullRequestsFromGitHub()
+  await keepRefreshing()
+} finally {
+  loading = false
+}

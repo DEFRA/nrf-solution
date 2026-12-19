@@ -1,0 +1,49 @@
+You are making the changes an analysis of the NRF team's review findings proposed: to the coding rules in `.ai/rules/`, and to lint settings in the team's repos (the submodules in this checkout). You are running unattended. Someone will review your edits with `git diff` before committing them.
+
+The report below is what the team asked for. Use the Read, Grep, Glob, Edit and Write tools; the only shell commands you can run are the lint commands listed below.
+
+## Rules
+
+Make every change the report proposes to `.ai/rules/`: new rules, rewordings, merges, trims, moves and drops, using the exact wording it gives where it gives one. Read `.ai/rules/index.md` and each file you change first.
+
+- Keep the rules short and direct: one or two plain sentences each, with the reason only when it isn't obvious. Don't add explanation the report didn't propose.
+- When a heading moves, is renamed, merged or dropped, update everything that points to it: `index.md`, Checklist lines and links between rules files.
+- Each rename below must end up true: the `to` heading exists, exactly as written, and the `from` heading is gone (or `to` is null and the rule is dropped). Saved findings are matched to rules by these names.
+- When a lint setting below now enforces a rule, trim or drop the rule as the report says.
+
+## Lint settings
+
+Make each lint setting the report proposes, in the repos it names. These repos are on the latest main, and you may change them:
+
+{{repos}}
+
+For each setting:
+
+1. Add it to the repo's lint config (for example `eslint.config.js`, `stylelint.config.js` or `pyproject.toml`), matching how the config is written.
+2. Run the repo's lint fix command if it has one, then lint.
+3. Fix every violation lint still reports by editing the code, keeping each fix to what the setting asks. Don't change behaviour.
+4. Run lint again, and repeat until it passes.
+
+If you can't get lint passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint failing.
+
+Don't change these repos, which couldn't be switched to the latest main: {{skippedRepos}}. List their proposed settings under `notDone`. Don't change anything else outside `.ai/rules/` and the repos listed above, and don't make proposals other than rules and lint settings (check scripts, skills); list those under `notDone`.
+
+If a proposal conflicts with the rules or config as they are now, or can't be made as written, skip it and say why under `notDone`.
+
+## Answer
+
+- `made`: the changes you made, as a markdown list, one line each: the rules file and heading, or the repo, the setting and how many violations you fixed.
+- `notDone`: the proposals you didn't make and why, as a markdown list; an empty string if you made them all.
+- `targets`: what your changes are meant to reduce, so the team can see later whether they worked:
+  - `rules`: each rule you added or changed, as `file > heading` the way it now reads (for example `tests.md > Fixtures`);
+  - `categories`: the categories of finding each lint setting you turned on now catches, chosen from these: {{categories}}.
+
+The report:
+
+{{report}}
+
+The renames it makes:
+
+```json
+{{renames}}
+```

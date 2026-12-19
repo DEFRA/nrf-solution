@@ -18,8 +18,9 @@ The reviewer has the diff open next to the description. Give them what the diff 
   1. One intro line: the Jira link and what the PR does.
   2. A `## Summary` heading with 3 to 6 bullets of behaviour changes.
   3. A `## Notes` heading, only if something could trip a reviewer.
-  4. An optional "Generated with…" footer line.
-  5. `Depends-On` lines, last, when needed.
+  4. A `## Merge Danger` heading, always (see below).
+  5. An optional "Generated with…" footer line.
+  6. `Depends-On` lines, last, when needed.
 - Aim for a screenful, not a page.
 - Describe behaviour and decisions, not files. Don't list changed files, functions or test names; the diff does that.
 - One sentence of reasoning for any non-obvious choice. Cut anything the reviewer can see in the diff or in the ticket.
@@ -29,6 +30,21 @@ The reviewer has the diff open next to the description. Give them what the diff 
   - merge or release order, or a half-working state if this PR lands alone
   - other callers or repos affected, and known gaps or follow-ups
 - Before submitting, delete any line a reviewer could get from the diff or the ticket.
+
+### Merge Danger
+
+Every PR says what could go wrong if it's merged:
+
+```
+## Merge Danger
+**Reversible change:** <yes or no> <optional detail>
+**Blast Radius:** <Low, Medium or High> <optional: what could break>
+```
+
+- Reversible: can it be undone by reverting the commit? A migration that drops, renames or rewrites data, or a message sent to users, is not.
+- Blast radius: if it goes wrong, how much is affected. For example Low for one page's wording, High for auth, payments or every quote.
+- Write your best judgement from the diff, and ask the user to confirm it before creating the PR.
+- A PR marked not reversible, or with a High blast radius, needs a person to approve it with a comment saying they reviewed the code. The PR review bridge holds back its ✅ until they do.
 
 ### Title
 
@@ -52,6 +68,6 @@ EOF
 
 ## More detail, only when it applies
 
-- **The PR depends on a PR in another repo** (merging alone would break something): read [depends-on.md](references/depends-on.md).
+- **The PR depends on a PR in another service repo** (merging alone would break something at runtime): read [depends-on.md](references/depends-on.md). Never for nrf-library or nrf-solution.
 - **Stacking PRs** (more than one layer of changes in one repo): read [stacked-prs.md](references/stacked-prs.md).
 - **Unsure how a description should look:** read [examples.md](references/examples.md).

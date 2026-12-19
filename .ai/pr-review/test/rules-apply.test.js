@@ -1,0 +1,342 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { after, before, describe, it, mock } from 'node:test'
+
+import { config } from '../src/config.js'
+import { readRecords } from '../src/insights.js'
+import { latestRulesAnalysis, saveAnalysis } from '../src/rules-analysis.js'
+import {
+  appliedReport,
+  applyRuleChanges,
+  changesOutsideRules,
+  checkRulesCheckout,
+  editRules,
+  prepareToApply
+} from '../src/rules-apply.js'
+import {
+  backendPath,
+  blockerFinding,
+  frontendPath,
+  nextDay,
+  refusedWith,
+  renamedRule,
+  savedAnalysis,
+  staleAnalysisId
+} from './fixtures.js'
+import { useTempDir } from './helpers.js'
+
+const changes = {
+  made: '- Merged two rules',
+  notDone: '- A lint setting',
+  targets: { rules: [renamedRule], categories: ['import-order'] }
+}
+const { snapshot } = savedAnalysis
+
+/**
+ * A git that answers each command by its first argument, as `run` does:
+ * resolving with its output, or rejecting as a non-zero exit.
+ * @param {Record<string, string | Error>} answers - What each git command answers
+ * @returns {import('node:test').Mock<(command: string, args: string[]) => Promise<string>>} The git
+ */
+const gitAnswering = (answers) =>
+  mock.fn(async ({ args: [subcommand] }) => {
+    const answer = answers[subcommand] ?? ''
+    if (answer instanceof Error) throw answer
+    return answer
+  })
+
+describe('checkRulesCheckout', () => {
+  it('passes rules with nothing uncommitted that match the commit of main the analysis read', async () => {
+    const git = gitAnswering({})
+    const readSha = 'abc123'
+
+    await checkRulesCheckout({ readSha, cwd: '.', git })
+
+    assert.deepEqual(
+      git.mock.calls.map(
+        ({
+          arguments: [
+            {
+              args: [subcommand]
+            }
+          ]
+        }) => subcommand
+      ),
+      ['status', 'fetch', 'diff']
+    )
+    assert.ok(git.mock.calls[2].arguments[0].args.includes(readSha))
+  })
+
+  it("refuses when it can't fetch main to compare with", async () => {
+    await assert.rejects(
+      checkRulesCheckout({
+        cwd: '.',
+        git: gitAnswering({ fetch: new Error('git fetch exited 128') })
+      }),
+      refusedWith(/Couldn't fetch main/)
+    )
+  })
+
+  it('refuses rules with uncommitted changes, so the edits can be reviewed alone', async () => {
+    await assert.rejects(
+      checkRulesCheckout({
+        cwd: '.',
+        git: gitAnswering({ status: ' M .ai/rules/tests.md\n' })
+      }),
+      refusedWith(/uncommitted changes/)
+    )
+  })
+
+  it('refuses rules that differ from main, which the analysis read', async () => {
+    await assert.rejects(
+      checkRulesCheckout({
+        cwd: '.',
+        git: gitAnswering({ diff: new Error('git diff exited 1') })
+      }),
+      refusedWith(/differs from the rules the analysis read/)
+    )
+  })
+})
+
+describe('changesOutsideRules', () => {
+  it("lists what's uncommitted and untracked, leaving out the rules, the insights logs and submodules", async () => {
+    const git = gitAnswering({ diff: 'diff --git a/x', 'ls-files': 'new.md\n' })
+
+    assert.equal(
+      await changesOutsideRules({ cwd: '.', git }),
+      'diff --git a/xnew.md\n'
+    )
+    for (const {
+      arguments: [{ args }]
+    } of git.mock.calls) {
+      assert.ok(args.includes(':(exclude).ai/rules'))
+      assert.ok(args.includes(':(exclude).ai/pr-review/insights'))
+    }
+    assert.ok(
+      git.mock.calls[0].arguments[0].args.includes('--ignore-submodules')
+    )
+  })
+})
+
+describe('editRules', () => {
+  const onStep = () => {}
+  const frontend = {
+    path: frontendPath,
+    lint: ['Bash(npm --prefix frontend run lint*)']
+  }
+  const busyRepo = backendPath
+  const skipped = [
+    { path: busyRepo, reason: 'it has uncommitted changes on main' }
+  ]
+  const repos = async () => ({ clean: [frontend], skipped })
+  const nothing = async () => ''
+
+  it('asks the model in this checkout, editing the rules and the submodules on the latest main, and says which it changed and which it left alone', async () => {
+    const ask = mock.fn(async () => changes)
+    const changed = mock.fn(async () => [frontend.path])
+
+    assert.deepEqual(
+      await editRules({
+        analysis: savedAnalysis,
+        onStep,
+        ask,
+        repos,
+        outside: nothing,
+        inRepos: nothing,
+        changed,
+        categories: async () => ['import-order']
+      }),
+      { ...changes, repos: [frontend.path], skipped }
+    )
+    const [{ cwd, tools, prompt }] = ask.mock.calls[0].arguments
+    assert.equal(cwd, config.solutionDir)
+    // A contract with the Claude CLI: editing only the rules and the clean
+    // submodule, and running only its lint.
+    assert.deepEqual(tools, [
+      'Read(./**)',
+      'Grep(./**)',
+      'Glob(./**)',
+      'Edit(./.ai/rules/**)',
+      'Write(./.ai/rules/**)',
+      'Edit(./frontend/**)',
+      'Write(./frontend/**)',
+      'Bash(npm --prefix frontend run lint*)'
+    ])
+    assert.ok(prompt.includes(savedAnalysis.report))
+    assert.ok(prompt.includes('`npm --prefix frontend run lint*`'))
+    assert.ok(prompt.includes('chosen from these: `import-order`'))
+    assert.ok(prompt.includes(`\`${busyRepo}\` (${skipped[0].reason})`))
+    assert.deepEqual(changed.mock.calls[0].arguments, [
+      { paths: [frontend.path] }
+    ])
+  })
+
+  it("fails if anything it may not change changed while the model ran: outside the rules, or in a submodule it couldn't switch to main", async () => {
+    for (const [outside, inRepos] of [
+      [
+        ['', ' M package.json'],
+        ['', '']
+      ],
+      [
+        ['', ''],
+        ['', `${busyRepo}\n M src/index.js`]
+      ]
+    ]) {
+      await assert.rejects(
+        editRules({
+          analysis: savedAnalysis,
+          onStep,
+          ask: async () => changes,
+          repos,
+          outside: async () => outside.shift(),
+          inRepos: async () => inRepos.shift(),
+          changed: async () => [],
+          categories: async () => []
+        }),
+        /it may not change changed/
+      )
+    }
+  })
+})
+
+describe('applying an analysis', () => {
+  const saved = {}
+  const tempDir = useTempDir({ prefix: 'rules-apply-' })
+
+  before(() => {
+    const dir = tempDir()
+    for (const key of [
+      'rulesAnalysesDir',
+      'lastRulesRunFile',
+      'ruleRenamesFile',
+      'appliedAnalysesDir'
+    ]) {
+      saved[key] = config[key]
+    }
+    config.rulesAnalysesDir = join(dir, 'analyses')
+    config.lastRulesRunFile = join(dir, 'last-rules-run.json')
+    config.ruleRenamesFile = join(dir, 'rule-renames.jsonl')
+    config.appliedAnalysesDir = join(dir, 'applied-analyses')
+  })
+
+  after(() => {
+    Object.assign(config, saved)
+  })
+
+  const check = async () => {}
+
+  it('refuses before there is an analysis', async () => {
+    await assert.rejects(
+      prepareToApply({ id: savedAnalysis.id, check }),
+      refusedWith(/no analysis to apply/)
+    )
+  })
+
+  it("refuses one that's no longer the latest, and checks the checkout's rules for the latest", async () => {
+    await saveAnalysis(savedAnalysis)
+    const checked = mock.fn(check)
+
+    await assert.rejects(
+      prepareToApply({ id: staleAnalysisId, check }),
+      refusedWith(/newer analysis has finished/)
+    )
+    assert.deepEqual(
+      await prepareToApply({ id: savedAnalysis.id, check: checked }),
+      savedAnalysis
+    )
+    assert.equal(checked.mock.callCount(), 1)
+  })
+
+  it('makes the rule changes, then saves the snapshot dated today, the renames and what changed', async () => {
+    const edit = mock.fn(async () => changes)
+    const onStep = () => {}
+
+    await applyRuleChanges({
+      analysis: savedAnalysis,
+      onStep,
+      edit,
+      now: new Date(2026, 11, 17, 9)
+    })
+
+    assert.deepEqual(edit.mock.calls[0].arguments, [
+      { analysis: savedAnalysis, onStep }
+    ])
+    assert.deepEqual(
+      JSON.parse(await readFile(config.lastRulesRunFile, 'utf8')),
+      { ...snapshot, date: nextDay, targets: changes.targets }
+    )
+    assert.deepEqual(await readRecords(config.ruleRenamesFile), [
+      { date: nextDay, from: blockerFinding.rule, to: renamedRule }
+    ])
+    const applied = await latestRulesAnalysis()
+    assert.equal(applied.appliedOn, nextDay)
+    assert.deepEqual(applied.changes, changes)
+    assert.equal(
+      await readFile(
+        join(config.appliedAnalysesDir, `${savedAnalysis.id}.md`),
+        'utf8'
+      ),
+      appliedReport(applied)
+    )
+  })
+
+  it('refuses one applied already', async () => {
+    await assert.rejects(
+      prepareToApply({ id: savedAnalysis.id, check }),
+      refusedWith(/was applied on/)
+    )
+  })
+})
+
+describe('appliedReport', () => {
+  it('gives what was changed, where and what was left, the renames, then the report under its own heading', () => {
+    const report = appliedReport({
+      ...savedAnalysis,
+      report: '## Themes\n\nTests repeat literals.\n\n### Fixtures',
+      mainSha: 'abc123',
+      appliedOn: nextDay,
+      changes: {
+        ...changes,
+        repos: [backendPath],
+        skipped: [
+          { path: frontendPath, reason: 'it has uncommitted changes on main' }
+        ]
+      }
+    })
+
+    assert.equal(
+      report,
+      [
+        '# Reviews analysis of 2026-12-16',
+        '',
+        `- Made ${savedAnalysis.generatedAt}, from 15 PR reviews`,
+        '- Read the rules at main abc123',
+        `- Applied on ${nextDay}`,
+        '- Lint changes in backend, each in its own PR',
+        '- Left frontend alone: it has uncommitted changes on main',
+        '',
+        '## Changes made',
+        '',
+        changes.made,
+        '',
+        '## Not done',
+        '',
+        changes.notDone,
+        '',
+        '## Rule renames',
+        '',
+        `- \`${blockerFinding.rule}\` → \`${renamedRule}\``,
+        '',
+        '## Report',
+        '',
+        '### Themes',
+        '',
+        'Tests repeat literals.',
+        '',
+        '#### Fixtures',
+        ''
+      ].join('\n')
+    )
+  })
+})

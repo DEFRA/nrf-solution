@@ -14,6 +14,10 @@ A single-repo PR:
 ## Notes
 
 - The redirect target is built in the next PR, so it 404s until that merges. Release them together.
+
+## Merge Danger
+**Reversible change:** yes
+**Blast Radius:** Medium - the quote journey's levy step fails if the impact assessor is down
 ```
 
 A cross-repo PR, with the footer above the `Depends-On` lines:
@@ -24,6 +28,10 @@ A cross-repo PR, with the footer above the `Depends-On` lines:
 ## Summary
 
 - Adds two scenarios covering the accept levy page.
+
+## Merge Danger
+**Reversible change:** yes
+**Blast Radius:** Low - test code only
 
 Generated with Claude Code
 

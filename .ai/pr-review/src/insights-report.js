@@ -1,0 +1,128 @@
+import { config } from './config.js'
+import { filterOptions, filterRecords, repoOf } from './insights-filters.js'
+import { readRecords, summariseInsights } from './insights.js'
+import { overlapSummary } from './overlap.js'
+import { isPrReview } from './patterns.js'
+import { currentFindings } from './rule-renames.js'
+import { findingsTrend, ruleChanges } from './insights-trend.js'
+import { currentRulesRunStatus } from './rules-run.js'
+import { createUnpulledCounter } from './unpulled.js'
+
+/**
+ * What the Insights page needs of each finding, to count those the summary
+ * doesn't (by repo) and what's under a row when it's opened (issue types
+ * under a severity, categories under an issue type, and whether a rule
+ * file's rule was broken or too vague).
+ * @typedef {Pick<import('./insights.js').FindingRecord, 'stage' | 'severity' | 'concern' | 'category' | 'preventableBy' | 'ruleFile' | 'ruleStatus'> & { repo: string | null }} ListedFinding
+ */
+
+/**
+ * What the Insights page shows, for the filters it asks for: what kinds of
+ * problem reviews find and how many reviews that's from, what the page
+ * counts of each finding, how blockers and suggestions per review have
+ * changed over time and when the rules changed, when the rules are next due
+ * an update, whether agent reviews of the same commit caught the same
+ * blockers, and how many reviews on main aren't pulled yet.
+ * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, codingReviews: number, items: ListedFinding[], trend: import('./insights-trend.js').FindingsTrend, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ */
+
+/**
+ * How many findings each stage filter would show, with the other filters
+ * applied, for the stage buttons to say.
+ * @typedef {{ all: number, coding: number, pr: number }} StageCounts
+ */
+
+/**
+ * @param {import('./insights.js').LoggedFinding[]} findings - Findings at both stages
+ * @returns {StageCounts} How many in all, and at each stage
+ */
+const stageCountsOf = (findings) => ({
+  all: findings.length,
+  coding: findings.filter(({ stage }) => stage === 'coding').length,
+  pr: findings.filter(({ stage }) => stage === 'pr').length
+})
+
+/**
+ * @param {import('./insights.js').LoggedFinding} finding - A finding
+ * @returns {ListedFinding} What the page lists of it
+ */
+const listed = ({
+  stage,
+  ref,
+  severity,
+  concern,
+  category,
+  preventableBy,
+  ruleFile,
+  ruleStatus
+}) => ({
+  stage,
+  repo: repoOf(ref),
+  severity,
+  concern,
+  category,
+  preventableBy,
+  ruleFile,
+  ruleStatus
+})
+
+/**
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, ruleChanges: import('./insights-trend.js').RuleChange[], rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each commit to the rules since the first review shown, when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
+ * @returns {InsightsReport} The report
+ */
+export function insightsReport({
+  findings,
+  reviews,
+  outcomes,
+  filters,
+  ruleChanges: changes,
+  rulesRun,
+  overlaps = [],
+  unpulled
+}) {
+  const shown = filterRecords({ findings, reviews, filters })
+  const bothStages = filterRecords({
+    findings,
+    reviews,
+    filters: { ...filters, stage: 'all' }
+  })
+  return {
+    filters,
+    options: filterOptions({ findings, reviews }),
+    stageCounts: stageCountsOf(bothStages.findings),
+    reviews: shown.reviews.filter(isPrReview).length,
+    codingReviews: shown.reviews.filter(({ stage }) => stage === 'coding')
+      .length,
+    ...summariseInsights({ findings: shown.findings, outcomes }),
+    items: shown.findings.map(listed),
+    trend: { ...findingsTrend(shown), ruleChanges: changes },
+    rulesRun,
+    overlap: overlapSummary(overlaps),
+    unpulled
+  }
+}
+
+const countUnpulled = createUnpulledCounter()
+
+/**
+ * @param {import('./insights-filters.js').InsightsFilters} filters - What to show
+ * @returns {Promise<InsightsReport>} The report, from the insights saved now
+ */
+export async function currentInsightsReport(filters) {
+  const findings = await currentFindings()
+  const reviews = await readRecords(config.reviewsFile)
+  const shown = filterRecords({ findings, reviews, filters })
+  return insightsReport({
+    findings,
+    reviews,
+    outcomes: await readRecords(config.outcomesFile),
+    filters,
+    ruleChanges: await ruleChanges({
+      cwd: config.solutionDir,
+      since: shown.reviews.map(({ date }) => date).sort()[0]
+    }),
+    rulesRun: await currentRulesRunStatus(),
+    overlaps: await readRecords(config.overlapsFile),
+    unpulled: await countUnpulled()
+  })
+}

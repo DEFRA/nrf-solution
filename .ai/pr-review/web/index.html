@@ -1,0 +1,2007 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NRF PR reviews</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="stylesheet" href="/common.css" />
+    <style>
+      .job {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 16px;
+        border-top: 1px solid var(--line);
+      }
+      .job:hover {
+        background: var(--panel-raised);
+      }
+      .group {
+        border-top: 1px solid var(--line);
+        padding-bottom: 8px;
+      }
+      .group .job {
+        border-top: none;
+        padding: 4px 16px;
+      }
+      .group-heading {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 16px 0;
+      }
+      /* "Stack of 4 PRs", "4 linked PRs": a small label over the group. */
+      .group-heading .main {
+        flex: 1;
+        padding-left: 40px;
+        font-size: 11px;
+        text-transform: uppercase;
+      }
+      .job .main {
+        flex: 1;
+        min-width: 0;
+      }
+      /* The lines under a PR's title, smaller than it. */
+      .job .main > :not(.title) {
+        font-size: 11px;
+      }
+      .job .title {
+        font-size: 14px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      /* PRs joined by Depends-On or linked together, bulleted. */
+      .pr-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .pr-list .title::before {
+        display: inline-block;
+        min-width: 24px;
+        color: var(--muted);
+      }
+      /* The lines under a title line up with it, not its bullet. */
+      .pr-list .main > :not(.title) {
+        padding-left: 24px;
+      }
+      /* A stack: its bottom PR, with the rest behind "+ 3 stacked PRs". */
+      .group.stack {
+        padding-top: 6px;
+      }
+      .stack-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 2px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+      }
+      .stack-toggle:hover:not(:disabled) {
+        border-color: transparent;
+        color: var(--text);
+      }
+      .stack-toggle::before {
+        content: '';
+        width: 5px;
+        height: 5px;
+        margin: 0 2px 2px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(-45deg);
+        transition: transform 0.15s;
+      }
+      .stack-toggle[aria-expanded='true']::before {
+        transform: rotate(45deg);
+      }
+      .stack-rest {
+        padding-left: 24px;
+      }
+      ul.pr-list .title::before {
+        content: '•';
+      }
+      /* PR titles are white, underlined only on hover or focus. */
+      /* The repo and author after a PR's title, a little smaller, on the
+         same baseline. */
+      .pr-meta {
+        font-size: 12px;
+      }
+      .job .title a {
+        text-decoration: none;
+      }
+      .job .title a:hover,
+      .job .title a:focus-visible {
+        text-decoration: underline;
+      }
+      /* Needs a person to review it: lilac, so it catches the eye. */
+      .emoji.human-review {
+        display: flex;
+        justify-content: center;
+        color: var(--lilac);
+      }
+      .human-review svg {
+        width: 22px;
+        height: 22px;
+        fill: currentColor;
+      }
+      .emoji {
+        font-size: 20px;
+        width: 28px;
+        flex-shrink: 0;
+        text-align: center;
+      }
+      /* Above the sections while the bridge is still finding PRs. */
+      /* The sections, with "Data loading…" in the gap above them. */
+      .sections {
+        position: relative;
+        display: block;
+        margin-top: 24px;
+      }
+      /* Out of the page flow, so nothing moves when it goes. */
+      .loading {
+        position: absolute;
+        top: -21px;
+        left: 0;
+        right: 0;
+        margin: 0;
+        font-size: 13px;
+        line-height: 18px;
+        text-align: center;
+        color: var(--lilac);
+      }
+      #status {
+        font-size: 13px;
+      }
+      /* A section: a card whose heading opens and closes it, with its
+         setting on the right. */
+      .section {
+        margin-top: 16px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .section:first-of-type {
+        margin-top: 0;
+      }
+      /* A section's count changed: up to 30% lilac, then fading out over 1s. */
+      @keyframes pulse {
+        0% {
+          background: transparent;
+        }
+        13% {
+          background: color-mix(in srgb, var(--lilac) 30%, transparent);
+        }
+        100% {
+          background: transparent;
+        }
+      }
+      .section-heading.pulse,
+      .pulse-item {
+        animation: pulse 1.15s ease-out;
+      }
+      /* Its count turns white with the same timing, then back to lilac. */
+      @keyframes pulse-count {
+        0% {
+          color: var(--lilac);
+        }
+        13% {
+          color: var(--text);
+        }
+        100% {
+          color: var(--lilac);
+        }
+      }
+      .section-heading.pulse .count {
+        animation: pulse-count 1.15s ease-out;
+      }
+      .section-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 0 16px 0 4px;
+      }
+      .section-heading h2 {
+        flex: 1;
+        margin: 0;
+        border-bottom: 0;
+        padding-bottom: 0;
+      }
+      .section-toggle {
+        display: flex;
+        /* The title and its bigger count share a baseline. */
+        align-items: baseline;
+        gap: 12px;
+        width: 100%;
+        padding: 14px 12px;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--quiet);
+        font-size: 16px;
+        font-weight: 500;
+        text-align: left;
+      }
+      .section-toggle:hover:not(:disabled) {
+        border-color: transparent;
+      }
+      .section-toggle::before {
+        content: '';
+        align-self: center;
+        width: 7px;
+        height: 7px;
+        margin: 0 4px 4px;
+        border-right: 2px solid var(--muted);
+        border-bottom: 2px solid var(--muted);
+        transform: rotate(-45deg);
+        transition: transform 0.15s;
+      }
+      .section-toggle[aria-expanded='true']::before {
+        transform: rotate(45deg);
+      }
+      .section-toggle .count {
+        font-size: 18px;
+        color: var(--lilac);
+      }
+      .section > [id]:not([hidden]) > p {
+        margin: 0;
+        padding: 12px 16px;
+        border-top: 1px solid var(--line);
+      }
+      .setting {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        color: var(--quiet);
+      }
+      .setting input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+      }
+      .tag {
+        flex-shrink: 0;
+        box-sizing: border-box;
+        width: 76px;
+        text-align: center;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 10px;
+        background: var(--accent);
+        color: #fff;
+      }
+      /* Room for a Reviewing or Queued tag, so every title lines up. */
+      #pending .emoji {
+        width: 76px;
+      }
+      #pending .group-heading .main {
+        padding-left: 88px;
+      }
+      .tag.queued {
+        background: transparent;
+        color: var(--accent);
+        border: 1px solid var(--accent);
+      }
+      .reviewed-by {
+        color: var(--lilac);
+      }
+      /* Lines that need your attention, such as failing checks, SonarCloud
+         warnings or comments waiting for you, stand out in lilac. */
+      .no-reviews,
+      .error {
+        color: var(--lilac);
+      }
+      .error {
+        overflow-wrap: anywhere;
+      }
+      /* Comments still open, holding a PR back from being merged. */
+      .blocker {
+        color: var(--blocker);
+      }
+      /* A link making up a whole line: its colour, underlined on hover. */
+      a.line-link {
+        color: inherit;
+        text-decoration: none;
+      }
+      a.line-link:hover,
+      a.line-link:focus-visible {
+        text-decoration: underline;
+      }
+      .ready {
+        color: var(--good);
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>
+        <!-- The GitHub mark (Octicons mark-github, MIT licence), as in the favicon: a
+             rounded block of the heading's green with the octocat cut out,
+             cropped so the octocat's body meets the bottom edge. -->
+        <svg class="logo" viewBox="0.69 0.69 14.62 14.62" aria-hidden="true">
+          <mask id="logo-cutout">
+            <rect width="16" height="16" fill="#fff" />
+            <g transform="translate(0.2 0.1) scale(0.975)">
+              <circle cx="8" cy="8" r="7.6" fill="#000" />
+              <path
+                fill="#fff"
+                d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+              />
+            </g>
+          </mask>
+          <rect
+            x="0.69"
+            y="0.69"
+            width="14.62"
+            height="14.62"
+            rx="2.6"
+            fill="currentColor"
+            mask="url(#logo-cutout)"
+          />
+        </svg>
+        Nature Restoration Fund PR reviews
+      </h1>
+      <div>
+        <span
+          id="status"
+          class="muted"
+          title="Tokens are what this bridge's Claude runs used (input, output and cache writes), counted against your Claude plan"
+        ></span>
+        <button id="notify" hidden>Turn on notifications</button>
+      </div>
+    </header>
+    <nav>
+      <a href="/" aria-current="page">Reviews dashboard</a>
+      <a href="/insights">Insights</a>
+      <a href="/improve-rules">Improve rules</a>
+    </nav>
+    <main class="sections">
+      <p id="loading" class="loading">Data loading…</p>
+
+      <section class="section">
+        <div class="section-heading">
+          <h2>
+            <button
+              class="section-toggle"
+              aria-expanded="false"
+              aria-controls="yours"
+            >
+              Your PRs <span class="count" id="yours-count"></span>
+            </button>
+          </h2>
+          <label class="setting">
+            <input type="checkbox" id="autoAddress" />
+            Auto-fix PR comments &amp; failing checks
+          </label>
+        </div>
+        <div id="yours" hidden></div>
+      </section>
+
+      <section class="section">
+        <div class="section-heading">
+          <h2>
+            <button
+              class="section-toggle"
+              aria-expanded="false"
+              aria-controls="pending"
+            >
+              PRs others have opened
+              <span class="count" id="pending-count"></span>
+            </button>
+          </h2>
+          <label class="setting">
+            <input type="checkbox" id="autoReview" />
+            Auto-review and post comments
+          </label>
+        </div>
+        <div id="pending" hidden></div>
+      </section>
+
+      <section class="section">
+        <div class="section-heading">
+          <h2>
+            <button
+              class="section-toggle"
+              aria-expanded="false"
+              aria-controls="ready"
+            >
+              Ready to approve <span class="count" id="ready-count"></span>
+            </button>
+          </h2>
+        </div>
+        <div id="ready" hidden></div>
+      </section>
+
+      <section class="section">
+        <div class="section-heading">
+          <h2>
+            <button
+              class="section-toggle"
+              aria-expanded="false"
+              aria-controls="reviewed"
+            >
+              Reviewed and unmerged
+              <span class="count" id="reviewed-count"></span>
+            </button>
+          </h2>
+        </div>
+        <div id="reviewed" hidden></div>
+      </section>
+    </main>
+
+    <script src="/common.js"></script>
+    <script>
+      const TOKEN = '{{token}}'
+      const POLL_MS = 3000
+      // The tab's title, with the number of PRs waiting for you added in front.
+      const PAGE_TITLE = document.title
+      // What's running or waiting on a PR. Who has reviewed it and what
+      // needs your attention are in the lines under its title instead.
+      const EMOJI = {
+        queued: '⏳',
+        running: '👀'
+      }
+      const seenPending = new Set()
+      // Each of your PRs' unanswered comments and readiness at the last poll,
+      // to notify you when they change.
+      const seenOwn = new Map()
+      // PRs ready for you to approve at the last poll.
+      const seenReady = new Set()
+      let firstLoad = true
+
+      const timeOf = (iso) => (iso ? formatTime(iso) : '')
+
+      const minutesBetween = (from, to) =>
+        from && to
+          ? Math.max(1, Math.round((new Date(to) - new Date(from)) / 60000))
+          : null
+
+      // How long a PR has been open: "45m", "3h", "4d".
+      const formatAge = (iso) => {
+        const minutes = Math.max(
+          0,
+          Math.floor((Date.now() - new Date(iso)) / 60000)
+        )
+        if (minutes < 60) return `${minutes}m`
+        const hours = Math.floor(minutes / 60)
+        return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
+      }
+
+      // The PR's title (its ticket number and description) links to it on
+      // GitHub, where the comments are, followed by its repo and number, who opened it
+      // unless it's yours, and how long it's been open: "NRF2-1 Fix ·
+      // nrf-backend · alice · 3h".
+      const prLink = (job) =>
+        el({
+          tag: 'span',
+          children: [
+            el({
+              tag: 'a',
+              text: job.title ?? `#${job.pr.number}`,
+              attrs: { href: job.pr.url, target: '_blank', rel: 'noopener' }
+            }),
+            el({
+              tag: 'span',
+              className: 'muted pr-meta',
+              text: [
+                '',
+                `${job.pr.repo}#${job.pr.number}`,
+                ...(job.author && job.status !== 'yours' ? [job.author] : []),
+                ...(job.openedAt ? [formatAge(job.openedAt)] : [])
+              ].join(' · ')
+            })
+          ]
+        })
+
+      // 950, 12k, 1.2M
+      const formatTokens = (count) => {
+        if (count >= 999_500) return `${(count / 1_000_000).toFixed(1)}M`
+        if (count >= 1000) return `${Math.round(count / 1000)}k`
+        return String(count)
+      }
+
+      const describe = (job) => {
+        if (job.rechecking === 'running')
+          return job.followUp === 'replied'
+            ? 'Checking the replies'
+            : 'Reviewing the new commits'
+        if (job.rechecking === 'queued') return ''
+        if (job.status === 'running') return `Started ${timeOf(job.startedAt)}`
+        if (job.status === 'queued') return ''
+        return `Posted ${timeOf(job.createdAt)}`
+      }
+
+      // How many findings your agent's review had. Reviews saved before nits
+      // have no nit count.
+      const findingCount = (job) =>
+        (job.blockers ?? 0) + (job.suggestions ?? 0) + (job.nits ?? 0)
+
+      // What your agent found, from its own record of the review: how many
+      // comments, not what kind. "Your agent reviewed (2 comments)".
+      const agentLabel = (job) => {
+        const details = [
+          plural({ count: findingCount(job), noun: 'comment' }),
+          ...(job.posted === false ? ['not posted'] : []),
+          ...(job.alreadyRaised ? [`${job.alreadyRaised} already raised`] : [])
+        ]
+        return `Your agent reviewed (${details.join(', ')})`
+      }
+
+      // A reviewer at the start of a sentence: "You", "Your agent", "alice".
+      const reviewerName = ({ reviewer, kind }) =>
+        kind === 'agent' ? 'Your agent' : kind === 'me' ? 'You' : reviewer
+
+      // A reviewer later in a sentence: "you", "your agent", "alice".
+      const reviewerInSentence = ({ reviewer, kind }) =>
+        kind === 'agent' ? 'your agent' : kind === 'me' ? 'you' : reviewer
+
+      // Reviewers listed at the start of a sentence: "alice, you and bob".
+      const reviewersList = (reviews) => {
+        return namesList(
+          reviews.map((review, index) =>
+            index === 0 ? reviewerName(review) : reviewerInSentence(review)
+          )
+        )
+      }
+
+      // "alice approved", "You approved (2 comments)", "bob reviewed (2
+      // comments, 1 unresolved)", "carol requested changes (3 comments)".
+      // Until a reviewer approves, their unresolved threads are counted.
+      const reviewLabel = (review) => {
+        const { state, comments, nothingRaised, openThreads } = review
+        const who = reviewerName(review)
+        const commentCount = plural({ count: comments ?? 0, noun: 'comment' })
+        const open =
+          state !== 'APPROVED' && openThreads ? `${openThreads} unresolved` : ''
+        const details = (parts) =>
+          parts.some(Boolean) ? ` (${parts.filter(Boolean).join(', ')})` : ''
+        if (state === 'APPROVED') {
+          return `${who} approved${details([comments ? commentCount : ''])}`
+        }
+        if (state === 'CHANGES_REQUESTED') {
+          return `${who} requested changes${details([comments ? commentCount : '', open])}`
+        }
+        return comments || nothingRaised
+          ? `${who} reviewed${details([commentCount, open])}`
+          : `${who} reviewed${details([open])}`
+      }
+
+      // Who has reviewed a PR: your agent, you, or other people. When your
+      // agent's review is recorded here, its GitHub review isn't listed again.
+      // Nothing is shown before anyone has reviewed it.
+      const reviewersLines = ({ job, agentJob }) => {
+        const reviews = (job.reviews ?? []).filter(
+          (review) => !(agentJob && review.kind === 'agent')
+        )
+        // Open threads are left to the red lines when there are some: on
+        // your PR, and for your own comments on others'.
+        const coveredByBlockers = (review) =>
+          Boolean(job.own) || review.kind === 'me' || review.kind === 'agent'
+        // One line per reviewer.
+        return [
+          ...(agentJob ? [agentLabel(agentJob)] : []),
+          ...reviews.map((review) =>
+            reviewLabel(
+              coveredByBlockers(review) ? { ...review, openThreads: 0 } : review
+            )
+          )
+        ].map((text) => el({ tag: 'div', className: 'reviewed-by', text }))
+      }
+
+      const decide = async (job, action, row) => {
+        row
+          .querySelectorAll('button')
+          .forEach((button) => (button.disabled = true))
+        try {
+          await api({ path: `/api/jobs/${job.id}/${action}`, method: 'POST' })
+        } catch (error) {
+          alert(
+            `Couldn't ${action} ${job.pr.repo}#${job.pr.number}: ${error.message}`
+          )
+        }
+        await refresh()
+      }
+
+      const reviewButtons = (job, node, text = 'Review') => {
+        const review = el({
+          tag: 'button',
+          className: 'primary',
+          text: job.error ? 'Retry' : text
+        })
+        const skip = el({ tag: 'button', text: 'Skip' })
+        review.onclick = () => decide(job, 'review', node)
+        skip.onclick = () => decide(job, 'skip', node)
+        return [review, skip]
+      }
+
+      // A review or follow-up check running, or waiting for the one running.
+      const isActive = (job) =>
+        job.status === 'running' ||
+        job.status === 'queued' ||
+        Boolean(job.rechecking)
+
+      const isQueued = (job) => (job.rechecking ?? job.status) === 'queued'
+
+      // Reviewing or Queued, in front of a PR being reviewed.
+      const activeTag = (job) => {
+        const queued = isQueued(job)
+        return el({
+          tag: 'span',
+          className: queued ? 'tag queued' : 'tag',
+          text: queued ? 'Queued' : 'Reviewing'
+        })
+      }
+
+      const row = (job, { withButtons = true, inList = false } = {}) => {
+        const node = el({
+          tag: 'div',
+          className: 'job',
+          children: [
+            isActive(job) ? activeTag(job) : gutter(job, EMOJI[job.status]),
+            el({
+              tag: 'div',
+              className: 'main',
+              children: [
+                el({ tag: 'div', className: 'title', children: [prLink(job)] }),
+                ...stackLines(job, { inList }),
+                ...(describe(job)
+                  ? [
+                      el({
+                        tag: 'div',
+                        className: 'muted',
+                        text: describe(job)
+                      })
+                    ]
+                  : []),
+                ...(job.status === 'pending' ? reviewersLines({ job }) : []),
+                ...(job.error
+                  ? [
+                      el({
+                        tag: 'div',
+                        className: 'error',
+                        text: `Last review failed: ${job.error}`
+                      })
+                    ]
+                  : [])
+              ]
+            })
+          ]
+        })
+        if (job.status === 'pending' && withButtons) {
+          node.append(...reviewButtons(job, node))
+        }
+        return node
+      }
+
+      // PRs for one feature, linked together or joined by Depends-On, are
+      // reviewed together: one Review and Skip for them all.
+      const waitingGroup = (group) => {
+        if (group.length === 1) {
+          return row(group[0])
+        }
+        const node = el({ tag: 'div', className: 'group' })
+        node.append(
+          el({
+            tag: 'div',
+            className: 'group-heading',
+            children: [
+              el({
+                tag: 'div',
+                className: 'main muted',
+                text: `${group.length} PRs for one feature, reviewed together`
+              }),
+              ...reviewButtons(group[0], node)
+            ]
+          }),
+          ...stackOrList({
+            jobs: group,
+            rows: group.map((job) =>
+              row(job, { withButtons: false, inList: true })
+            )
+          })
+        )
+        return node
+      }
+
+      // Lower in a stack comes first, so the bottom PR is reviewed first.
+      const stackDepth = (job) => stacks.get(job.pr.url)?.depth ?? 0
+      const waitingGroups = (pending) =>
+        [...Map.groupBy(pending, (job) => job.groupId ?? job.id).values()]
+          .map((group) =>
+            group.toSorted((a, b) => stackDepth(a) - stackDepth(b))
+          )
+          .toSorted((a, b) => stackDepth(a[0]) - stackDepth(b[0]))
+
+      // A check's name, kept short: "Run Journey Tests" is "Journey tests".
+      const SHORT_CHECK_NAMES = {
+        'Run Pull Request Checks': 'PR checks',
+        'Run Journey Tests': 'Journey tests',
+        'SonarCloud Code Analysis': 'SonarCloud'
+      }
+      const shortCheckName = (name) =>
+        SHORT_CHECK_NAMES[name] ?? name.replace(/^SonarCloud: /, 'SonarCloud ')
+
+      // What's holding a PR back from Ready to approve, such as "Failing:
+      // SonarCloud 2 new issues" and "Still running: Journey tests".
+      const checksLines = (group) => {
+        const checks = group.find((job) => job.checks)?.checks
+        const line = (className, label, names) =>
+          el({
+            tag: 'div',
+            className,
+            text: `${label}: ${names.map(shortCheckName).join(', ')}`
+          })
+        return [
+          ...(checks?.failing.length
+            ? [line('error', 'Failing', checks.failing)]
+            : []),
+          ...(checks?.pending.length
+            ? [line('muted', 'Still running', checks.pending)]
+            : []),
+          ...(checks?.warnings?.length
+            ? [
+                el({
+                  tag: 'div',
+                  className: 'no-reviews',
+                  text: `SonarCloud passed, with ${checks.warnings
+                    .map((warning) => warning.replace(/^SonarCloud: /, ''))
+                    .join(' and ')}`
+                })
+              ]
+            : [])
+        ]
+      }
+
+      // Why a PR is ready for you to approve.
+      const readyLine = (group) => {
+        const job = group.find((member) => member.readyToApprove)
+        const raisedNothing =
+          job.status === 'done' && findingCount(job) === 0 && !job.lastFollowUp
+        return el({
+          tag: 'div',
+          className: 'ready',
+          text: raisedNothing
+            ? 'Nothing raised: ready to approve'
+            : 'No comments from you still open: ready to approve'
+        })
+      }
+
+      const FOLLOW_UP_REASONS = {
+        'fixes-pushed': 'Fixes pushed since your review',
+        'new-commits': 'New commits since your review',
+        replied: 'Replies to your comments'
+      }
+
+      // Whether a reviewed PR is waiting for you to review its new commits or
+      // replies. Once its check is running, it's tagged Reviewing instead.
+      const isFollowUpWaiting = (job) =>
+        Boolean(job.followUp) &&
+        !job.rechecking &&
+        !job.pendingFollowUp &&
+        !job.prState
+
+      // A reviewed PR back with you: Review checks what's new since your
+      // agent's review, and Skip leaves it until the next push or reply.
+      const followUpRow = (job) => {
+        const node = el({
+          tag: 'div',
+          className: 'job',
+          children: [
+            gutter(job),
+            el({
+              tag: 'div',
+              className: 'main',
+              children: [
+                el({ tag: 'div', className: 'title', children: [prLink(job)] }),
+                el({
+                  tag: 'div',
+                  className: 'no-reviews',
+                  text: FOLLOW_UP_REASONS[job.followUp]
+                }),
+                ...reviewersLines({
+                  job,
+                  agentJob: job.status === 'done' ? job : undefined
+                }),
+                ...(job.followUpError
+                  ? [
+                      el({
+                        tag: 'div',
+                        className: 'error',
+                        text: `Last re-check failed: ${job.followUpError}`
+                      })
+                    ]
+                  : [])
+              ]
+            })
+          ]
+        })
+        const text =
+          job.followUp === 'replied' ? 'Check replies' : 'Review new commits'
+        node.append(...reviewButtons(job, node, text))
+        return node
+      }
+
+      // A PR being reviewed, a group of PRs waiting for a first review, or a
+      // reviewed PR waiting for a follow-up.
+      const waitingItem = (item) => {
+        if (Array.isArray(item)) return waitingGroup(item)
+        return isActive(item) ? row(item) : followUpRow(item)
+      }
+
+      // Reviewers who haven't approved and still have threads open: their
+      // comments hold back an approval from someone else.
+      const unresolvedBy = (reviews = []) => {
+        const approvers = new Set(approversOf(reviews))
+        return reviews.filter(
+          ({ reviewer, openThreads }) =>
+            openThreads > 0 && !approvers.has(reviewer)
+        )
+      }
+
+      const approversOf = (reviews = []) =>
+        reviews
+          .filter(({ state }) => state === 'APPROVED')
+          .map(({ reviewer }) => reviewer)
+
+      // A PR whose Merge Danger says it's not reversible, or has a high
+      // blast radius, needs someone to approve it with a comment.
+      const awaitsSignOff = ({ reviews = [], mergeDanger }) =>
+        Boolean(mergeDanger?.needsSignOff) &&
+        !reviews.some(
+          ({ state, signedOff }) => state === 'APPROVED' && signedOff
+        )
+
+      // Approved: someone's latest review approves, nobody's asks for
+      // changes, no other reviewer still has comments open, and it isn't
+      // waiting for a sign-off.
+      const isApproved = (job = {}) => {
+        const reviews = job.reviews ?? []
+        const states = new Set(reviews.map(({ state }) => state))
+        return (
+          states.has('APPROVED') &&
+          !states.has('CHANGES_REQUESTED') &&
+          unresolvedBy(reviews).length === 0 &&
+          !awaitsSignOff(job)
+        )
+      }
+
+      // "Not reversible, high blast radius", from a PR's Merge Danger.
+      const mergeDangerText = ({ mergeDanger: { reversible, blastRadius } }) =>
+        [
+          reversible === false && 'not reversible',
+          blastRadius && `${blastRadius} blast radius`
+        ]
+          .filter(Boolean)
+          .join(', ')
+          .replace(/^./, (first) => first.toUpperCase())
+
+      // A person's head and shoulders with an exclamation mark, drawn in the
+      // text colour.
+      const SVG = 'http://www.w3.org/2000/svg'
+      const humanReviewIcon = () => {
+        const svg = document.createElementNS(SVG, 'svg')
+        svg.setAttribute('viewBox', '0 0 24 24')
+        svg.setAttribute('aria-hidden', 'true')
+        const shapes = [
+          ['circle', { cx: 9, cy: 7.5, r: 3.5 }],
+          ['path', { d: 'M2 20.5c0-4.2 3.1-7 7-7s7 2.8 7 7z' }],
+          ['rect', { x: 18.9, y: 3.5, width: 2.4, height: 10, rx: 1.2 }],
+          ['circle', { cx: 20.1, cy: 17.6, r: 1.5 }]
+        ]
+        for (const [tag, attrs] of shapes) {
+          const shape = document.createElementNS(SVG, tag)
+          for (const [name, value] of Object.entries(attrs)) {
+            shape.setAttribute(name, value)
+          }
+          svg.append(shape)
+        }
+        return svg
+      }
+
+      // The gutter to the left of a PR: a person with an exclamation mark if
+      // its Merge Danger needs a person to review it and nobody has signed it
+      // off yet, otherwise what's happening on it, such as 👀 while it's
+      // being reviewed.
+      const gutter = (job, text = '') => {
+        if (!awaitsSignOff(job)) {
+          return el({ tag: 'span', className: 'emoji', text })
+        }
+        const label = `${mergeDangerText(job)}: needs an approval with a comment saying the code was reviewed`
+        return el({
+          tag: 'span',
+          className: 'emoji human-review',
+          attrs: { title: label, role: 'img', 'aria-label': label },
+          children: [humanReviewIcon()]
+        })
+      }
+
+      // "alice approved, but bob still has 2 comments open": an approval
+      // that another reviewer's open comments hold back.
+      const heldBackLines = (reviews = []) => {
+        const holding = unresolvedBy(reviews)
+        if (approversOf(reviews).length === 0 || holding.length === 0) return []
+        const waiting = holding
+          .map(
+            (review) =>
+              `${reviewerName(review)} still has ${plural({ count: review.openThreads, noun: 'comment' })} open`
+          )
+          .join(', ')
+        return [
+          el({
+            tag: 'div',
+            className: 'no-reviews',
+            text: `${reviewersList(
+              reviews.filter(({ state }) => state === 'APPROVED')
+            )} approved, but ${waiting}`
+          })
+        ]
+      }
+
+      // One row per PR, newest first. Your agent's latest review of it and the
+      // latest GitHub reviews can come from different jobs: a PR reviewed
+      // earlier and skipped since, say.
+      const reviewedRow = (group, { ready = false, inList = false } = {}) => {
+        const agentJob = group.find((job) => job.status === 'done')
+        // The job holding the follow-up on the author's fixes: your agent's
+        // review here, or a review you posted elsewhere.
+        const followUpJob = group.find(
+          (job) =>
+            job.followUp ||
+            job.pendingFollowUp ||
+            job.rechecking ||
+            job.lastFollowUp ||
+            job.followUpError
+        )
+        const latest = group.find((job) => job.reviews) ?? group[0]
+        const node = el({
+          tag: 'div',
+          className: 'job',
+          children: [
+            gutter(latest),
+            el({
+              tag: 'div',
+              className: 'main',
+              children: [
+                el({
+                  tag: 'div',
+                  className: 'title',
+                  children: [prLink(latest)]
+                }),
+                ...stackLines(latest, { inList }),
+                ...(latest.prState
+                  ? [
+                      el({
+                        tag: 'div',
+                        className: 'muted',
+                        text: latest.prState
+                          .toLowerCase()
+                          .replace(/^./, (first) => first.toUpperCase())
+                      })
+                    ]
+                  : []),
+                ...reviewersLines({ job: latest, agentJob }),
+                ...heldBackLines(latest.reviews),
+                ...yourOpenCommentsLines(latest),
+                ...(ready
+                  ? [readyLine(group), ...dependencyLines(group)]
+                  : checksLines(group)),
+                ...(followUpJob ? followUpLines(followUpJob) : [])
+              ]
+            })
+          ]
+        })
+        const buttonsJob = followUpJob ?? agentJob
+        if (buttonsJob) {
+          node.append(...agentButtons(buttonsJob))
+        }
+        return node
+      }
+
+      // Where your agent's follow-up on the author's fixes and replies stands.
+      const followUpLines = (job) => {
+        const lines = []
+        if (job.pendingFollowUp) {
+          const { actions, findings } = job.pendingFollowUp
+          const fixed = actions.filter((action) => action.resolve).length
+          lines.push([
+            'no-reviews',
+            `Re-check not posted: ${fixed} fixed, ${actions.length - fixed} still open, ${plural({ count: findings.length, noun: 'new comment' })}`
+          ])
+        }
+        if (job.lastFollowUp) {
+          const { resolved, notAddressed, at } = job.lastFollowUp
+          lines.push([
+            'muted',
+            `Last re-check ${timeOf(at)}: ${resolved} resolved, ${notAddressed} still open`
+          ])
+        }
+        if (job.followUpError) {
+          lines.push(['error', `Last re-check failed: ${job.followUpError}`])
+        }
+        return lines.map(([className, text]) =>
+          el({ tag: 'div', className, text })
+        )
+      }
+
+      const agentButton = ({ job, text, busyText, path, disabled }) => {
+        const button = el({
+          tag: 'button',
+          className: 'primary',
+          text: disabled ? busyText : text
+        })
+        button.disabled = disabled
+        button.onclick = () => jobAction({ job, button, busyText, path })
+        return button
+      }
+
+      // Post comments or Post follow-up, depending on where your
+      // agent's review of the PR stands.
+      const agentButtons = (job) => {
+        if (job.pendingFollowUp) {
+          return [
+            agentButton({
+              job,
+              text: 'Post follow-up',
+              busyText: 'Posting…',
+              path: 'post',
+              disabled: Boolean(job.posting)
+            })
+          ]
+        }
+        if (job.posted === false) {
+          const nothingFound = findingCount(job) === 0
+          return [
+            agentButton({
+              job,
+              text: nothingFound ? 'Post "nothing to raise"' : 'Post comments',
+              busyText: 'Posting…',
+              path: 'post',
+              disabled: Boolean(job.posting)
+            })
+          ]
+        }
+        return []
+      }
+
+      // "Comments: 12 replied to, waiting for alice to resolve · 1 waiting
+      // for you, from bob · 3 resolved", or that they're all resolved.
+      // "2 comments not addressed, from alice", "1 comment not resolved by
+      // bob" (both in red) and "3 comments resolved".
+      const commentsLines = (own) => {
+        if (own.resolved === own.total) {
+          return [
+            [
+              'muted',
+              `All ${plural({ count: own.total, noun: 'comment' })} resolved`
+            ]
+          ]
+        }
+        return [
+          own.unanswered > 0 && [
+            'blocker',
+            `${plural({ count: own.unanswered, noun: 'comment' })} not addressed, from ${namesList(own.from)}`
+          ],
+          own.replied > 0 && [
+            'blocker',
+            `${plural({ count: own.replied, noun: 'comment' })} not resolved by ${namesList(own.repliedFrom)}`
+          ],
+          own.resolved > 0 && [
+            'muted',
+            `${plural({ count: own.resolved, noun: 'comment' })} resolved`
+          ]
+        ].filter(Boolean)
+      }
+
+      // "alice", "alice and bob", "alice, bob and carol".
+      const namesList = (names) =>
+        names.length > 1
+          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+          : names.join('')
+
+      // On a PR you reviewed that's still open: "2 of your comments still
+      // open", in red, until the author addresses them and they're resolved.
+      const yourOpenCommentsLines = (job) => {
+        const open = (job.reviews ?? [])
+          .filter(({ kind }) => kind === 'me' || kind === 'agent')
+          .reduce((total, { openThreads = 0 }) => total + openThreads, 0)
+        if (job.prState || open === 0) return []
+        return [
+          el({
+            tag: 'div',
+            className: 'blocker',
+            text: `${open} of your comments still open`
+          })
+        ]
+      }
+
+      // CI's Depends-On step can't check out two PRs from one repo, so its
+      // journey tests fail before running: the top of a stack is enough.
+      const dependsOnClashLines = (job) => {
+        const byRepo = Map.groupBy(job.dependsOn ?? [], (url) =>
+          url.match(/github\.com\/[^/]+\/([^/]+)\/pull\//)?.[1]?.toLowerCase()
+        )
+        return [...byRepo]
+          .filter(([repo, urls]) => repo && urls.length > 1)
+          .map(([repo, urls]) => [
+            'blocker',
+            `Depends on ${urls.length} ${repo} PRs (${urls.map((url) => `#${url.split('/').at(-1)}`).join(', ')}): CI can't check out two PRs from one repo, so keep only the top of the stack in the Depends-On lines`
+          ])
+      }
+
+      // Where the comments others left on your PR stand, and what addressing
+      // them did.
+      const ownLines = (job) => {
+        const lines = []
+        const own = job.own
+        if (own?.readyToMerge) {
+          lines.push(['ready', 'Approved and ready to merge'])
+        }
+        if (own && own.total > 0) {
+          lines.push(...commentsLines(own))
+        }
+        // Read from GitHub on each refresh, so they outlast a restart. Each
+        // links to the reply saying what's to decide.
+        for (const { where, reply, url } of own?.needsYou ?? []) {
+          lines.push([
+            'blocker',
+            `Needs your decision: ${where}`,
+            { href: url, title: reply }
+          ])
+        }
+        if (job.addressing === 'queued') {
+          lines.push(['muted', 'Waiting to address comments'])
+        } else if (job.addressing === 'running') {
+          lines.push(['muted', 'Addressing comments…'], ...stepLines(job))
+        } else if (job.pendingAddress) {
+          lines.push([
+            'no-reviews',
+            `Replies not posted: ${plural({ count: job.pendingAddress.actions.length, noun: 'thread' })}`
+          ])
+        }
+        const last = job.lastAddress
+        if (last) {
+          const pushed = last.pushed
+            ? `, pushed ${last.headSha.slice(0, 7)}`
+            : ''
+          lines.push([
+            'muted',
+            `Last addressed ${timeOf(last.at)}: ${last.fixed} fixed, ${last.answered} answered${last.skipped ? `, ${last.skipped} skipped` : ''}${pushed}`
+          ])
+          if (last.slackError) {
+            lines.push(['error', `Couldn't reply in Slack: ${last.slackError}`])
+          }
+        }
+        if (job.addressError) {
+          lines.push([
+            'error',
+            `Addressing comments failed: ${job.addressError}`
+          ])
+        }
+        // Names the worktree, so you (or a coding agent) can switch to it.
+        if (job.stuckWorktree) {
+          const { task, reason, name } = job.stuckWorktree
+          lines.push([
+            'blocker',
+            `Couldn't ${task}: ${reason}. Needs you in worktree ${name}`
+          ])
+          // Often the only record of why Claude didn't commit.
+          if (job.stuckWorktree.summary) {
+            lines.push(['muted', `Claude said: ${job.stuckWorktree.summary}`])
+          }
+        }
+        lines.push(...dependsOnClashLines(job))
+        if (job.setAside) {
+          const { ref, commits } = job.setAside
+          lines.push([
+            'muted',
+            `Set aside ${commits} local commit${commits === 1 ? '' : 's'} not on GitHub that clashed with the PR's branch, which moved meanwhile (likely the same change pushed elsewhere). Kept at ${ref}`
+          ])
+        }
+        // Pushed by the next job that pushes, so you know before it happens.
+        if (job.localCommits) {
+          const commits = `${job.localCommits} local commit${job.localCommits === 1 ? '' : 's'}`
+          lines.push([
+            'muted',
+            `${commits} not on GitHub, rebased onto the PR: ${job.localCommits === 1 ? 'it goes' : 'they go'} out with the next push`
+          ])
+        }
+        lines.push(...branchUpdateLines(job), ...checksFixLines(job))
+        // A line with a link is all link, in the line's colour.
+        return lines.map(([className, text, link]) =>
+          link
+            ? el({
+                tag: 'div',
+                className,
+                children: [
+                  el({
+                    tag: 'a',
+                    className: 'line-link',
+                    text,
+                    attrs: { ...link, target: '_blank', rel: 'noopener' }
+                  })
+                ]
+              })
+            : el({ tag: 'div', className, text })
+        )
+      }
+
+      // The step a job on your PR has reached, and for how long it's been
+      // running: "↳ Running npm --prefix . test · 4m".
+      const stepLines = (job) =>
+        job.progress
+          ? [
+              [
+                'muted',
+                `↳ ${job.progress.step} · ${formatAge(job.progress.since)}`
+              ]
+            ]
+          : []
+
+      // What bringing your PR up to date with main is doing. Once it's
+      // done, nothing is said; only a failure stays.
+      const branchUpdateLines = (job) => {
+        const lines = []
+        if (job.branchUpdating) {
+          lines.push(
+            [
+              'muted',
+              job.branchUpdateConflicts
+                ? 'Fixing merge conflicts'
+                : 'Updating with main'
+            ],
+            ...stepLines(job)
+          )
+        }
+        const last = job.lastBranchUpdate
+        if (!job.branchUpdating && last && !last.pushed) {
+          lines.push([
+            'no-reviews',
+            `Couldn't fix merge conflicts: ${last.summary}`
+          ])
+        }
+        if (job.branchUpdateError) {
+          lines.push([
+            'error',
+            `Fixing merge conflicts failed: ${job.branchUpdateError}`
+          ])
+        }
+        return lines
+      }
+
+      // What fixing your PR's failed checks is doing, or last did.
+      const checksFixLines = (job) => {
+        const lines = []
+        if (job.checksFixing === 'queued') {
+          lines.push(['muted', 'Waiting to fix failed checks'])
+        } else if (job.checksFixing === 'running') {
+          lines.push(['muted', 'Fixing failed checks…'], ...stepLines(job))
+        }
+        const last = job.lastChecksFix
+        if (last) {
+          const pushed = last.pushed
+            ? `, pushed ${last.headSha.slice(0, 7)}`
+            : ''
+          lines.push([
+            'muted',
+            `Last fixed checks ${timeOf(last.at)}: ${last.fixed} fixed${pushed}${
+              last.dependsOnAdded?.length
+                ? `, added Depends-On ${last.dependsOnAdded.join(', ')}`
+                : ''
+            }`
+          ])
+          for (const { what, reason } of last.notFixed) {
+            lines.push(['no-reviews', `Not fixed: ${what} (${reason})`])
+          }
+        }
+        if (job.checksFixError) {
+          lines.push([
+            'error',
+            `Fixing failed checks failed: ${job.checksFixError}`
+          ])
+        }
+        return lines
+      }
+
+      // Address comments, or Post replies if posting them failed part-way.
+      const ownButtons = (job) => {
+        if (job.pendingAddress) {
+          return [
+            agentButton({
+              job,
+              text: 'Post replies',
+              busyText: 'Posting…',
+              path: 'post',
+              disabled: Boolean(job.posting)
+            })
+          ]
+        }
+        if (job.addressing || job.own?.waiting > 0) {
+          return [
+            agentButton({
+              job,
+              text: 'Address comments',
+              busyText: 'Addressing…',
+              path: 'address',
+              disabled: Boolean(job.addressing)
+            })
+          ]
+        }
+        return []
+      }
+
+      // Stays under Your PRs, approved or not, until it's merged or
+      // closed.
+      const yoursRow = (group, { inList = false } = {}) => {
+        const job = group.find((member) => member.status === 'yours')
+        return el({
+          tag: 'div',
+          className: 'job',
+          children: [
+            gutter(
+              job,
+              EMOJI[job.addressing ?? job.branchUpdating ?? job.checksFixing]
+            ),
+            el({
+              tag: 'div',
+              className: 'main',
+              children: [
+                el({ tag: 'div', className: 'title', children: [prLink(job)] }),
+                ...stackLines(job, { inList }),
+                ...reviewersLines({ job }),
+                ...ownLines(job),
+                ...(job.own?.readyToMerge ? dependencyLines(group) : []),
+                ...checksLines(group)
+              ]
+            }),
+            ...ownButtons(job)
+          ]
+        })
+      }
+
+      const notify = ({ title, body, tag }) => {
+        const canNotify =
+          'Notification' in window && Notification.permission === 'granted'
+        if (!canNotify) return
+        const notification = new Notification(title, { body, tag })
+        notification.onclick = () => {
+          window.focus()
+          notification.close()
+        }
+      }
+
+      // Tells you when someone comments on one of your PRs, and when one is
+      // ready to merge.
+      const notifyOwn = (jobs) => {
+        for (const job of jobs.filter((job) => job.status === 'yours')) {
+          const now = {
+            unanswered: job.own?.unanswered ?? 0,
+            ready: Boolean(job.own?.readyToMerge),
+            approvers: approversOf(job.reviews)
+          }
+          const before = seenOwn.get(job.id)
+          seenOwn.set(job.id, now)
+          if (firstLoad || !before) continue
+          const name = `${job.pr.repo}#${job.pr.number}`
+          if (now.unanswered > before.unanswered) {
+            notify({
+              title: `New comments on ${name}`,
+              body: `${job.title}
+${plural({ count: now.unanswered, noun: 'comment' })} waiting for you`,
+              tag: `${job.id}-comments`
+            })
+          }
+          if (now.ready && !before.ready) {
+            notify({
+              title: `${name} is ready to merge`,
+              body: `${job.title}
+Approved, with no comments waiting for you and checks passed`,
+              tag: `${job.id}-ready`
+            })
+          } else {
+            // A new approval, but something else still holds it back: another
+            // reviewer's open comments, say, or checks.
+            const added = now.approvers.filter(
+              (login) => !before.approvers.includes(login)
+            )
+            if (added.length > 0) {
+              notify({
+                title: `${name} approved by ${added.join(', ')}`,
+                body: `${job.title}\n${heldBackReason(job)}`,
+                tag: `${job.id}-approved`
+              })
+            }
+          }
+        }
+      }
+
+      // Why an approved PR of yours isn't ready to merge yet.
+      const heldBackReason = (job) => {
+        const holding = unresolvedBy(job.reviews).map(reviewerName)
+        if (holding.length > 0) {
+          return `Still waiting for ${holding.join(', ')} to resolve their comments`
+        }
+        if (awaitsSignOff(job)) {
+          return 'Its Merge Danger needs an approval with a comment saying the code was reviewed'
+        }
+        return 'Not ready to merge yet'
+      }
+
+      const jobAction = async ({ job, button, busyText, path }) => {
+        button.disabled = true
+        button.textContent = busyText
+        try {
+          await api({ path: `/api/jobs/${job.id}/${path}`, method: 'POST' })
+        } catch (error) {
+          alert(
+            `Couldn't ${path} ${job.pr.repo}#${job.pr.number}: ${error.message}`
+          )
+        }
+        await refresh()
+      }
+
+      // Shown under Your PRs or PRs others have opened, so left out of Reviewed.
+      const ELSEWHERE_STATUSES = ['pending', 'queued', 'running', 'yours']
+
+      // Every job, grouped by PR, newest first.
+      const groupByPr = (jobs) => [
+        ...Map.groupBy(jobs, (job) => job.pr.url).values()
+      ]
+
+      // Every job at the last refresh, for notes on PRs a PR depends on.
+      let allJobs = []
+
+      // The PR at the bottom of a PR's stack, or the PR itself if it isn't
+      // stacked on another.
+      const baseOf = (group) =>
+        stacks.get(group[0].pr.url)?.bottom ?? group[0].pr.url
+
+      // The feature a PR belongs to: its Depends-On or Slack group. A PR
+      // stacked on another goes with the PR at the bottom of its stack, so
+      // it's shown folded under that PR.
+      const featureOf = (group) => {
+        const base = baseOf(group)
+        return (
+          allJobs.find((job) => job.pr.url === base && job.groupId)?.groupId ??
+          base
+        )
+      }
+
+      // PRs gathered by feature: those joined by Depends-On, or linked in one
+      // Slack message, sit together where the first of them comes.
+      const byFeature = (groups) =>
+        [...Map.groupBy(groups, featureOf).values()].map((feature) =>
+          feature.toSorted(
+            (a, b) =>
+              (stacks.get(a[0].pr.url)?.depth ?? 0) -
+              (stacks.get(b[0].pr.url)?.depth ?? 0)
+          )
+        )
+
+      // "4 linked PRs, merged together: 2 of 4 ready to merge", counting
+      // every open PR in the feature, whichever section it's listed in.
+      const linkedHeading = (feature) => {
+        const linked = groupByPr(allJobs.filter(isOpenJob)).filter(
+          (group) =>
+            baseOf(group) === group[0].pr.url && featureOf(group) === feature
+        )
+        const ready = linked.filter(canMerge).length
+        return el({
+          tag: 'div',
+          className: 'group-heading',
+          children: [
+            el({
+              tag: 'div',
+              className: 'main muted',
+              text: `${linked.length} linked PRs, merged together: ${ready} of ${linked.length} ready to merge`
+            })
+          ]
+        })
+      }
+
+      // One PR's rows: the PR, with any stacked on it folded under it.
+      const stackRows =
+        (render) =>
+        ([bottom, stack]) => {
+          const rows = stack.map((group) => render(group, { inList: true }))
+          return rows.length === 1 ? rows : collapsedStack({ bottom, rows })
+        }
+
+      // One feature's PRs in a section, boxed together when there's more
+      // than one. Linked PRs are merged together, so the heading says how
+      // many are ready; PRs stacked on one of them are folded under it.
+      const featureBlock = (render) => (prGroups) => {
+        if (prGroups.length === 1) return render(prGroups[0])
+        const byBase = [...Map.groupBy(prGroups, baseOf)]
+        if (byBase.length === 1) {
+          return el({
+            tag: 'div',
+            className: 'group stack',
+            children: stackRows(render)(byBase[0])
+          })
+        }
+        return el({
+          tag: 'div',
+          className: 'group',
+          children: [
+            linkedHeading(featureOf(prGroups[0])),
+            prList(
+              byBase.map((entry) =>
+                el({ tag: 'div', children: stackRows(render)(entry) })
+              )
+            )
+          ]
+        })
+      }
+
+      // Linked PRs' rows as a bulleted list.
+      const prList = (rows) =>
+        el({
+          tag: 'ul',
+          className: 'pr-list',
+          children: rows.map((node) => el({ tag: 'li', children: [node] }))
+        })
+
+      // Stacks you've opened, by their bottom PR's URL, kept as the page
+      // refreshes.
+      const openStacks = new Set()
+
+      // A stack's rows, bottom first: the bottom PR as normal, with
+      // "+ 3 stacked PRs" under its title to show the rest, indented.
+      const collapsedStack = ({ bottom, rows }) => {
+        const [first, ...rest] = rows
+        const restRows = el({
+          tag: 'div',
+          className: 'stack-rest',
+          children: rest
+        })
+        const toggle = el({
+          tag: 'button',
+          className: 'stack-toggle',
+          text: `+ ${plural({ count: rest.length, noun: 'stacked PR' })}`,
+          attrs: { type: 'button' }
+        })
+        const show = (open) => {
+          toggle.setAttribute('aria-expanded', String(open))
+          restRows.hidden = !open
+        }
+        show(openStacks.has(bottom))
+        toggle.onclick = () => {
+          const open = restRows.hidden
+          show(open)
+          if (open) openStacks.add(bottom)
+          else openStacks.delete(bottom)
+        }
+        first.querySelector('.main').append(toggle)
+        return [first, restRows]
+      }
+
+      // A group waiting for review: collapsed if it's a stack, bulleted if
+      // its PRs are linked.
+      const stackOrList = ({ jobs, rows }) => {
+        const bottom = jobs
+          .map((job) => stacks.get(job.pr.url)?.bottom)
+          .find(Boolean)
+        return bottom ? collapsedStack({ bottom, rows }) : [prList(rows)]
+      }
+
+      // Whether a PR can be merged as far as the page knows: GitHub says so
+      // for yours; for others', it's approved and its checks have passed.
+      const canMerge = (prJobs) =>
+        prJobs.some((job) => job.own?.readyToMerge) ||
+        (isApproved(prJobs.find((job) => job.reviews)) &&
+          ['passing', 'none'].includes(
+            prJobs.find((job) => job.checks)?.checks.state
+          ))
+
+      // "nrf-backend#441" from a PR's URL.
+      const prName = (url) => {
+        const [, , , , repo, , number] = url.split('/')
+        return `${repo}#${number}`
+      }
+
+      // Where each open PR sits in a stack: PRs in one repo, each based on
+      // the branch of the PR below it. Worked out from every job at the last
+      // refresh. Keyed by PR URL; PRs not in a stack aren't in it.
+      let stacks = new Map()
+
+      const isOpenJob = (job) => !job.prState && job.status !== 'closed'
+
+      const stacksOf = (jobs) => {
+        const byBranch = new Map(
+          jobs
+            .filter((job) => isOpenJob(job) && job.branch)
+            .map((job) => [`${job.pr.repo}:${job.branch}`, job])
+        )
+        const below = (job) =>
+          job.baseBranch && byBranch.get(`${job.pr.repo}:${job.baseBranch}`)
+        const above = new Set(
+          [...byBranch.values()].filter(below).map((job) => below(job).pr.url)
+        )
+        const found = new Map()
+        for (const job of byBranch.values()) {
+          let bottom = job
+          let depth = 0
+          const seen = new Set([job.pr.url])
+          while (below(bottom) && !seen.has(below(bottom).pr.url)) {
+            bottom = below(bottom)
+            seen.add(bottom.pr.url)
+            depth += 1
+          }
+          if (depth > 0 || above.has(job.pr.url)) {
+            found.set(job.pr.url, {
+              bottom: bottom.pr.url,
+              depth,
+              on: depth > 0 ? below(job).pr.url : undefined
+            })
+          }
+        }
+        for (const place of found.values()) {
+          place.size = [...found.values()].filter(
+            (other) => other.bottom === place.bottom
+          ).length
+        }
+        return found
+      }
+
+      // Under a stacked PR shown on its own: where it sits, so the bottom one
+      // is reviewed and merged first. Shown with its stack, the stack's order
+      // says that instead.
+      const stackLines = (job, { inList = false } = {}) => {
+        const place = stacks.get(job.pr.url)
+        if (!place || inList) {
+          return []
+        }
+        const text =
+          place.depth === 0
+            ? `Bottom of a stack of ${place.size}: review and merge first`
+            : `Stacked on ${prName(place.on)} (${place.depth + 1} of ${place.size})`
+        return [el({ tag: 'div', className: 'muted', text })]
+      }
+
+      // Under a PR that's ready: the PRs it depends on that aren't merged or
+      // ready to merge yet, so it isn't merged first. PRs the bridge doesn't
+      // track are left out, as it can't tell whether they're merged.
+      const dependencyLines = (group) => {
+        const dependsOn = group.find((job) => job.dependsOn)?.dependsOn ?? []
+        const notReady = dependsOn.filter((url) => {
+          const prJobs = allJobs.filter(
+            (job) => job.pr.url.toLowerCase() === url.toLowerCase()
+          )
+          return (
+            prJobs.length > 0 &&
+            !prJobs.some((job) => job.prState === 'MERGED') &&
+            !canMerge(prJobs)
+          )
+        })
+        return notReady.length
+          ? [
+              el({
+                tag: 'div',
+                className: 'no-reviews',
+                text: `Depends on ${notReady.map(prName).join(', ')}, not ready to merge yet`
+              })
+            ]
+          : []
+      }
+
+      // Open PRs you opened, with any earlier reviews of them by your agent.
+      const yoursGroups = (jobs) =>
+        groupByPr(jobs).filter((group) =>
+          group.some((job) => job.status === 'yours')
+        )
+
+      // Other PRs not waiting or being reviewed (or re-checked) that your agent or anyone
+      // else has reviewed, until they're merged.
+      const reviewedGroups = (jobs) =>
+        groupByPr(jobs).filter(
+          (group) =>
+            !group.some((job) => ELSEWHERE_STATUSES.includes(job.status)) &&
+            !group.some((job) => job.rechecking || isFollowUpWaiting(job)) &&
+            // Merged or closed, whether or not it was reviewed first.
+            !group.some((job) => job.prState || job.status === 'closed') &&
+            group.some(
+              (job) => job.status === 'done' || (job.reviews ?? []).length > 0
+            )
+        )
+
+      // Flashes a section's heading bar lilac and fades it, to show its count
+      // changed. Removing the class and reading the layout restarts the
+      // animation if it's still running.
+      const pulseHeading = (id) => {
+        const heading = document
+          .getElementById(id)
+          .parentElement.querySelector('.section-heading')
+        heading.classList.remove('pulse')
+        void heading.offsetWidth
+        heading.classList.add('pulse')
+      }
+
+      // Flashes a PR's or a group's panel the same way, to show it's new.
+      const pulseItem = (node) => {
+        node.classList.remove('pulse-item')
+        void node.offsetWidth
+        node.classList.add('pulse-item')
+      }
+
+      // Every job in a section's item: a job, a group of jobs, or a feature's
+      // groups.
+      const jobsIn = (item) =>
+        Array.isArray(item) ? item.flatMap(jobsIn) : [item]
+
+      // Which PRs an item holds, so a PR joining a group makes the group new.
+      const itemKey = (item) =>
+        [...new Set(jobsIn(item).map((job) => job.pr.url))].sort().join(' ')
+
+      // Each section's items at the last full list, by section.
+      const seenItems = new Map()
+
+      // Whether the bridge is still finding PRs at startup. PRs are shown as
+      // they're found, but a section with none yet may still get some, so
+      // it's left blank rather than called empty.
+      let loading = true
+
+      // A section's items, and the number of PRs in it beside its heading.
+      const fill = ({
+        id,
+        items,
+        count = items.length,
+        empty,
+        render = row
+      }) => {
+        const countNode = document.getElementById(`${id}-count`)
+        const before = countNode.textContent
+        countNode.textContent = loading && count === 0 ? '' : count
+        // Not when a count first appears, only when one changes.
+        if (before !== '' && countNode.textContent !== before) {
+          pulseHeading(id)
+        }
+        const container = document.getElementById(id)
+        const seen = seenItems.get(id)
+        // Compared from the first full list after startup, so a page load
+        // or the PRs startup finds don't all flash.
+        seenItems.set(id, loading ? undefined : new Set(items.map(itemKey)))
+        if (items.length) {
+          container.replaceChildren(
+            ...items.map((item) => {
+              const node = render(item)
+              if (seen && !seen.has(itemKey(item))) pulseItem(node)
+              return node
+            })
+          )
+        } else {
+          container.replaceChildren(
+            ...(loading
+              ? []
+              : [el({ tag: 'p', className: 'muted', text: empty })])
+          )
+        }
+      }
+
+      // PRs that have just become ready for you to approve.
+      const notifyReady = (groups) => {
+        const now = new Set(groups.map(([job]) => job.pr.url))
+        for (const group of groups) {
+          const [job] = group
+          if (firstLoad || seenReady.has(job.pr.url)) continue
+          notify({
+            title: `${job.pr.repo}#${job.pr.number} is ready to approve`,
+            body: `${job.title}\nby ${job.author}`,
+            tag: `${job.pr.url}-ready`
+          })
+        }
+        seenReady.clear()
+        for (const url of now) seenReady.add(url)
+      }
+
+      const notifyNew = (pending) => {
+        for (const job of pending) {
+          if (seenPending.has(job.id)) continue
+          seenPending.add(job.id)
+          if (firstLoad) continue
+          notify({
+            title: `Review ${job.pr.repo}#${job.pr.number}?`,
+            body: `${job.title}\nby ${job.author}`,
+            tag: job.id
+          })
+        }
+      }
+
+      const refresh = async () => {
+        try {
+          const body = await (await api({ path: '/api/jobs' })).json()
+          const { jobs, settings, recentTokens, tokenWindowHours } = body
+          loading = body.loading
+          document.getElementById('loading').hidden = !loading
+          applySettings(settings)
+          const pending = jobs.filter((job) => job.status === 'pending')
+          const followUps = jobs.filter(isFollowUpWaiting)
+          allJobs = jobs
+          stacks = stacksOf(jobs)
+          const yours = yoursGroups(jobs)
+          fill({
+            id: 'yours',
+            items: byFeature(yours),
+            count: yours.length,
+            empty: 'None open.',
+            render: featureBlock(yoursRow)
+          })
+          // Reviews running come first, then those queued behind them.
+          const active = jobs
+            .filter(isActive)
+            .sort((a, b) => isQueued(a) - isQueued(b))
+          fill({
+            id: 'pending',
+            items: [...active, ...waitingGroups(pending), ...followUps],
+            count: active.length + pending.length + followUps.length,
+            empty: 'None waiting for you.',
+            render: waitingItem
+          })
+          const reviewed = reviewedGroups(jobs)
+          // Worked out by the bridge.
+          const ready = reviewed.filter((group) =>
+            group.some((job) => job.readyToApprove)
+          )
+          fill({
+            id: 'ready',
+            items: byFeature(ready),
+            count: ready.length,
+            empty: 'None ready.',
+            render: featureBlock((group, options) =>
+              reviewedRow(group, { ...options, ready: true })
+            )
+          })
+          const unmerged = reviewed.filter((group) => !ready.includes(group))
+          fill({
+            id: 'reviewed',
+            items: byFeature(unmerged),
+            count: unmerged.length,
+            empty: 'No reviewed PRs yet.',
+            render: featureBlock((group, options) =>
+              reviewedRow(group, options)
+            )
+          })
+          notifyReady(ready)
+          notifyNew(pending)
+          notifyOwn(jobs)
+          const waiting = pending.length + followUps.length + ready.length
+          document.title = waiting ? `(${waiting}) ${PAGE_TITLE}` : PAGE_TITLE
+          const tokens =
+            recentTokens === undefined
+              ? ''
+              : ` · ${formatTokens(recentTokens)} tokens in the last ${tokenWindowHours} hours`
+          document.getElementById('status').textContent =
+            `Updated ${timeOf(new Date().toISOString())}${tokens}`
+          // PRs found during startup aren't news, so notifications start
+          // once it's done.
+          if (!loading) firstLoad = false
+        } catch (error) {
+          // A bug drawing the page lands here too, so it's logged.
+          console.error("Couldn't refresh the dashboard", error)
+          document.getElementById('status').textContent =
+            "Can't reach the bridge. Is it running?"
+        }
+      }
+
+      // Everything you choose on this page, kept in one cookie: the auto
+      // settings, and which sections are open (all closed until you open
+      // them). E.g. {"autoReview":true,"autoAddress":false,"openSections":["yours"]}
+      const SETTINGS_COOKIE = 'prReviewSettings'
+      const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365
+      const readPageSettings = () => {
+        const raw = document.cookie
+          .split('; ')
+          .find((cookie) => cookie.startsWith(`${SETTINGS_COOKIE}=`))
+          ?.slice(SETTINGS_COOKIE.length + 1)
+        try {
+          return raw ? JSON.parse(decodeURIComponent(raw)) : {}
+        } catch {
+          return {}
+        }
+      }
+      const pageSettings = readPageSettings()
+      const savePageSettings = () => {
+        document.cookie = `${SETTINGS_COOKIE}=${encodeURIComponent(JSON.stringify(pageSettings))}; path=/; max-age=${ONE_YEAR_SECONDS}; SameSite=Strict`
+      }
+
+      // The cookie decides the auto settings. The bridge keeps its own copy,
+      // so it can act on them when no page is open, and is sent the cookie's
+      // whenever they differ, such as after it restarts.
+      const SETTING_NAMES = ['autoReview', 'autoAddress']
+      const settingBoxes = Object.fromEntries(
+        SETTING_NAMES.map((name) => [name, document.getElementById(name)])
+      )
+      // Settings being sent, so a poll in between doesn't send them again.
+      const sending = new Set()
+
+      const sendSetting = async (name) => {
+        sending.add(name)
+        try {
+          await api({
+            path: '/api/settings',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ [name]: pageSettings[name] })
+          })
+        } finally {
+          sending.delete(name)
+        }
+      }
+
+      // A cookie saved before it held a setting starts from the bridge's.
+      const applySettings = (bridgeSettings) => {
+        for (const name of SETTING_NAMES) {
+          if (sending.has(name)) continue
+          if (typeof pageSettings[name] !== 'boolean') {
+            pageSettings[name] = bridgeSettings[name]
+            savePageSettings()
+          } else if (pageSettings[name] !== bridgeSettings[name]) {
+            sendSetting(name).catch((error) =>
+              console.error(`Couldn't send ${name} to the bridge`, error)
+            )
+          }
+          settingBoxes[name].checked = pageSettings[name]
+        }
+      }
+
+      // Shown from the cookie straight away, not after the first poll.
+      for (const [name, box] of Object.entries(settingBoxes)) {
+        box.checked = pageSettings[name] === true
+      }
+
+      for (const [name, box] of Object.entries(settingBoxes)) {
+        box.onchange = async () => {
+          const before = pageSettings[name]
+          pageSettings[name] = box.checked
+          savePageSettings()
+          try {
+            await sendSetting(name)
+          } catch (error) {
+            pageSettings[name] = before
+            savePageSettings()
+            box.checked = before
+            alert(`Couldn't change ${name}: ${error.message}`)
+          }
+        }
+      }
+
+      const openSections = new Set(pageSettings.openSections ?? [])
+      for (const toggle of document.querySelectorAll('.section-toggle')) {
+        const id = toggle.getAttribute('aria-controls')
+        const body = document.getElementById(id)
+        const show = (open) => {
+          toggle.setAttribute('aria-expanded', String(open))
+          body.hidden = !open
+        }
+        show(openSections.has(id))
+        toggle.onclick = () => {
+          const open = body.hidden
+          show(open)
+          if (open) openSections.add(id)
+          else openSections.delete(id)
+          pageSettings.openSections = [...openSections]
+          savePageSettings()
+        }
+      }
+
+      const notifyButton = document.getElementById('notify')
+      if ('Notification' in window && Notification.permission === 'default') {
+        notifyButton.hidden = false
+        notifyButton.onclick = async () => {
+          await Notification.requestPermission()
+          notifyButton.hidden = true
+        }
+      }
+
+      refresh()
+      setInterval(refresh, POLL_MS)
+    </script>
+  </body>
+</html>
