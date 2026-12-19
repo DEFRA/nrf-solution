@@ -327,12 +327,15 @@
         }
       }
 
-      // When the rules are next due an update, and whether main has reviews
-      // you haven't pulled, which the analysis would leave out.
+      // How many reviews there have been since the rules were last updated,
+      // and whether main has reviews you haven't pulled, which the analysis
+      // would leave out.
       const show = ({ rulesRun: status, unpulled: count }) => {
         const rulesRun = document.getElementById('rules-run')
-        rulesRun.replaceChildren(...withCode(status.message))
-        rulesRun.className = status.due ? 'due' : 'muted'
+        const reviews = plural({ count: status.reviewsSince, noun: 'review' })
+        rulesRun.textContent = status.lastRunDate
+          ? `${reviews} since the rules were last updated.`
+          : `${reviews}, and the rules haven't been updated from them yet.`
         latestRulesRun = status
         rulesRun.hidden = false
         const unpulled = document.getElementById('unpulled')
