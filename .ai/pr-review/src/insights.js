@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs'
 import { appendFile, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { repoOf } from './insights-filters.js'
+
 /** Marks the finding an inline comment came from, invisibly in GitHub's markdown. */
 const FINDING_MARKER = /<!-- nrf-finding:([0-9a-f]+) -->/
 
@@ -215,6 +217,15 @@ export const withoutRepeatedFindings = ({ findings, repeats }) => {
   )
   return findings.filter(({ id }) => !repeated.has(id))
 }
+
+/** Repos whose reviews the insights leave out: tooling, such as this bridge, not production code. */
+const TOOLING_REPOS = new Set(['nrf-solution'])
+
+/**
+ * @param {string} ref - A PR (nrf-frontend#665) or branch (nrf-frontend@NRF2-123)
+ * @returns {boolean} Whether its reviews count in the insights: it's production code, not tooling
+ */
+export const isProductionRef = (ref) => !TOOLING_REPOS.has(repoOf(ref))
 
 /**
  * @param {Date} date - A moment

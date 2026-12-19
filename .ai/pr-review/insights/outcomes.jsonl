@@ -46,12 +46,10 @@
 {"findingId":"7d513630d1a2","date":"2026-12-18","pr":"nrf-journey-tests#224","outcome":"fixed","status":"not-addressed"}
 {"findingId":"c4c95f9c4ee2","date":"2026-12-18","pr":"nrf-frontend#676","outcome":"fixed","status":"resolved"}
 {"findingId":"00f6acb01dee","date":"2026-12-18","pr":"nrf-frontend#676","outcome":"fixed","status":"resolved"}
-{"findingId":"46179ed0e262","date":"2026-12-18","pr":"nrf-solution#179","outcome":"fixed","status":"resolved"}
 {"findingId":"6f674bb385f1","date":"2026-12-18","pr":"nrf-journey-tests#225","outcome":"ignored","status":"unchanged"}
 {"findingId":"c1e8c13db116","date":"2026-12-18","pr":"nrf-journey-tests#226","outcome":"ignored","status":"unchanged"}
 {"findingId":"6f674bb385f1","date":"2026-12-18","pr":"nrf-journey-tests#225","outcome":"ignored","status":"unchanged"}
 {"findingId":"6f674bb385f1","date":"2026-12-18","pr":"nrf-journey-tests#225","outcome":"fixed","status":"resolved"}
-{"findingId":"43766028b918","date":"2026-12-18","pr":"nrf-solution#180","outcome":"fixed","status":"resolved"}
 {"findingId":"55e8b9cdd0b4","date":"2026-12-18","pr":"nrf-backend#449","outcome":"fixed","status":"resolved"}
 {"findingId":"c71ac26ff1c2","date":"2026-12-18","pr":"nrf-backend#449","outcome":"fixed","status":"resolved"}
 {"findingId":"6832afd8d021","date":"2026-12-18","pr":"nrf-backend#449","outcome":"fixed","status":"resolved"}
