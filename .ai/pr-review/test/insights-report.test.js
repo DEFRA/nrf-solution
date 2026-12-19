@@ -25,7 +25,7 @@ const reportOf = (insights) =>
     reviews: [],
     outcomes: [],
     filters: { stage: 'all' },
-    ruleChanges: [],
+    appliedAnalyses: [],
     rulesRun,
     unpulled: null,
     ...insights

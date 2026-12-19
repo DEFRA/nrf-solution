@@ -4,7 +4,7 @@ import { readRecords, summariseInsights } from './insights.js'
 import { overlapSummary } from './overlap.js'
 import { isPrReview } from './patterns.js'
 import { currentFindings } from './rule-renames.js'
-import { findingsTrend, ruleChanges } from './insights-trend.js'
+import { appliedAnalyses, findingsTrend } from './insights-trend.js'
 import { currentRulesRunStatus } from './rules-run.js'
 import { createUnpulledCounter } from './unpulled.js'
 
@@ -67,7 +67,7 @@ const listed = ({
 })
 
 /**
- * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, ruleChanges: import('./insights-trend.js').RuleChange[], rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each commit to the rules since the first review shown, when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, appliedAnalyses: import('./insights-trend.js').AppliedAnalysis[], rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each analysis applied since the first review shown, when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
  * @returns {InsightsReport} The report
  */
 export function insightsReport({
@@ -75,7 +75,7 @@ export function insightsReport({
   reviews,
   outcomes,
   filters,
-  ruleChanges: changes,
+  appliedAnalyses: applied,
   rulesRun,
   overlaps = [],
   unpulled
@@ -95,7 +95,7 @@ export function insightsReport({
       .length,
     ...summariseInsights({ findings: shown.findings, outcomes }),
     items: shown.findings.map(listed),
-    trend: { ...findingsTrend(shown), ruleChanges: changes },
+    trend: { ...findingsTrend(shown), appliedAnalyses: applied },
     rulesRun,
     overlap: overlapSummary(overlaps),
     unpulled
@@ -117,8 +117,8 @@ export async function currentInsightsReport(filters) {
     reviews,
     outcomes: await readRecords(config.outcomesFile),
     filters,
-    ruleChanges: await ruleChanges({
-      cwd: config.solutionDir,
+    appliedAnalyses: await appliedAnalyses({
+      dir: config.appliedAnalysesDir,
       since: shown.reviews.map(({ date }) => date).sort()[0]
     }),
     rulesRun: await currentRulesRunStatus(),

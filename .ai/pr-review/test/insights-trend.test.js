@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
-import { describe, it, mock } from 'node:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, describe, it } from 'node:test'
 
-import { findingsTrend, ruleChanges } from '../src/insights-trend.js'
+import { appliedAnalyses, findingsTrend } from '../src/insights-trend.js'
+import { appliedReport } from '../src/rules-apply.js'
 import {
   blockerFinding,
   branchRef,
@@ -9,7 +13,9 @@ import {
   logsOf,
   nextDay,
   nitFinding,
+  previousDay,
   reviewDate,
+  savedAnalysis,
   suggestionFinding
 } from './fixtures.js'
 
@@ -89,42 +95,38 @@ describe('findingsTrend', () => {
   })
 })
 
-describe('ruleChanges', () => {
-  it('lists each commit to the rules since the first day, on the branch or main, oldest first', async () => {
-    const git = mock.fn(
-      async () =>
-        'b2\t2026-12-18T14:00:00+00:00\tSay when to warn\na1\t2026-12-16T09:00:00+00:00\tAdd logging rules\n'
-    )
+describe('appliedAnalyses', () => {
+  let dir
 
-    const changes = await ruleChanges({ cwd: '.', since: reviewDate, git })
-
-    assert.deepEqual(changes, [
-      {
-        sha: 'a1',
-        date: '2026-12-16T09:00:00+00:00',
-        subject: 'Add logging rules'
-      },
-      {
-        sha: 'b2',
-        date: '2026-12-18T14:00:00+00:00',
-        subject: 'Say when to warn'
-      }
-    ])
-    assert.ok(
-      git.mock.calls[0].arguments[0].args.includes(
-        `--since=${reviewDate}T00:00:00`
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'applied-analyses-'))
+    const reports = [
+      { ...savedAnalysis, appliedOn: nextDay },
+      { ...savedAnalysis, reviews: 9, appliedOn: reviewDate },
+      { ...savedAnalysis, appliedOn: previousDay }
+    ]
+    await Promise.all(
+      reports.map((analysis, index) =>
+        writeFile(join(dir, `${index}.md`), appliedReport(analysis))
       )
     )
   })
 
-  it("is empty with no reviews, or when git can't say", async () => {
-    const git = async () => {
-      throw new Error('not a git repository')
-    }
+  after(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
 
-    assert.deepEqual(await ruleChanges({ cwd: '.', since: undefined, git }), [])
+  it('lists each analysis applied since the first day, from the reports applying commits, oldest first', async () => {
+    assert.deepEqual(await appliedAnalyses({ dir, since: reviewDate }), [
+      { date: reviewDate, reviews: 9 },
+      { date: nextDay, reviews: savedAnalysis.reviews }
+    ])
+  })
+
+  it('is empty with no reviews, or before any analysis is applied', async () => {
+    assert.deepEqual(await appliedAnalyses({ dir, since: undefined }), [])
     assert.deepEqual(
-      await ruleChanges({ cwd: '.', since: reviewDate, git }),
+      await appliedAnalyses({ dir: join(dir, 'none'), since: reviewDate }),
       []
     )
   })

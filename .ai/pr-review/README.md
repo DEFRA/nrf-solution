@@ -30,7 +30,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
 - **Missed links:** at startup it rescans the channel (up to a week). Every 15 minutes it also finds your team's open PRs on GitHub.
 - **Insights:** each finding is classified (severity, issue type and category, area, rule broken, preventable by lint, a rule or neither) and logged in `insights/`. Each review also records the model it ran on (and its effort, if set), the commit and the lines it changed.
   - The Insights page breaks every finding down, at both stages together, including by repo. Open a row to see what's under it.
-  - **Effect of rule changes** charts blockers and suggestions per review over time (by day, or by week once the reviews span more than 60 days), at both stages together, with a dashed line at each commit to `.ai/rules` on the branch or main. Follow-up checks are left out, as they only look at new commits. A table under the chart gives the same figures.
+  - **Effect of rule changes** charts blockers and suggestions per review over time (by day, or by week once the reviews span more than 60 days), at both stages together, with a dashed line at the end of each day an analysis's rule changes were applied (read from `insights/applied-analyses/`). Small edits to the rules by hand aren't marked. Follow-up checks are left out, as they only look at new commits. A table under the chart gives the same figures.
   - Only production code counts: reviews of nrf-solution (tooling such as this bridge) aren't recorded.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
   - The `review-nrf-code` skill logs its findings there too. See [How findings are counted](#how-findings-are-counted).

@@ -603,10 +603,15 @@
         new Date(`${date}T00:00:00`).getTime() +
         (bucket === 'week' ? 3.5 : 0.5) * DAY_MS
 
+      // Where an applied analysis's line sits: the end of the day it was
+      // applied, as reviews that day may have read the rules before it.
+      const appliedTime = ({ date }) =>
+        new Date(`${date}T00:00:00`).getTime() + DAY_MS
+
       const pointLabel = ({ bucket, date }) =>
         bucket === 'week' ? `Week of ${formatDate(date)}` : formatDate(date)
 
-      // Draws a vertical line at each rule change, numbered as the list
+      // Draws a vertical line at each applied analysis, numbered as the list
       // under the chart, and a crosshair at the point hovered.
       const ruleLinesPlugin = ({ times, muted }) => ({
         id: 'ruleLines',
@@ -673,7 +678,7 @@
         })
       ]
 
-      const showLegendAndChanges = ({ ruleChanges }) => {
+      const showLegendAndChanges = ({ appliedAnalyses }) => {
         document.querySelector('#trend .legend').replaceChildren(
           ...SERIES.map(({ label, color }) =>
             el({
@@ -693,12 +698,12 @@
           )
         )
         document.getElementById('trend-changes').replaceChildren(
-          ...ruleChanges.map(({ date, subject }, index) =>
+          ...appliedAnalyses.map(({ date, reviews }, index) =>
             el({
               tag: 'li',
               children: [
                 el({ tag: 'span', className: 'number', text: `${index + 1}` }),
-                `${formatDateTime(date)}: ${subject}`
+                `${formatDate(date)}: rules updated from an analysis${reviews === null ? '' : ` of ${plural({ count: reviews, noun: 'PR review' })}`}`
               ]
             })
           )
@@ -711,9 +716,7 @@
         const muted = cssVar('--muted')
         const grid = { color: cssVar('--line'), lineWidth: 1 }
         const half = (trend.bucket === 'week' ? 3.5 : 0.5) * DAY_MS
-        const changeTimes = trend.ruleChanges.map(({ date }) =>
-          Date.parse(date)
-        )
+        const changeTimes = trend.appliedAnalyses.map(appliedTime)
         return {
           x: {
             type: 'linear',
@@ -777,7 +780,7 @@
           about.textContent = 'No reviews recorded yet.'
           return
         }
-        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. Each dashed line is a commit to the rules, numbered as listed under the chart. Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
+        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. ${trend.appliedAnalyses.length ? 'Each dashed line is an analysis whose rule changes were applied, numbered as listed under the chart.' : 'No analysis has been applied yet: each one applied from the Improve rules page adds a dashed line.'} Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
         showLegendAndChanges(trend)
         document
           .getElementById('trend-table')
@@ -821,7 +824,7 @@
           },
           plugins: [
             ruleLinesPlugin({
-              times: trend.ruleChanges.map(({ date }) => Date.parse(date)),
+              times: trend.appliedAnalyses.map(appliedTime),
               muted: cssVar('--muted')
             })
           ]

@@ -1,4 +1,6 @@
-import { run } from './run.js'
+import { existsSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 /** Past this many days of reviews, findings are counted by week, not by day. */
 const DAILY_SPAN_DAYS = 60
@@ -15,20 +17,19 @@ const DAY_MS = 24 * 60 * 60 * 1000
  */
 
 /**
- * A commit that changed the rules.
- * @typedef {object} RuleChange
- * @property {string} sha - Its short SHA
- * @property {string} date - When it was committed (ISO)
- * @property {string} subject - Its message's first line
+ * An analysis whose rule changes were applied.
+ * @typedef {object} AppliedAnalysis
+ * @property {string} date - When it was applied (YYYY-MM-DD)
+ * @property {number | null} reviews - PR reviews it was made from, or null if its report doesn't say
  */
 
 /**
  * How blockers and suggestions per review have changed over time, and when
- * the rules changed, for the Insights page's chart.
+ * analyses updated the rules, for the Insights page's chart.
  * @typedef {object} FindingsTrend
  * @property {'day' | 'week'} bucket - What each point counts
  * @property {TrendPoint[]} points - One per day or week with a review, oldest first
- * @property {RuleChange[]} ruleChanges - Each commit to the rules since the first point, oldest first
+ * @property {AppliedAnalysis[]} appliedAnalyses - Each analysis applied since the first point, oldest first
  */
 
 /**
@@ -91,33 +92,23 @@ export function findingsTrend({ findings, reviews }) {
 }
 
 /**
- * Each commit to the rules since a day, on this checkout's branch or main:
- * reviews here read the branch's rules, and the bridge's read main's.
- * @param {{ cwd: string, since: string | undefined, git?: typeof run }} lookup - The checkout, the first day to include (none gives none), and how to run git
- * @returns {Promise<RuleChange[]>} The commits, oldest first; none if git can't say
+ * Each analysis applied since a day, from the reports applying commits with
+ * its rule changes: the rule updates worth marking, unlike small edits by hand.
+ * @param {{ dir: string, since: string | undefined }} lookup - The applied analyses' folder, and the first day to include (none gives none)
+ * @returns {Promise<AppliedAnalysis[]>} The analyses, oldest first
  */
-export async function ruleChanges({ cwd, since, git = run }) {
-  if (!since) return []
-  const log = await git({
-    command: 'git',
-    args: [
-      'log',
-      'HEAD',
-      'origin/main',
-      '--no-merges',
-      `--since=${since}T00:00:00`,
-      '--format=%h%x09%cI%x09%s',
-      '--',
-      '.ai/rules'
-    ],
-    cwd
-  }).catch(() => '')
-  return log
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      const [sha, date, subject] = line.split('\t')
-      return { sha, date, subject }
+export async function appliedAnalyses({ dir, since }) {
+  if (!since || !existsSync(dir)) return []
+  const names = (await readdir(dir)).filter((name) => name.endsWith('.md'))
+  const applied = await Promise.all(
+    names.map(async (name) => {
+      const report = await readFile(join(dir, name), 'utf8')
+      const date = /^- Applied on (\d{4}-\d{2}-\d{2})$/m.exec(report)?.[1]
+      const reviews = /^- Made .*, from (\d+) PR reviews$/m.exec(report)?.[1]
+      return { date, reviews: reviews ? Number(reviews) : null }
     })
-    .reverse()
+  )
+  return applied
+    .filter(({ date }) => date && date >= since)
+    .sort((a, b) => a.date.localeCompare(b.date))
 }
