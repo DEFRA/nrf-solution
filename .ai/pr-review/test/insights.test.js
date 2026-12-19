@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
@@ -17,7 +16,6 @@ import {
   repeatRecords,
   reviewRecord,
   ruleFileOf,
-  rulesVersionOf,
   summariseInsights,
   unrecordedFindings,
   withIds,
@@ -70,7 +68,6 @@ describe('reviewRecord', () => {
     const context = {
       model: 'opus',
       effort: 'low',
-      rulesVersion: 'abc123def456',
       headSha,
       linesChanged: 40
     }
@@ -87,9 +84,7 @@ describe('reviewRecord', () => {
 
   it('leaves out what it was not told', () => {
     assert.deepEqual(
-      Object.keys(
-        reviewRecord({ ...review, rulesVersion: null, model: undefined })
-      ),
+      Object.keys(reviewRecord({ ...review, model: undefined })),
       ['date', 'ref', 'stage', 'source', 'findings']
     )
   })
@@ -102,7 +97,6 @@ describe('unrecordedFindings', () => {
       ref,
       stage: 'coding',
       headSha,
-      rulesVersion: null,
       source: 'skill',
       date
     })
@@ -128,7 +122,6 @@ describe('recordedIds', () => {
       ref: prRef,
       stage: 'pr',
       headSha,
-      rulesVersion: null,
       source: 'skill',
       date
     })
@@ -154,7 +147,6 @@ describe('withoutRepeatedFindings', () => {
       ref: prRef,
       stage: 'pr',
       headSha,
-      rulesVersion: null,
       source: 'review',
       date
     })[0]
@@ -224,7 +216,6 @@ describe('findingRecords', () => {
       ref: prRef,
       stage: 'pr',
       headSha,
-      rulesVersion: '0123456789ab',
       source: 'review',
       date
     })
@@ -235,7 +226,6 @@ describe('findingRecords', () => {
       ref: prRef,
       stage: 'pr',
       headSha,
-      rulesVersion: '0123456789ab',
       source: 'review',
       file: blockerFinding.file,
       line: blockerFinding.line,
@@ -259,7 +249,6 @@ describe('findingRecords', () => {
       ref: prRef,
       stage: 'pr',
       headSha,
-      rulesVersion: null,
       source: 'recheck',
       date
     })
@@ -361,7 +350,6 @@ describe('summariseInsights', () => {
     ref: prRef,
     stage: 'pr',
     headSha,
-    rulesVersion: null,
     source: 'review',
     date
   })
@@ -428,20 +416,6 @@ describe('insights files', () => {
 
   it('reads no records from a file that does not exist', async () => {
     assert.deepEqual(await readRecords(join(tempDir(), 'missing.jsonl')), [])
-  })
-
-  it('versions the rules by their content', async () => {
-    const rulesDir = join(tempDir(), 'rules')
-    await mkdir(rulesDir)
-    await writeFile(join(rulesDir, 'tests.md'), '# Tests\n')
-    const first = await rulesVersionOf(rulesDir)
-
-    await writeFile(join(rulesDir, 'tests.md'), '# Tests\n\n- A new rule\n')
-    const second = await rulesVersionOf(rulesDir)
-
-    assert.match(first, /^[0-9a-f]{12}$/)
-    assert.notEqual(first, second)
-    assert.equal(await rulesVersionOf(join(tempDir(), 'no-rules')), null)
   })
 })
 

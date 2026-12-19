@@ -1,7 +1,6 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { appendFile, readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { appendFile, readFile } from 'node:fs/promises'
 
 import { repoOf } from './insights-filters.js'
 
@@ -94,7 +93,6 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  * @property {string} ref - The PR it was found on (e.g. nrf-frontend#665), or the branch (e.g. nrf-frontend@NRF2-123-quote-email)
  * @property {Stage} stage - Whether it was caught while coding or in a PR
  * @property {string} headSha - The commit reviewed
- * @property {string | null} rulesVersion - Hash of the rules the review read
  * @property {FindingSource} source - Which run found it
  * @property {string | null} ruleFile - The rule's file, e.g. tests.md
  * @property {string} [model] - The model the review ran on, e.g. opus
@@ -123,14 +121,13 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  * @property {number | null} findings - How many findings it recorded, or null for a migrated review
  * @property {string} [model] - The model it ran on, e.g. opus or sonnet, to compare what each finds; missing for reviews recorded before it was
  * @property {string} [effort] - The effort it ran at, e.g. low, if one was set
- * @property {string | null} [rulesVersion] - Hash of the rules it read (see rulesVersionOf), so reviews can be compared across rule changes however they were made
  * @property {string} [headSha] - The commit reviewed
  * @property {number} [linesChanged] - Lines the PR or branch adds and removes, to compare reviews of different sizes
  * @property {string} [prOpenedAt] - When the PR was opened (ISO), to tell code written before a rule change from code written after
  */
 
 /**
- * @typedef {Pick<ReviewRecord, 'model' | 'effort' | 'rulesVersion' | 'headSha' | 'linesChanged' | 'prOpenedAt'>} ReviewContext - What a review record notes about how and what it reviewed, where known
+ * @typedef {Pick<ReviewRecord, 'model' | 'effort' | 'headSha' | 'linesChanged' | 'prOpenedAt'>} ReviewContext - What a review record notes about how and what it reviewed, where known
  */
 
 /**
@@ -361,7 +358,7 @@ export const ruleFileOf = (rule) => {
 }
 
 /**
- * @param {{ findings: import('./types.js').Finding[], ref: string, stage: Stage, headSha: string, rulesVersion: string | null, source: FindingSource, date: string, model?: string }} found - The findings, the PR or branch and stage they were found at, the commit and rules reviewed, which run found them, the date, and the model the review ran on
+ * @param {{ findings: import('./types.js').Finding[], ref: string, stage: Stage, headSha: string, source: FindingSource, date: string, model?: string }} found - The findings, the PR or branch and stage they were found at, the commit reviewed, which run found them, the date, and the model the review ran on
  * @returns {FindingRecord[]} Them as insights records
  */
 export const findingRecords = ({
@@ -369,7 +366,6 @@ export const findingRecords = ({
   ref,
   stage,
   headSha,
-  rulesVersion,
   source,
   date,
   model
@@ -380,7 +376,6 @@ export const findingRecords = ({
     ref,
     stage,
     headSha,
-    rulesVersion,
     source,
     ...finding,
     ruleFile: ruleFileOf(finding.rule),
@@ -405,26 +400,6 @@ export function outcomeRecords({ decisions, threads, pr, date }) {
     seen.add(id)
     return [{ findingId, date, pr: prRefOf(pr), outcome, status }]
   })
-}
-
-/**
- * A version for the rules a review read: a hash of every rule file, so
- * reviews against the same rules can be compared.
- * @param {string} rulesDir - The workspace's .ai/rules
- * @returns {Promise<string | null>} The first 12 hex digits, or null if there are no rules
- */
-export async function rulesVersionOf(rulesDir) {
-  if (!existsSync(rulesDir)) {
-    return null
-  }
-  const names = (await readdir(rulesDir)).filter((name) => name.endsWith('.md'))
-  const hash = createHash('sha256')
-  for (const name of names.sort()) {
-    hash.update(`${name}\0`)
-    hash.update(await readFile(join(rulesDir, name)))
-    hash.update('\0')
-  }
-  return hash.digest('hex').slice(0, 12)
 }
 
 /**

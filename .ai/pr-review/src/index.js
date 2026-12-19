@@ -1,5 +1,3 @@
-import { join } from 'node:path'
-
 import bolt from '@slack/bolt'
 
 import {
@@ -26,7 +24,6 @@ import {
   repeatRecords,
   prRefOf,
   reviewRecord,
-  rulesVersionOf,
   severityCounts,
   withIds
 } from './insights.js'
@@ -465,9 +462,6 @@ async function saveInsights({ results: all, source }) {
   const results = all.filter(({ pr }) => isProductionRef(prRefOf(pr)))
   if (results.length === 0) return
   try {
-    const rulesVersion = await rulesVersionOf(
-      join(config.workspaceDir, '.ai', 'rules')
-    )
     await appendRecords({
       file: config.findingsFile,
       records: results.flatMap(({ pr, headSha, findings }) =>
@@ -476,7 +470,6 @@ async function saveInsights({ results: all, source }) {
           ref: prRefOf(pr),
           stage: 'pr',
           headSha,
-          rulesVersion,
           source,
           date,
           model: config.reviewModel
@@ -494,7 +487,6 @@ async function saveInsights({ results: all, source }) {
             source,
             findings,
             model: config.reviewModel,
-            rulesVersion,
             headSha,
             linesChanged,
             prOpenedAt: openedAt

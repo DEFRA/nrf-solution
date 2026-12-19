@@ -34,7 +34,6 @@ import {
   recordedIds,
   repeatRecords,
   reviewRecord,
-  rulesVersionOf,
   unrecordedFindings,
   withIds
 } from '../src/insights.js'
@@ -68,13 +67,11 @@ if (!isProductionRef(ref)) {
 }
 const date = localDateOf(new Date())
 const findings = withIds(review.findings)
-const rulesVersion = await rulesVersionOf(config.rulesDir)
 const found = findingRecords({
   findings,
   ref,
   stage,
   headSha,
-  rulesVersion,
   source: 'skill',
   date,
   model: review.model
@@ -97,7 +94,6 @@ await appendRecords({
       findings: records,
       model: review.model,
       effort: review.effort,
-      rulesVersion,
       headSha,
       linesChanged: review.linesChanged
     })

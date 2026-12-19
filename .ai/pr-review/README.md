@@ -28,8 +28,8 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - Keeps PRs up to date with main: merges (never rebases or force-pushes), with Claude resolving conflicts.
   - Notifies you when a PR is approved, and when it's ready to merge: approved, no comments waiting, checks passed.
 - **Missed links:** at startup it rescans the channel (up to a week). Every 15 minutes it also finds your team's open PRs on GitHub.
-- **Insights:** each finding is classified (severity, issue type and category, area, rule broken, preventable by lint, a rule or neither) and logged in `insights/`. Each review also records the model it ran on (and its effort, if set), the commit, the lines it changed, and a hash of the rules it read (`rulesVersion`).
-  - The Insights page breaks every finding down, at both stages together, including by repo. Click a row to list its findings.
+- **Insights:** each finding is classified (severity, issue type and category, area, rule broken, preventable by lint, a rule or neither) and logged in `insights/`. Each review also records the model it ran on (and its effort, if set), the commit and the lines it changed.
+  - The Insights page breaks every finding down, at both stages together, including by repo. Open a row to see what's under it.
   - **Effect of rule changes** charts blockers and suggestions per review over time (by day, or by week once the reviews span more than 60 days), at both stages together, with a dashed line at each commit to `.ai/rules` on the branch or main. Follow-up checks are left out, as they only look at new commits. A table under the chart gives the same figures.
   - Only production code counts: reviews of nrf-solution (tooling such as this bridge) aren't recorded.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
@@ -66,7 +66,7 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
    ```
 
    - Pull main first to include teammates' findings.
-   - The analysis weighs findings since each rule last changed and the effect of the latest rules version, so it can tell which changes worked. It aims for rules that make the coding agent leave fewer problems, and proposes cuts too.
+   - The analysis weighs the findings since the last applied analysis (all of them before the first), leaving out any found against an older wording of a rule edited since. Applying saves its date and a snapshot in `insights/last-rules-run.json`, which starts the next window. Older findings are only counted per pattern, to spot ones that keep coming back. It aims for rules that make the coding agent leave fewer problems, and proposes cuts too.
    - Applying needs `.ai/rules/` clean and matching main. It edits the rules, and turns on lint settings in each clean submodule on latest main, fixing the code they flag.
    - Review with `git diff`, then commit `.ai/rules/` and `insights/` together. Raise a PR for each submodule's lint changes.
    - If it fails part way: `git restore .ai/rules` (and `git restore .` in changed submodules), then apply again.

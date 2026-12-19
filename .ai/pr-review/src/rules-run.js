@@ -8,6 +8,14 @@ import { isPrReview } from './patterns.js'
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 /**
+ * What the changes an applied analysis made were meant to reduce: rules it
+ * added or changed, and categories of finding its lint settings catch.
+ * @typedef {object} RuleTargets
+ * @property {string[]} rules - Rules it added or changed, as findings cite them ("file > heading")
+ * @property {string[]} categories - Categories of finding its lint settings now catch
+ */
+
+/**
  * What the insights looked like when rule changes were proposed: enough for
  * the next proposals to say which themes have grown or shrunk since.
  * @typedef {object} RulesRunSnapshot
@@ -16,7 +24,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000
  * @property {import('./patterns.js').Patterns['totals']} totals - Every finding, broken down
  * @property {Array<Pick<import('./patterns.js').Pattern, 'category' | 'rule' | 'ruleStatus' | 'count'> & { prs: number }>} patterns - Each pattern's size, with how many PRs it was seen in
  * @property {import('./insights.js').InsightsSummary} outcomes - What authors did about the findings
- * @property {import('./rules-effect.js').RuleTargets} [targets] - What the changes applied that day were meant to reduce; missing until an analysis is applied, and from those applied before it was saved
+ * @property {RuleTargets} [targets] - What the changes applied that day were meant to reduce; missing until an analysis is applied, and from those applied before it was saved
  */
 
 /**

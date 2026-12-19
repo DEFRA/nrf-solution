@@ -5,17 +5,17 @@ import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
 import { config } from '../src/config.js'
-import { collatePatterns } from '../src/patterns.js'
 import {
+  analysisWindow,
+  earlierCounts,
   latestRulesAnalysis,
   missingRules,
-  ruleHistory,
-  saveAnalysis,
-  sinceRulesChanged
+  saveAnalysis
 } from '../src/rules-analysis.js'
 import { ruleSections } from '../src/rule-sections.js'
 import {
   blockerFinding,
+  branchRef,
   loggedReview,
   logsOf,
   nextDay,
@@ -82,53 +82,13 @@ describe('missingRules', () => {
   })
 })
 
-describe('ruleHistory', () => {
-  const { findings } = logsOf([
-    loggedReview({ findings: [blockerFinding], date: dayBefore }),
-    loggedReview({ findings: [blockerFinding] }),
-    loggedReview({ findings: [blockerFinding], date: nextDay })
-  ])
-
-  it("splits a rule's findings at its last change, counting the same day as before", () => {
-    const [history] = ruleHistory({
-      findings,
-      lastChanged: new Map([[blockerFinding.rule, reviewDate]])
-    })
-
-    assert.deepEqual(history, {
-      rule: blockerFinding.rule,
-      lastChanged: reviewDate,
-      before: { findings: 2, prs: 1 },
-      after: { findings: 1, prs: 1 }
-    })
-  })
-
-  it("counts every finding as before when the rule's last change isn't known", () => {
-    const [history] = ruleHistory({ findings, lastChanged: new Map() })
-
-    assert.deepEqual(history.after, { findings: 0, prs: 0 })
-    assert.deepEqual(history.before, { findings: 3, prs: 1 })
-  })
-
-  it('leaves out findings no rule covers', () => {
-    const { findings: uncovered } = loggedReview({
-      findings: [{ ...blockerFinding, rule: null }]
-    })
-
-    assert.deepEqual(
-      ruleHistory({ findings: uncovered, lastChanged: new Map() }),
-      []
-    )
-  })
-})
-
-describe('sinceRulesChanged', () => {
+describe('analysisWindow', () => {
   const uncoveredFinding = {
     ...blockerFinding,
     rule: null,
     ruleStatus: 'missing'
   }
-  const { findings, reviews } = logsOf([
+  const logs = logsOf([
     loggedReview({
       findings: [blockerFinding, uncoveredFinding],
       date: dayBefore
@@ -136,48 +96,85 @@ describe('sinceRulesChanged', () => {
     loggedReview({ findings: [blockerFinding, uncoveredFinding] }),
     loggedReview({ findings: [blockerFinding], date: nextDay })
   ])
-  const { patterns } = collatePatterns({ findings, reviews })
-  const sinceOf = ({ counted, rule }) =>
-    counted.find((pattern) => pattern.rule === rule).sinceRulesChanged
+  const datesOf = (findings) =>
+    findings.map(({ date, rule }) => [date, rule === null ? null : 'rule'])
 
-  it("counts a pattern's findings after its rule last changed, and an uncovered pattern's after any rule last changed", () => {
-    const counted = sinceRulesChanged({
-      patterns,
-      findings,
-      lastChanged: new Map([[blockerFinding.rule, reviewDate]]),
-      rulesLastChanged: dayBefore
-    })
-
-    assert.deepEqual(sinceOf({ counted, rule: blockerFinding.rule }), {
-      since: reviewDate,
-      findings: 1,
-      prs: 1
-    })
-    assert.deepEqual(sinceOf({ counted, rule: null }), {
+  it('keeps the findings and reviews after the last applied analysis, counting its day as before', () => {
+    const window = analysisWindow({
+      ...logs,
       since: dayBefore,
-      findings: 1,
-      prs: 1
+      lastChanged: new Map()
     })
+
+    assert.deepEqual(datesOf(window.findings), [
+      [reviewDate, 'rule'],
+      [reviewDate, null],
+      [nextDay, 'rule']
+    ])
+    assert.deepEqual(
+      window.reviews.map(({ date }) => date),
+      [reviewDate, nextDay]
+    )
+    assert.deepEqual(datesOf(window.earlier), [
+      [dayBefore, 'rule'],
+      [dayBefore, null]
+    ])
   })
 
-  it('counts every finding when no change date is known', () => {
-    const counted = sinceRulesChanged({
-      patterns,
-      findings,
-      lastChanged: new Map(),
-      rulesLastChanged: null
+  it('leaves out findings from before a later edit to the rule they cite, as they were found against its old wording', () => {
+    const window = analysisWindow({
+      ...logs,
+      since: dayBefore,
+      lastChanged: new Map([[blockerFinding.rule, reviewDate]])
     })
 
-    assert.deepEqual(sinceOf({ counted, rule: blockerFinding.rule }), {
+    assert.deepEqual(datesOf(window.findings), [
+      [reviewDate, null],
+      [nextDay, 'rule']
+    ])
+    assert.equal(window.earlier.length, 3)
+  })
+
+  it('keeps every finding before an analysis has been applied, less those from before an edit to their rule', () => {
+    const window = analysisWindow({
+      ...logs,
       since: null,
-      findings: 3,
-      prs: 1
+      lastChanged: new Map([[blockerFinding.rule, dayBefore]])
     })
-    assert.deepEqual(sinceOf({ counted, rule: null }), {
-      since: null,
-      findings: 2,
-      prs: 1
-    })
+
+    assert.equal(window.findings.length, 4)
+    assert.equal(window.reviews.length, 3)
+    assert.deepEqual(datesOf(window.earlier), [[dayBefore, 'rule']])
+  })
+})
+
+describe('earlierCounts', () => {
+  it("counts each pattern's findings and PRs before the window, most findings first, leaving out one-offs", () => {
+    const { findings } = logsOf([
+      loggedReview({ findings: [blockerFinding] }),
+      loggedReview({
+        ref: branchRef,
+        findings: [blockerFinding, { ...blockerFinding, ruleStatus: 'one-off' }]
+      }),
+      loggedReview({ findings: [{ ...blockerFinding, rule: null }] })
+    ])
+
+    assert.deepEqual(earlierCounts(findings), [
+      {
+        category: blockerFinding.category,
+        rule: blockerFinding.rule,
+        ruleStatus: blockerFinding.ruleStatus,
+        findings: 2,
+        prs: 2
+      },
+      {
+        category: blockerFinding.category,
+        rule: null,
+        ruleStatus: blockerFinding.ruleStatus,
+        findings: 1,
+        prs: 1
+      }
+    ])
   })
 })
 

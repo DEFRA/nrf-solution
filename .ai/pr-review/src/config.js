@@ -46,9 +46,6 @@ export const config = {
   // workspace's checkout too. Your PRs are worked on in worktrees under its
   // .worktrees, where you can step in.
   solutionDir: join(prReviewDir, '..', '..'),
-  // The coding rules in this checkout, for the review skill's findings. The
-  // bridge's reviews read the workspace's copy instead.
-  rulesDir: join(prReviewDir, '..', 'rules'),
   reviewTimeoutMs: 30 * 60 * 1000,
   // The review page, on 127.0.0.1 only.
   webPort: Number(process.env.REVIEW_WEB_PORT ?? 4747),
@@ -63,9 +60,6 @@ export const config = {
   usageFile: join(cacheDir, 'usage.jsonl'),
   usageWindowMs: 5 * 60 * 60 * 1000,
   settingsFile: join(cacheDir, 'settings.json'),
-  // The rules version at each commit that changed the rules, and the rules
-  // changed between two, so each is worked out once per machine.
-  rulesCommitsFile: join(cacheDir, 'rules-commits.json'),
   // Open PRs' reviews, comments and state are read from GitHub in one query
   // every 5 seconds, or less often if that would use more than
   // refreshPointsPerHour of GitHub's 5,000 query points an hour (a query for
