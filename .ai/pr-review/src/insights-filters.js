@@ -18,8 +18,18 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  * @property {string} [from] - The first day (YYYY-MM-DD)
  * @property {string} [to] - The last day (YYYY-MM-DD)
  * @property {'update'} [since] - Only reviews since the rules were last updated from an analysis, for the breakdown; the chart always shows every review
- * @property {string} [after] - Only records after this day (YYYY-MM-DD), not counting it
+ * @property {import('./rules-updates.js').RulesUpdate} [afterUpdate] - Only records after this rules update
  */
+
+/**
+ * Whether a review or finding came after a rules update: by its time, or by
+ * its day for records saved before they had a time, counting the update's
+ * day as before it.
+ * @param {{ record: { date: string, at?: string }, update: import('./rules-updates.js').RulesUpdate | null }} check - The record, and the update (none means every record counts)
+ * @returns {boolean} Whether it came after
+ */
+export const isAfter = ({ record, update }) =>
+  !update || (record.at ? record.at > update.at : record.date > update.day)
 
 /**
  * @param {URLSearchParams} params - The page's query
@@ -58,7 +68,7 @@ const kept = ({ record, filters }) =>
   (!filters.model || (record.model ?? UNKNOWN_MODEL) === filters.model) &&
   (!filters.from || record.date >= filters.from) &&
   (!filters.to || record.date <= filters.to) &&
-  (!filters.after || record.date > filters.after)
+  (!filters.afterUpdate || isAfter({ record, update: filters.afterUpdate }))
 
 /**
  * @template {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }} T

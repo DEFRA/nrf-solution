@@ -3,11 +3,13 @@ import { join } from 'node:path'
 import { askModel } from './ask-model.js'
 import { config } from './config.js'
 import { localDateOf, readRecords, summariseInsights } from './insights.js'
+import { isAfter } from './insights-filters.js'
 import { collatePatterns } from './patterns.js'
 import { loadPrompt } from './prompt.js'
 import { currentFindings } from './rule-renames.js'
 import { readRuleSections } from './rule-sections.js'
 import { readLastRulesRun, rulesRunSnapshot } from './rules-run.js'
+import { rulesUpdates } from './rules-updates.js'
 import { run } from './run.js'
 
 export const RULES_PATH = join('.ai', 'rules')
@@ -105,15 +107,16 @@ const countOf = (findings) => ({
 })
 
 /**
- * The findings an analysis weighs: those since the last applied analysis
- * (every one, before the first), less any from before a later edit to the
- * rule they cite, as they were found against its old wording. A finding from
- * the same day as either counts as before: it may be what prompted it.
- * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], since: string | null, lastChanged: Map<string, string | null> }} history - Every finding (each citing its rule where it is now) and review, when an analysis was last applied (YYYY-MM-DD; null if never), and when each rule cited last changed
+ * The findings an analysis weighs: those since the last applied analysis's
+ * rule changes merged to main (every one, before the first), less any from
+ * before a later edit to the rule they cite, as they were found against its
+ * old wording. A finding from the same day as an edit, or as an update when
+ * it was saved before findings had a time, counts as before.
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], update: import('./rules-updates.js').RulesUpdate | null, lastChanged: Map<string, string | null> }} history - Every finding (each citing its rule where it is now) and review, the last rules update (null if none), and when each rule cited last changed (YYYY-MM-DD)
  * @returns {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], earlier: import('./insights.js').LoggedFinding[] }} The findings and reviews in the window, and the findings before it
  */
-export function analysisWindow({ findings, reviews, since, lastChanged }) {
-  const inWindow = ({ date }) => since === null || date > since
+export function analysisWindow({ findings, reviews, update, lastChanged }) {
+  const inWindow = (record) => isAfter({ record, update })
   const isCurrent = (finding) => {
     const edited = finding.rule && (lastChanged.get(finding.rule) ?? null)
     return inWindow(finding) && (!edited || finding.date > edited)
@@ -178,6 +181,7 @@ async function sectionLastChanged({ section, cwd, logger }) {
  * @typedef {object} Insights
  * @property {import('./insights.js').LoggedFinding[]} findings - Every finding, to find rules they cite that have moved
  * @property {import('./rules-run.js').RulesRunSnapshot | null} lastRun - The last applied analysis's snapshot, or null if none has been applied
+ * @property {import('./rules-updates.js').RulesUpdate | null} update - When the last applied analysis's rule changes merged to main, or null if none has
  * @property {Map<string, import('./rule-sections.js').RuleSection>} sections - The rules' headings
  * @property {import('./patterns.js').Patterns} patterns - The findings in the window, collated into patterns
  * @property {ReturnType<typeof earlierCounts>} earlier - Each pattern's counts before the window
@@ -188,7 +192,7 @@ async function sectionLastChanged({ section, cwd, logger }) {
  * The insights in this checkout, each finding citing its rule where it is
  * now: what the Insights page shows, and what's committed with any changes
  * applied. Teammates' reviews are included once main is pulled. Patterns are
- * collated from the findings since the last applied analysis (see
+ * collated from the findings since the last rules update (see
  * analysisWindow).
  * @param {{ cwd: string, logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} read - The workspace's checkout of main, where to report problems it works around, and what to call with each step
  * @returns {Promise<Insights>} The insights
@@ -196,17 +200,19 @@ async function sectionLastChanged({ section, cwd, logger }) {
 async function readInsights({ cwd, logger, onStep }) {
   const findings = await currentFindings()
   const lastRun = await readLastRulesRun(config.lastRulesRunFile)
+  const { latest: update } = await rulesUpdates()
   const sections = await readRuleSections(join(cwd, RULES_PATH))
   onStep('Finding when each rule cited last changed')
   const window = analysisWindow({
     findings,
     reviews: await readRecords(config.reviewsFile),
-    since: lastRun?.date ?? null,
+    update,
     lastChanged: await ruleChangeDates({ findings, sections, cwd, logger })
   })
   return {
     findings,
     lastRun,
+    update,
     sections,
     patterns: collatePatterns(window),
     earlier: earlierCounts(window.earlier),
@@ -285,10 +291,10 @@ export async function analyseRules({
   onStep('Checking out the latest rules on main')
   const mainSha = await checkOutLatestMain({ cwd })
   const insights = await readInsights({ cwd, logger, onStep })
-  const { patterns, outcomes, lastRun } = insights
+  const { patterns, outcomes, update } = insights
   if (patterns.reviews === 0) {
     throw new Error(
-      lastRun
+      update
         ? 'No PR reviews since the rules were last updated from the insights.'
         : 'No reviews collated yet.'
     )
@@ -343,13 +349,14 @@ async function checkOutLatestMain({ cwd }) {
  * @returns {Promise<string>} The prompt
  */
 async function analysisPrompt({ insights, cwd }) {
-  const { findings, lastRun, sections, patterns, earlier, outcomes } = insights
+  const { findings, lastRun, update, sections, patterns, earlier, outcomes } =
+    insights
   const toJson = (value) => JSON.stringify(value, null, 2)
   return loadPrompt({
     name: 'update-rules',
     values: {
-      window: lastRun
-        ? `since the last applied analysis, on ${lastRun.date}`
+      window: update
+        ? `since the last applied analysis's rule changes merged to main, at ${update.at}`
         : '(all of them, as no analysis has been applied yet)',
       patterns: toJson(patterns),
       earlier: toJson(earlier),

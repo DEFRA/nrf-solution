@@ -11,7 +11,8 @@ import {
   nitFinding,
   prRef,
   previousDay,
-  reviewDate
+  reviewDate,
+  rulesUpdate
 } from './fixtures.js'
 
 const rulesRun = { due: false, message: 'Not due yet.' }
@@ -79,7 +80,10 @@ describe('insightsReport', () => {
       loggedReview({ findings: [blockerFinding], date: previousDay }),
       loggedReview({ findings: [] })
     ])
-    const updated = { ...rulesRun, lastRunDate: previousDay }
+    const updated = {
+      ...rulesRun,
+      lastUpdate: { ...rulesUpdate, day: previousDay }
+    }
 
     const since = reportOf({
       ...logs,

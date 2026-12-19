@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { readdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** Past this many days of reviews, findings are counted by week, not by day. */
@@ -19,7 +19,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /**
  * An analysis whose rule changes were applied.
  * @typedef {object} AppliedAnalysis
- * @property {string} date - When it was applied (YYYY-MM-DD)
+ * @property {string} at - When its rule changes merged to main (ISO)
  * @property {number | null} reviews - PR reviews it was made from, or null if its report doesn't say
  */
 
@@ -29,7 +29,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * @typedef {object} FindingsTrend
  * @property {'day' | 'week'} bucket - What each point counts
  * @property {TrendPoint[]} points - One per day or week with a review, oldest first
- * @property {AppliedAnalysis[]} appliedAnalyses - Each analysis applied since the first point, oldest first
+ * @property {AppliedAnalysis[]} appliedAnalyses - Each analysis whose rule changes merged to main since the first point, oldest first
  */
 
 /**
@@ -92,23 +92,22 @@ export function findingsTrend({ findings, reviews }) {
 }
 
 /**
- * Each analysis applied since a day, from the reports applying commits with
- * its rule changes: the rule updates worth marking, unlike small edits by hand.
- * @param {{ dir: string, since: string | undefined }} lookup - The applied analyses' folder, and the first day to include (none gives none)
+ * Each analysis whose rule changes merged to main since a day: the rule
+ * updates worth marking, unlike small edits by hand. Its report, saved when
+ * it was applied, says how many PR reviews it was made from.
+ * @param {{ dir: string, merged: import('./rules-updates.js').RulesUpdate[], since: string | undefined }} lookup - The applied analyses' folder, every update merged to main (oldest first), and the first day to include (none gives none)
  * @returns {Promise<AppliedAnalysis[]>} The analyses, oldest first
  */
-export async function appliedAnalyses({ dir, since }) {
-  if (!since || !existsSync(dir)) return []
-  const names = (await readdir(dir)).filter((name) => name.endsWith('.md'))
-  const applied = await Promise.all(
-    names.map(async (name) => {
-      const report = await readFile(join(dir, name), 'utf8')
-      const date = /^- Applied on (\d{4}-\d{2}-\d{2})$/m.exec(report)?.[1]
-      const reviews = /^- Made .*, from (\d+) PR reviews$/m.exec(report)?.[1]
-      return { date, reviews: reviews ? Number(reviews) : null }
-    })
+export async function appliedAnalyses({ dir, merged, since }) {
+  if (!since) return []
+  return Promise.all(
+    merged
+      .filter(({ day }) => day >= since)
+      .map(async ({ id, at }) => {
+        const file = join(dir, `${id}.md`)
+        const report = existsSync(file) ? await readFile(file, 'utf8') : ''
+        const reviews = /^- Made .*, from (\d+) PR reviews$/m.exec(report)?.[1]
+        return { at, reviews: reviews ? Number(reviews) : null }
+      })
   )
-  return applied
-    .filter(({ date }) => date && date >= since)
-    .sort((a, b) => a.date.localeCompare(b.date))
 }

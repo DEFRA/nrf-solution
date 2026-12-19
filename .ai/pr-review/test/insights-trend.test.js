@@ -97,18 +97,13 @@ describe('findingsTrend', () => {
 
 describe('appliedAnalyses', () => {
   let dir
+  const update = ({ id, day }) => ({ id, at: `${day}T14:00:00.000Z`, day })
 
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'applied-analyses-'))
-    const reports = [
-      { ...savedAnalysis, appliedOn: nextDay },
-      { ...savedAnalysis, reviews: 9, appliedOn: reviewDate },
-      { ...savedAnalysis, appliedOn: previousDay }
-    ]
-    await Promise.all(
-      reports.map((analysis, index) =>
-        writeFile(join(dir, `${index}.md`), appliedReport(analysis))
-      )
+    await writeFile(
+      join(dir, 'b.md'),
+      appliedReport({ ...savedAnalysis, reviews: 9, appliedOn: reviewDate })
     )
   })
 
@@ -116,17 +111,29 @@ describe('appliedAnalyses', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  it('lists each analysis applied since the first day, from the reports applying commits, oldest first', async () => {
-    assert.deepEqual(await appliedAnalyses({ dir, since: reviewDate }), [
-      { date: reviewDate, reviews: 9 },
-      { date: nextDay, reviews: savedAnalysis.reviews }
-    ])
+  it('lists each analysis merged to main since the first day, with how many PR reviews its report says it was made from', async () => {
+    const merged = [
+      update({ id: 'a', day: previousDay }),
+      update({ id: 'b', day: reviewDate }),
+      update({ id: 'c', day: nextDay })
+    ]
+
+    assert.deepEqual(
+      await appliedAnalyses({ dir, merged, since: reviewDate }),
+      [
+        { at: merged[1].at, reviews: 9 },
+        { at: merged[2].at, reviews: null }
+      ]
+    )
   })
 
-  it('is empty with no reviews, or before any analysis is applied', async () => {
-    assert.deepEqual(await appliedAnalyses({ dir, since: undefined }), [])
+  it('is empty with no reviews', async () => {
     assert.deepEqual(
-      await appliedAnalyses({ dir: join(dir, 'none'), since: reviewDate }),
+      await appliedAnalyses({
+        dir,
+        merged: [update({ id: 'b', day: reviewDate })],
+        since: undefined
+      }),
       []
     )
   })

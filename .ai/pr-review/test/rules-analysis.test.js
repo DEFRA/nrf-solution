@@ -16,7 +16,8 @@ import {
   previousDay,
   renamedRule,
   reviewDate,
-  rulesFile
+  rulesFile,
+  rulesUpdate
 } from './fixtures.js'
 
 const rulesText = [
@@ -34,6 +35,11 @@ const rulesText = [
   ''
 ].join('\n')
 const dayBefore = previousDay
+const updateDayBefore = {
+  ...rulesUpdate,
+  at: `${dayBefore}T18:00:00.000Z`,
+  day: dayBefore
+}
 
 describe('ruleSections', () => {
   const sections = ruleSections([{ file: rulesFile, text: rulesText }])
@@ -91,10 +97,10 @@ describe('analysisWindow', () => {
   const datesOf = (findings) =>
     findings.map(({ date, rule }) => [date, rule === null ? null : 'rule'])
 
-  it('keeps the findings and reviews after the last applied analysis, counting its day as before', () => {
+  it('keeps the findings and reviews after the last rules update, counting its day as before for records without a time', () => {
     const window = analysisWindow({
       ...logs,
-      since: dayBefore,
+      update: updateDayBefore,
       lastChanged: new Map()
     })
 
@@ -116,7 +122,7 @@ describe('analysisWindow', () => {
   it('leaves out findings from before a later edit to the rule they cite, as they were found against its old wording', () => {
     const window = analysisWindow({
       ...logs,
-      since: dayBefore,
+      update: updateDayBefore,
       lastChanged: new Map([[blockerFinding.rule, reviewDate]])
     })
 
@@ -127,10 +133,10 @@ describe('analysisWindow', () => {
     assert.equal(window.earlier.length, 3)
   })
 
-  it('keeps every finding before an analysis has been applied, less those from before an edit to their rule', () => {
+  it('keeps every finding before any rules update, less those from before an edit to their rule', () => {
     const window = analysisWindow({
       ...logs,
-      since: null,
+      update: null,
       lastChanged: new Map([[blockerFinding.rule, dayBefore]])
     })
 

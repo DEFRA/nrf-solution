@@ -31,6 +31,7 @@ import {
   prRef,
   pullRequest,
   reviewDate,
+  reviewedAt,
   rulesFile,
   suggestionFinding
 } from './fixtures.js'
@@ -64,7 +65,7 @@ describe('reviewRecord', () => {
     findings: [blockerFinding]
   }
 
-  it('counts the findings, and notes how and what it reviewed', () => {
+  it('counts the findings, and notes when, how and what it reviewed', () => {
     const context = {
       model: 'opus',
       effort: 'low',
@@ -72,8 +73,9 @@ describe('reviewRecord', () => {
       linesChanged: 40
     }
 
-    assert.deepEqual(reviewRecord({ ...review, ...context }), {
+    assert.deepEqual(reviewRecord({ ...review, at: reviewedAt, ...context }), {
       date,
+      at: reviewedAt,
       ref: prRef,
       stage: 'pr',
       source: 'review',
@@ -217,12 +219,14 @@ describe('findingRecords', () => {
       stage: 'pr',
       headSha,
       source: 'review',
-      date
+      date,
+      at: reviewedAt
     })
 
     assert.deepEqual(record, {
       id: findingId,
       date,
+      at: reviewedAt,
       ref: prRef,
       stage: 'pr',
       headSha,

@@ -90,6 +90,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  * @typedef {object} FindingRecordContext
  * @property {string} id - Ties it to its GitHub comment, and to outcomes
  * @property {string} date - When it was found (YYYY-MM-DD)
+ * @property {string} [at] - When it was found (ISO), to tell it from a rules update the same day; missing from findings recorded before it was
  * @property {string} ref - The PR it was found on (e.g. nrf-frontend#665), or the branch (e.g. nrf-frontend@NRF2-123-quote-email)
  * @property {Stage} stage - Whether it was caught while coding or in a PR
  * @property {string} headSha - The commit reviewed
@@ -115,6 +116,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  * still count.
  * @typedef {object} ReviewRecord
  * @property {string} date - When it ran (YYYY-MM-DD)
+ * @property {string} [at] - When it ran (ISO), to tell it from a rules update the same day; missing from reviews recorded before it was
  * @property {string | null} ref - The PR or branch reviewed, or null for a migrated review
  * @property {Stage} stage - Whether it ran while coding or on a PR
  * @property {FindingSource} source - Which run it was
@@ -143,6 +145,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  */
 export const reviewRecord = ({
   date,
+  at,
   ref,
   stage,
   source,
@@ -150,6 +153,7 @@ export const reviewRecord = ({
   ...context
 }) => ({
   date,
+  ...(at && { at }),
   ref,
   stage,
   source,
@@ -358,7 +362,7 @@ export const ruleFileOf = (rule) => {
 }
 
 /**
- * @param {{ findings: import('./types.js').Finding[], ref: string, stage: Stage, headSha: string, source: FindingSource, date: string, model?: string }} found - The findings, the PR or branch and stage they were found at, the commit reviewed, which run found them, the date, and the model the review ran on
+ * @param {{ findings: import('./types.js').Finding[], ref: string, stage: Stage, headSha: string, source: FindingSource, date: string, at?: string, model?: string }} found - The findings, the PR or branch and stage they were found at, the commit reviewed, which run found them, the date and time (ISO), and the model the review ran on
  * @returns {FindingRecord[]} Them as insights records
  */
 export const findingRecords = ({
@@ -368,11 +372,13 @@ export const findingRecords = ({
   headSha,
   source,
   date,
+  at,
   model
 }) =>
   withIds(findings).map(({ comment, startLine, pr, id, ...finding }) => ({
     id,
     date,
+    ...(at && { at }),
     ref,
     stage,
     headSha,

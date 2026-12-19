@@ -343,9 +343,14 @@
         const { rulesRun: status, unpulled: count } = report
         const rulesRun = document.getElementById('rules-run')
         const prs = plural({ count: status.prsSince, noun: 'PR' })
-        rulesRun.textContent = status.lastRunDate
-          ? `${prs} reviewed since the rules were last updated.`
-          : `${prs} reviewed, and the rules haven't been updated from them yet.`
+        const waiting = status.unmerged
+          ? " The last applied analysis's changes haven't merged to main yet: the count restarts once they do."
+          : ''
+        rulesRun.textContent = `${
+          status.lastUpdate
+            ? `${prs} reviewed since the rules were last updated.`
+            : `${prs} reviewed, and the rules haven't been updated from them yet.`
+        }${waiting}`
         latestRulesRun = status
         rulesRun.hidden = false
         showWindowCounts(report)

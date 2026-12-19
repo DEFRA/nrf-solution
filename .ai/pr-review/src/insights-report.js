@@ -6,6 +6,7 @@ import { isPrReview } from './patterns.js'
 import { currentFindings } from './rule-renames.js'
 import { appliedAnalyses, findingsTrend } from './insights-trend.js'
 import { currentRulesRunStatus, prsReviewedSince } from './rules-run.js'
+import { rulesUpdates } from './rules-updates.js'
 import { createUnpulledCounter } from './unpulled.js'
 
 /**
@@ -69,20 +70,20 @@ const listed = ({
 /**
  * The records the breakdown counts: those shown, or only those since the
  * rules were last updated from an analysis, if asked for and there's been
- * one. A review on the day of the update counts as before it.
+ * one (see isAfter).
  * @param {{ shown: { findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }, filters: import('./insights-filters.js').InsightsFilters, rulesRun: import('./rules-run.js').RulesRunStatus }} records - The records shown, the filters, and when the rules were last updated
  * @returns {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }} The records to count
  */
 const sinceUpdate = ({ shown, filters, rulesRun }) =>
-  filters.since === 'update' && rulesRun.lastRunDate
+  filters.since === 'update' && rulesRun.lastUpdate
     ? filterRecords({
         ...shown,
-        filters: { stage: 'all', after: rulesRun.lastRunDate }
+        filters: { stage: 'all', afterUpdate: rulesRun.lastUpdate }
       })
     : shown
 
 /**
- * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, appliedAnalyses: import('./insights-trend.js').AppliedAnalysis[], rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each analysis applied since the first review shown, when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, appliedAnalyses: import('./insights-trend.js').AppliedAnalysis[], rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each analysis merged to main since the first review shown, when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
  * @returns {InsightsReport} The report
  */
 export function insightsReport({
@@ -112,7 +113,7 @@ export function insightsReport({
     stageCounts: stageCountsOf(bothStages.findings),
     reviews: counted.reviews.filter(isPrReview).length,
     // Counted as the Improve rules page counts them, so the two agree.
-    prs: prsReviewedSince({ reviews: counted.reviews, lastRun: null }),
+    prs: prsReviewedSince({ reviews: counted.reviews, update: null }),
     codingReviews: counted.reviews.filter(({ stage }) => stage === 'coding')
       .length,
     ...summariseInsights({ findings: counted.findings, outcomes }),
@@ -134,6 +135,7 @@ export async function currentInsightsReport(filters) {
   const findings = await currentFindings()
   const reviews = await readRecords(config.reviewsFile)
   const shown = filterRecords({ findings, reviews, filters })
+  const updates = await rulesUpdates()
   return insightsReport({
     findings,
     reviews,
@@ -141,9 +143,10 @@ export async function currentInsightsReport(filters) {
     filters,
     appliedAnalyses: await appliedAnalyses({
       dir: config.appliedAnalysesDir,
+      merged: updates.merged,
       since: shown.reviews.map(({ date }) => date).sort()[0]
     }),
-    rulesRun: await currentRulesRunStatus(),
+    rulesRun: await currentRulesRunStatus({ updates }),
     overlaps: await readRecords(config.overlapsFile),
     unpulled: await countUnpulled()
   })

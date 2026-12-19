@@ -65,7 +65,9 @@ if (!isProductionRef(ref)) {
   )
   process.exit(0)
 }
-const date = localDateOf(new Date())
+const now = new Date()
+const date = localDateOf(now)
+const at = now.toISOString()
 const findings = withIds(review.findings)
 const found = findingRecords({
   findings,
@@ -74,6 +76,7 @@ const found = findingRecords({
   headSha,
   source: 'skill',
   date,
+  at,
   model: review.model
 })
 const existing = await readRecords(config.findingsFile)
@@ -88,6 +91,7 @@ await appendRecords({
   records: [
     reviewRecord({
       date,
+      at,
       ref,
       stage,
       source: 'skill',

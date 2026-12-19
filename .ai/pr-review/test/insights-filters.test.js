@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import {
   filterOptions,
   filterRecords,
+  isAfter,
   parseFilters,
   repoOf,
   UNKNOWN_MODEL
@@ -16,7 +17,8 @@ import {
   nextDay,
   prRef,
   previousDay,
-  reviewDate
+  reviewDate,
+  rulesUpdate
 } from './fixtures.js'
 
 const logs = logsOf([
@@ -111,10 +113,13 @@ describe('filterRecords', () => {
     )
   })
 
-  it('keeps those after a day, not counting it', () => {
+  it('keeps those after a rules update', () => {
     const kept = filterRecords({
       ...logs,
-      filters: { stage: 'all', after: previousDay }
+      filters: {
+        stage: 'all',
+        afterUpdate: { ...rulesUpdate, day: previousDay }
+      }
     })
 
     assert.deepEqual(
@@ -130,6 +135,40 @@ describe('filterRecords', () => {
     })
 
     assert.equal(kept.findings.length + kept.reviews.length, 0)
+  })
+})
+
+describe('isAfter', () => {
+  const earlier = '2026-12-16T13:59:00.000Z'
+  const later = '2026-12-16T14:01:00.000Z'
+
+  it('compares a record with a time by its time, so a review later on the day of an update counts after it', () => {
+    assert.equal(
+      isAfter({ record: { date: reviewDate, at: later }, update: rulesUpdate }),
+      true
+    )
+    assert.equal(
+      isAfter({
+        record: { date: reviewDate, at: earlier },
+        update: rulesUpdate
+      }),
+      false
+    )
+  })
+
+  it("compares a record saved before records had a time by its day, counting the update's day as before it", () => {
+    assert.equal(
+      isAfter({ record: { date: reviewDate }, update: rulesUpdate }),
+      false
+    )
+    assert.equal(
+      isAfter({ record: { date: nextDay }, update: rulesUpdate }),
+      true
+    )
+  })
+
+  it('counts every record before any update', () => {
+    assert.equal(isAfter({ record: { date: reviewDate }, update: null }), true)
   })
 })
 

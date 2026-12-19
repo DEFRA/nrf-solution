@@ -153,12 +153,15 @@ export const branchRef = branchRefOf({
 /** The date of a review, as insights record it. */
 export const reviewDate = '2026-12-16'
 
+/** When on that day it ran, as insights record it. */
+export const reviewedAt = '2026-12-16T11:00:00.000Z'
+
 /** The day after the review. */
 export const nextDay = '2026-12-17'
 
 /**
  * What one review adds to the findings and reviews logs.
- * @param {{ ref?: string | null, stage?: import('../src/insights.js').Stage, source?: import('../src/insights.js').FindingSource, findings: import('../src/types.js').Finding[], date?: string } & import('../src/insights.js').ReviewContext} review - Where and when it ran, which run it was, what it found, and what else its record notes
+ * @param {{ ref?: string | null, stage?: import('../src/insights.js').Stage, source?: import('../src/insights.js').FindingSource, findings: import('../src/types.js').Finding[], date?: string, at?: string } & import('../src/insights.js').ReviewContext} review - Where and when it ran, which run it was, what it found, and what else its record notes
  * @returns {import('../src/insights.js').InsightLogs} Its lines in each log
  */
 export const loggedReview = ({
@@ -167,6 +170,7 @@ export const loggedReview = ({
   source = 'review',
   findings,
   date = reviewDate,
+  at,
   headSha: reviewed = headSha,
   ...context
 }) => ({
@@ -176,11 +180,13 @@ export const loggedReview = ({
     stage,
     headSha: reviewed,
     source,
-    date
+    date,
+    at
   }),
   reviews: [
     reviewRecord({
       date,
+      at,
       ref,
       stage,
       source,
@@ -269,6 +275,13 @@ export const heldQueue = () => {
 
 /** A rules analysis's ID, from when it was made. */
 export const analysisId = '2026-12-16T10-30-00.000Z'
+
+/** When that analysis's rule changes merged to main, later on the day of the review. */
+export const rulesUpdate = {
+  id: analysisId,
+  at: '2026-12-16T14:00:00.000Z',
+  day: reviewDate
+}
 
 /** The ID of an analysis that's no longer the latest. */
 export const staleAnalysisId = '2026-12-01T09-00-00.000Z'

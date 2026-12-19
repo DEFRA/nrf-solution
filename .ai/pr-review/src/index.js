@@ -458,7 +458,9 @@ const pullRequestFindings = ({ job, findings, headSha }) => ({
  * @param {{ results: import('./types.js').PullRequestFindings[], source: import('./insights.js').FindingSource }} found - Each PR's findings and commit, and which run found them
  */
 async function saveInsights({ results: all, source }) {
-  const date = localDateOf(new Date())
+  const now = new Date()
+  const date = localDateOf(now)
+  const at = now.toISOString()
   const results = all.filter(({ pr }) => isProductionRef(prRefOf(pr)))
   if (results.length === 0) return
   try {
@@ -472,6 +474,7 @@ async function saveInsights({ results: all, source }) {
           headSha,
           source,
           date,
+          at,
           model: config.reviewModel
         })
       )
@@ -482,6 +485,7 @@ async function saveInsights({ results: all, source }) {
         ({ pr, findings, headSha, openedAt, linesChanged }) =>
           reviewRecord({
             date,
+            at,
             ref: prRefOf(pr),
             stage: 'pr',
             source,

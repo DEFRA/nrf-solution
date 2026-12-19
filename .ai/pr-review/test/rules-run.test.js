@@ -15,17 +15,18 @@ import {
   logsOf,
   nextDay,
   otherPrRef,
-  reviewDate
+  reviewDate,
+  rulesUpdate
 } from './fixtures.js'
 
 const date = reviewDate
 
 describe('rulesRunStatus', () => {
-  const lastRun = { date: '2026-12-01', reviews: 10 }
+  const updates = { latest: rulesUpdate, unmerged: 0 }
   const prsPerRun = 30
 
-  it('is due once enough different PRs have been reviewed since the last run', () => {
-    const status = rulesRunStatus({ lastRun, prsSince: 30, prsPerRun })
+  it('is due once enough different PRs have been reviewed since the last rules update', () => {
+    const status = rulesRunStatus({ updates, prsSince: 30, prsPerRun })
 
     assert.equal(status.due, true)
     assert.equal(status.prsSince, 30)
@@ -36,27 +37,39 @@ describe('rulesRunStatus', () => {
   })
 
   it('says how many more PRs to wait for', () => {
-    const status = rulesRunStatus({ lastRun, prsSince: 21, prsPerRun })
+    const status = rulesRunStatus({ updates, prsSince: 21, prsPerRun })
 
     assert.equal(status.due, false)
     assert.match(status.message, /analyse after 9 more PRs, /)
   })
 
-  it('counts every PR reviewed before the first run', () => {
+  it('counts every PR reviewed before the first update', () => {
     const status = rulesRunStatus({
-      lastRun: null,
+      updates: { latest: null, unmerged: 0 },
       prsSince: 30,
       prsPerRun
     })
 
     assert.equal(status.due, true)
-    assert.equal(status.lastRunDate, null)
+    assert.equal(status.lastUpdate, null)
+  })
+
+  it("says when an applied analysis's changes haven't merged to main yet", () => {
+    const status = rulesRunStatus({
+      updates: { ...updates, unmerged: 1 },
+      prsSince: 3,
+      prsPerRun
+    })
+
+    assert.equal(status.unmerged, 1)
+    assert.match(status.message, /haven't merged to main yet/)
   })
 })
 
 describe('prsReviewedSince', () => {
   const { reviews } = logsOf([
     loggedReview({ findings: [] }),
+    loggedReview({ findings: [], at: rulesUpdate.at }),
     loggedReview({ findings: [], date: nextDay }),
     loggedReview({ findings: [], date: nextDay, ref: otherPrRef }),
     loggedReview({ findings: [], date: nextDay, source: 'recheck' }),
@@ -69,16 +82,19 @@ describe('prsReviewedSince', () => {
     })
   ])
 
-  it('counts the PRs reviewed after the day of the last run, but not follow-up checks or reviews while coding', () => {
+  it('counts the PRs reviewed after the last rules update, but not follow-up checks or reviews while coding', () => {
+    assert.equal(prsReviewedSince({ reviews, update: rulesUpdate }), 2)
     assert.equal(
-      prsReviewedSince({ reviews, lastRun: { date: reviewDate } }),
-      2
+      prsReviewedSince({
+        reviews,
+        update: { ...rulesUpdate, at: `${nextDay}T23:00:00.000Z`, day: nextDay }
+      }),
+      0
     )
-    assert.equal(prsReviewedSince({ reviews, lastRun: { date: nextDay } }), 0)
   })
 
-  it('counts each PR once, however often it was reviewed, before the first run too', () => {
-    assert.equal(prsReviewedSince({ reviews, lastRun: null }), 2)
+  it('counts each PR once, however often it was reviewed, before the first update too', () => {
+    assert.equal(prsReviewedSince({ reviews, update: null }), 2)
   })
 })
 

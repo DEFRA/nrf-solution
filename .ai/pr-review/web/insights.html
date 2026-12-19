@@ -318,13 +318,13 @@
       // Shows which reviews the breakdown counts, offering only all reviews
       // until the rules have been updated from an analysis.
       const showSinceFilter = ({ rulesRun }) => {
-        const updated = rulesRun.lastRunDate
+        const updated = rulesRun.lastUpdate
         document.querySelectorAll('.since-filter button').forEach((button) => {
           const isUpdate = button.dataset.since === 'update'
           if (isUpdate) {
             button.disabled = !updated
             button.textContent = updated
-              ? `Since the rules were updated on ${formatDate(updated)}`
+              ? `Since the rules were updated on ${formatDateTime(updated.at)}`
               : 'Since the last rules update (none yet)'
           }
           const shown = updated && since === 'update' ? 'update' : 'ever'
@@ -662,10 +662,9 @@
         new Date(`${date}T00:00:00`).getTime() +
         (bucket === 'week' ? 3.5 : 0.5) * DAY_MS
 
-      // Where an applied analysis's line sits: the end of the day it was
-      // applied, as reviews that day may have read the rules before it.
-      const appliedTime = ({ date }) =>
-        new Date(`${date}T00:00:00`).getTime() + DAY_MS
+      // Where an applied analysis's line sits: when its rule changes merged
+      // to main, from when reviews read them.
+      const appliedTime = ({ at }) => Date.parse(at)
 
       const pointLabel = ({ bucket, date }) =>
         bucket === 'week' ? `Week of ${formatDate(date)}` : formatDate(date)
@@ -757,12 +756,12 @@
           )
         )
         document.getElementById('trend-changes').replaceChildren(
-          ...appliedAnalyses.map(({ date, reviews }, index) =>
+          ...appliedAnalyses.map(({ at, reviews }, index) =>
             el({
               tag: 'li',
               children: [
                 el({ tag: 'span', className: 'number', text: `${index + 1}` }),
-                `${formatDate(date)}: rules updated from an analysis${reviews === null ? '' : ` of ${plural({ count: reviews, noun: 'PR review' })}`}`
+                `${formatDateTime(at)}: rule changes merged to main from an analysis${reviews === null ? '' : ` of ${plural({ count: reviews, noun: 'PR review' })}`}`
               ]
             })
           )
@@ -839,7 +838,7 @@
           about.textContent = 'No reviews recorded yet.'
           return
         }
-        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. ${trend.appliedAnalyses.length ? 'Each dashed line is an analysis whose rule changes were applied, numbered as listed under the chart.' : 'No analysis has been applied yet: each one applied from the Improve rules page adds a dashed line.'} Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
+        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. ${trend.appliedAnalyses.length ? "Each dashed line is when an applied analysis's rule changes merged to main, numbered as listed under the chart." : "No analysis's rule changes have merged to main yet: each one applied from the Improve rules page adds a dashed line once it merges."} Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
         showLegendAndChanges(trend)
         document
           .getElementById('trend-table')
