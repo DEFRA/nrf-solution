@@ -74,24 +74,6 @@
       .worse {
         color: var(--bad);
       }
-      .filters {
-        margin-top: 24px;
-      }
-      .other-filters {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: end;
-        gap: 16px;
-      }
-      .other-filters label {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        font-size: 13px;
-        color: var(--muted);
-      }
-      .other-filters select,
-      .other-filters input,
       #effect-version {
         font: inherit;
         color: var(--text);
@@ -169,28 +151,6 @@
       <a href="/insights" aria-current="page">Insights</a>
       <a href="/improve-rules">Improve rules</a>
     </nav>
-
-    <section class="filters" aria-label="Filters">
-      <div class="other-filters">
-        <label>
-          Repo
-          <select id="filter-repo">
-            <option value="">All</option>
-          </select>
-        </label>
-        <label>
-          From
-          <input id="filter-from" type="date" />
-        </label>
-        <label>
-          To
-          <input id="filter-to" type="date" />
-        </label>
-        <button id="filter-clear" class="link" type="button">
-          Clear filters
-        </button>
-      </div>
-    </section>
 
     <p id="unpulled" class="due" hidden></p>
     <h2>Reviews breakdown</h2>
@@ -277,32 +237,26 @@
           key: 'ruleFile',
           title: 'Rule file that covers it',
           labels: { none: 'No rule covers it' }
+        },
+        {
+          key: 'repo',
+          title: 'Repo',
+          labels: { none: 'Not recorded' }
         }
       ]
 
       const STAGE_NAMES = { coding: 'While coding', pr: 'In PR reviews' }
 
-      // The filters, as the page's query holds them, so a link or reload
-      // keeps them. The page shows both stages, as only one person's
-      // bridge records reviews while coding for now, and every review runs
-      // on Opus, so it has no stage or model filter and ignores one in an
-      // old link.
-      const filters = Object.fromEntries(new URLSearchParams(location.search))
-      delete filters.stage
-      delete filters.model
+      // The rules version the effect is measured for, as the page's query
+      // holds it, so a link or reload keeps it; the latest if none. The page
+      // has no filters for now: it shows every finding, at both stages.
+      let rulesVersion = new URLSearchParams(location.search).get(
+        'rulesVersion'
+      )
 
-      // The filters as a query, e.g. "?repo=nrf-frontend".
-      const queryOf = () => {
-        const query = new URLSearchParams(filters).toString()
-        return query ? `?${query}` : ''
-      }
-
-      const setFilter = (name, value) => {
-        if (value) filters[name] = value
-        else delete filters[name]
-        history.replaceState(null, '', queryOf() || location.pathname)
-        load()
-      }
+      // The rules version asked for, as a query, e.g. "?rulesVersion=abc".
+      const queryOf = () =>
+        rulesVersion ? `?${new URLSearchParams({ rulesVersion })}` : ''
 
       // A button styled as a link, which runs onClick when pressed.
       const linkButton = ({ text, onClick, attrs = {} }) => {
@@ -318,7 +272,7 @@
 
       // The latest report, which the findings list is drawn from.
       let latestReport = null
-      // The findings list open, if any, to keep it up to date as filters change.
+      // The findings list open, if any, to keep it up to date as the page reloads.
       let openList = null
       // The issue types opened to show their categories.
       const expanded = new Set()
@@ -532,35 +486,15 @@
         })
       }
 
-      const setOptions = ({ select, values, labels = {}, selected }) => {
-        select.replaceChildren(
-          el({ tag: 'option', text: 'All', attrs: { value: '' } }),
-          ...values.map((value) =>
-            el({
-              tag: 'option',
-              text: labels[value] ?? value,
-              attrs: { value }
-            })
-          )
-        )
-        select.value = selected ?? ''
-      }
-
-      // Sets each filter's control to the filters shown, with the options
-      // every record allows.
-      const showFilters = (report) => {
-        const { options } = report
-        setOptions({
-          select: document.getElementById('filter-repo'),
-          values: options.repos,
-          selected: report.filters.repo
-        })
-        for (const name of ['from', 'to']) {
-          const input = document.getElementById(`filter-${name}`)
-          input.min = options.dates.first ?? ''
-          input.max = options.dates.last ?? ''
-          input.value = report.filters[name] ?? ''
+      // Counts of a breakdown the summary doesn't make, such as repo, from
+      // the findings listed, in the summary's form.
+      const talliesOf = ({ items, key }) => {
+        const tallies = {}
+        for (const item of items) {
+          const value = item[key] ?? 'none'
+          tallies[value] = { count: (tallies[value]?.count ?? 0) + 1 }
         }
+        return tallies
       }
 
       const overviewText = (report) => {
@@ -576,24 +510,27 @@
         const overview = document.getElementById('overview')
         const breakdowns = document.getElementById('breakdowns')
         if (report.findings === 0) {
-          const filtered = Object.keys(filters).length > 0
-          overview.textContent = filtered
-            ? 'No findings match these filters.'
-            : 'No findings recorded yet. They appear here after the next review.'
+          overview.textContent =
+            'No findings recorded yet. They appear here after the next review.'
           breakdowns.replaceChildren()
           return
         }
         overview.textContent = overviewText(report)
         breakdowns.replaceChildren(
-          ...BREAKDOWNS.filter(
-            ({ key }) => Object.keys(report.by[key] ?? {}).length > 0
-          ).map((breakdown) =>
-            breakdownSection({
-              breakdown,
-              tallies: report.by[breakdown.key],
-              categories: report.categoriesByConcern
-            })
-          )
+          ...BREAKDOWNS.map((breakdown) => ({
+            breakdown,
+            tallies:
+              report.by[breakdown.key] ??
+              talliesOf({ items: report.items, key: breakdown.key })
+          }))
+            .filter(({ tallies }) => Object.keys(tallies).length > 0)
+            .map(({ breakdown, tallies }) =>
+              breakdownSection({
+                breakdown,
+                tallies,
+                categories: report.categoriesByConcern
+              })
+            )
         )
       }
 
@@ -604,22 +541,16 @@
         unpulled.textContent = report.unpulled
           ? `Main has ${plural({ count: report.unpulled, noun: 'review' })} you haven't pulled. Pull main so these figures include them.`
           : ''
-        showFilters(report)
         showBreakdowns(report)
         if (openList) showFindings({ ...openList, focus: false })
         showEffect(report)
         showOverlap(report.overlap)
       }
 
-      for (const name of ['repo', 'from', 'to']) {
-        document.getElementById(`filter-${name}`).onchange = (event) =>
-          setFilter(name, event.target.value)
-      }
-      document.getElementById('effect-version').onchange = (event) =>
-        setFilter('rulesVersion', event.target.value)
-      document.getElementById('filter-clear').onclick = () => {
-        for (const name of Object.keys(filters)) delete filters[name]
-        setFilter('repo', '')
+      document.getElementById('effect-version').onchange = (event) => {
+        rulesVersion = event.target.value
+        history.replaceState(null, '', queryOf() || location.pathname)
+        load()
       }
 
       // A rate, e.g. "1.60", or a dash with nothing to rate.
