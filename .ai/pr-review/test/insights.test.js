@@ -14,6 +14,7 @@ import {
   readRecords,
   recordedIds,
   repeatRecords,
+  reviewRecord,
   rulesVersionOf,
   summariseInsights,
   unrecordedFindings,
@@ -51,6 +52,41 @@ describe('invalidFields', () => {
       invalidFields({ ...withoutArea, severity: 'major', line: 'twelve' }),
       ['line', 'severity', 'area']
     )
+  })
+})
+
+describe('reviewRecord', () => {
+  const review = {
+    date,
+    ref: prRef,
+    stage: /** @type {const} */ ('pr'),
+    source: /** @type {const} */ ('review'),
+    findings: [blockerFinding]
+  }
+
+  it('counts the findings, and notes the model and effort it ran on', () => {
+    assert.deepEqual(
+      reviewRecord({ ...review, model: 'opus', effort: 'low' }),
+      {
+        date,
+        ref: prRef,
+        stage: 'pr',
+        source: 'review',
+        findings: 1,
+        model: 'opus',
+        effort: 'low'
+      }
+    )
+  })
+
+  it('leaves out a model or effort it was not told', () => {
+    assert.deepEqual(Object.keys(reviewRecord(review)), [
+      'date',
+      'ref',
+      'stage',
+      'source',
+      'findings'
+    ])
   })
 })
 

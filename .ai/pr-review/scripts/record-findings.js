@@ -10,6 +10,7 @@
 //
 // review.json: { "repo": "nrf-frontend", "branch": "NRF2-123-quote-email",
 //   "pr": "<PR URL, or null>", "headSha": "<commit reviewed>",
+//   "model": "<model the review ran on, e.g. sonnet>", "effort": "<if set>",
 //   "findings": [<classified as prompts/classify.md describes>] }
 //
 // It prints how many findings it recorded, each finding's ID in the order
@@ -78,7 +79,15 @@ await appendRecords({ file: config.findingsFile, records })
 await appendRecords({
   file: config.reviewsFile,
   records: [
-    reviewRecord({ date, ref, stage, source: 'skill', findings: records })
+    reviewRecord({
+      date,
+      ref,
+      stage,
+      source: 'skill',
+      findings: records,
+      model: review.model,
+      effort: review.effort
+    })
   ]
 })
 

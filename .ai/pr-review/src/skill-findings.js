@@ -10,11 +10,22 @@ import { findPullRequests } from './pr-links.js'
  * @property {string} headSha - The commit reviewed
  * @property {import('./types.js').PullRequest | null} pullRequest - The PR reviewed, if it was one
  * @property {import('./types.js').Finding[]} findings - What it found, classified
+ * @property {string} [model] - The model it ran on, e.g. sonnet
+ * @property {string} [effort] - The effort it ran at, if one was set
  */
 
 /**
  * @typedef {{ review: SkillReview, problems: [] } | { review: null, problems: string[] }} ParsedSkillReview
  */
+
+/**
+ * @param {{ model?: unknown, effort?: unknown }} input - What the skill sent
+ * @returns {Pick<SkillReview, 'model' | 'effort'>} The model and effort the review ran on, where it said
+ */
+const ranOn = ({ model, effort }) => ({
+  ...(typeof model === 'string' && model && { model }),
+  ...(typeof effort === 'string' && effort && { effort })
+})
 
 /**
  * @param {string[]} problems - What's wrong with the input
@@ -36,7 +47,7 @@ const findingProblems = (findings) =>
 
 /**
  * Reads the JSON the review skill pipes to the findings recorder, and checks
- * it: { repo, branch, pr, headSha, findings }. A review of a PR is recorded
+ * it: { repo, branch, pr, headSha, model, effort, findings }. A review of a PR is recorded
  * against the PR, as the bridge records it; any other against its branch.
  * @param {{ json: string, owner: string }} input - What the skill sent, and the GitHub owner whose PRs are reviewed
  * @returns {ParsedSkillReview} The review to record, or what to fix
@@ -73,7 +84,8 @@ export function parseSkillReview({ json, owner }) {
       stage: pullRequest ? 'pr' : 'coding',
       headSha,
       pullRequest: pullRequest ?? null,
-      findings
+      findings,
+      ...ranOn(input)
     },
     problems: []
   }

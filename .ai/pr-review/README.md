@@ -28,7 +28,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - Keeps PRs up to date with main: merges (never rebases or force-pushes), with Claude resolving conflicts.
   - Notifies you when a PR is approved, and when it's ready to merge: approved, no comments waiting, checks passed.
 - **Missed links:** at startup it rescans the channel (up to a week). Every 15 minutes it also finds your team's open PRs on GitHub.
-- **Insights:** each finding is classified (severity, concern, area, rule broken, preventable by lint or a rule) and logged in `insights/`.
+- **Insights:** each finding is classified (severity, concern, area, rule broken, preventable by lint or a rule) and logged in `insights/`. Each review also records the model it ran on (and its effort, if set), to compare what each model finds.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
   - The `review-nrf-code` skill logs its findings there too. See [How findings are counted](#how-findings-are-counted).
   - When a teammate's agent has already reviewed the same commit, the two reviews' blockers are compared (`insights/overlaps.jsonl`). The Insights page shows how many only one review caught, to judge whether more than one AI review is worth it. The earlier review counts only what it posted, after leaving out points already raised, so the share is an upper bound.

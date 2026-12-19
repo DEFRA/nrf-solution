@@ -8,7 +8,7 @@ run_as_subagent: true
 
 The agent that wrote the code must not run these steps itself: its context is long, the rules were read hours earlier, and it reviews its own reasoning. Spawn a fresh subagent with the Agent tool (for example `subagent_type: "general-purpose"`), and tell it to follow this skill's file for the repo and branch in question. Only the subagent runs the steps below. If you are that subagent, run them directly.
 
-- **Model:** set `model: "sonnet"` on the Agent call unless the user asks for another. A subagent otherwise runs on your model, and the review is mostly reading, where a larger model costs minutes and adds little.
+- **Model:** unless the user asks for another, set `model: "opus"` on the Agent call, and for a review of a batch of changes also `effort: "low"`. Low effort keeps Opus's judgement on bugs that span files while cutting most of its thinking time, as most of a batch review is checking code against written rules. A review of the whole branch, such as before raising a PR, runs at the default effort. Tell the subagent the model and effort you set, for step 9.
 - **Scope:** after a batch of changes, pass the files you changed in it as **Files to review**, and the commit the batch started from (`HEAD` if nothing is committed yet). Without them, the review covers the whole branch against `origin/main`, which on a long-lived branch is hundreds of files reviewed again on every run. Leave them out only for a review of the whole branch, such as before raising a PR.
 
 ## Parameters
@@ -34,6 +34,7 @@ The agent that wrote the code must not run these steps itself: its context is lo
    - For each string, number or date literal in a test file that a test could share (names, IDs, texts, times, expected messages), grep every test file in the repo and `src/test-utils/fixtures/` for the same value. A value typed in two or more test files, or already held by a fixture, is a Blocker under the fixture rule in `tests.md`; name every file and line.
    - For each inline JSDoc type (`{{ ... }}`, `Awaited<ReturnType<...>>`, `import(...)` shapes) and each new `@typedef`, grep the repo for the same or an equivalent shape. A shape that already has a typedef, or that is written out in two or more places, is a Blocker under the typedef rule in `javascript.md`.
    - For each new exported option, enum value or fault in a test helper, check that a test in the files under review uses it. Report an unused one as a Suggestion: coverage tools do not measure `src/test-utils/`.
+   - For each exported function, schema or constant whose behaviour the change alters (what it accepts, returns or throws), grep the repo for its callers, and check each still works with it. A caller it breaks is a Blocker, even though the caller isn't under review.
 7. Output a structured report grouped by file (format below). Within each file, group findings by severity:
    - **Blocker** — violates a project rule and must be fixed before merge
    - **Suggestion** — improvement that would be good to address but is not a rule violation
@@ -47,7 +48,7 @@ The agent that wrote the code must not run these steps itself: its context is lo
 
 9. **Record the findings** in the team's review insights, unless the caller says not to. A problem found while coding was still missed by whoever wrote the code, so it counts as much as one found in a PR. Run this even when there are no findings: a clean review counts too.
    - Classify each finding as [classify.md](../../pr-review/prompts/classify.md) describes. For `category`, reuse one that `node .ai/pr-review/scripts/record-findings.js --categories` lists if it fits.
-   - From the nrf-solution root, pipe JSON to `node .ai/pr-review/scripts/record-findings.js`: `{ "repo": "nrf-frontend", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "detectedBy", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
+   - From the nrf-solution root, pipe JSON to `node .ai/pr-review/scripts/record-findings.js`: `{ "repo": "nrf-frontend", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "model": "<the model you run on, e.g. opus>", "effort": "<the effort the caller set, if it said>", "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "detectedBy", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
    - If it lists invalid fields, fix them and run it again. If it says it's time to update the rules, add that line to the end of the report.
    - Keep the finding IDs it prints, in the order you gave the findings: posting to GitHub marks each comment with its finding's ID.
    - For a PR, it also checks the findings against the comments already on the PR and lists any already raised. Don't post those; it has logged the repeats so each problem is counted once.
