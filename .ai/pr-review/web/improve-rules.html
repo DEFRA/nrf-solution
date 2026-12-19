@@ -111,7 +111,9 @@
           >
             Continue
           </button>
-          <button id="analyse-cancel" class="muted" type="button">Cancel</button>
+          <button id="analyse-cancel" class="muted" type="button">
+            Cancel
+          </button>
         </div>
       </div>
       <p id="report-link" class="report-link" hidden>
@@ -334,7 +336,7 @@
         const waiting = status.unmerged
           ? " The last applied analysis's changes haven't merged to main yet: the count restarts once they do."
           : ''
-        rulesRun.textContent = `${since}, ${plural({ count: report.findings, noun: 'finding' })} from ${plural({ count: report.reviews, noun: 'review' })} of ${plural({ count: report.prs, noun: 'PR' })} plus ${plural({ count: report.codingReviews, noun: 'review' })} while coding.${waiting}`
+        rulesRun.textContent = `${since}, ${plural({ count: report.findings, noun: 'finding' })} from ${plural({ count: report.reviews, noun: 'review' })} of ${plural({ count: report.prs, noun: 'new PR' })} plus ${plural({ count: report.codingReviews, noun: 'review' })} while coding.${waiting}`
         latestRulesRun = status
         rulesRun.hidden = false
         const unpulled = document.getElementById('unpulled')
