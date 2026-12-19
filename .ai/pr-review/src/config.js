@@ -63,6 +63,9 @@ export const config = {
   usageFile: join(cacheDir, 'usage.jsonl'),
   usageWindowMs: 5 * 60 * 60 * 1000,
   settingsFile: join(cacheDir, 'settings.json'),
+  // The rules version at each commit that changed the rules, and the rules
+  // changed between two, so each is worked out once per machine.
+  rulesCommitsFile: join(cacheDir, 'rules-commits.json'),
   // Open PRs' reviews, comments and state are read from GitHub in one query
   // every 5 seconds, or less often if that would use more than
   // refreshPointsPerHour of GitHub's 5,000 query points an hour (a query for

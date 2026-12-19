@@ -42,6 +42,7 @@ describe('versionTimeline', () => {
 
 describe('rules versions in git', () => {
   let cwd
+  let cacheFile
   const versions = []
   const commits = []
 
@@ -56,6 +57,8 @@ describe('rules versions in git', () => {
 
   before(async () => {
     cwd = mkdtempSync(join(tmpdir(), 'rules-versions-'))
+    cacheFile = join(cwd, 'cache', 'rules-commits.json')
+    mkdirSync(join(cwd, 'cache'))
     git({ cwd, args: ['init', '--initial-branch=main'] })
     git({ cwd, args: ['config', 'user.email', 'test@example.com'] })
     git({ cwd, args: ['config', 'user.name', 'Test'] })
@@ -70,16 +73,58 @@ describe('rules versions in git', () => {
   after(() => rmSync(cwd, { recursive: true, force: true }))
 
   it('finds the commit that made each version, and none for a version never committed', async () => {
-    const found = await ruleCommits({ cwd, versions: [...versions, 'local'] })
+    const found = await ruleCommits({
+      cwd,
+      versions: [...versions, 'local'],
+      cacheFile
+    })
 
     assert.equal(found.get(versions[0]).subject, 'Add logging rules')
     assert.equal(found.get(versions[1]).sha, commits[1])
     assert.equal(found.has('local'), false)
   })
 
+  it("remembers each commit's version, so it's worked out once", async () => {
+    const remembered = join(cwd, 'cache', 'remembered.json')
+    const head = git({ cwd, args: ['rev-parse', 'HEAD'] })
+    writeFileSync(
+      remembered,
+      JSON.stringify({ versions: { [head]: 'remembered' }, changes: {} })
+    )
+
+    const found = await ruleCommits({
+      cwd,
+      versions: ['remembered'],
+      cacheFile: remembered
+    })
+
+    assert.equal(found.get('remembered').sha, commits[1])
+  })
+
+  it('remembers the rules changed between two commits', async () => {
+    const remembered = join(cwd, 'cache', 'changes.json')
+    writeFileSync(
+      remembered,
+      JSON.stringify({
+        versions: {},
+        changes: { [`${commits[0]}..${commits[1]}`]: ['remembered.md > Rule'] }
+      })
+    )
+
+    assert.deepEqual(
+      await changedRules({
+        cwd,
+        from: commits[0],
+        to: commits[1],
+        cacheFile: remembered
+      }),
+      ['remembered.md > Rule']
+    )
+  })
+
   it('names only the sections whose own text changed, not their parents', async () => {
     assert.deepEqual(
-      await changedRules({ cwd, from: commits[0], to: commits[1] }),
+      await changedRules({ cwd, from: commits[0], to: commits[1], cacheFile }),
       ['logging.md > Levels']
     )
   })
@@ -97,7 +142,8 @@ describe('rules versions in git', () => {
     const { timeline, effect } = await measureRulesVersion({
       ...logs,
       cwd,
-      lastRun: null
+      lastRun: null,
+      cacheFile
     })
 
     assert.equal(timeline[1].commit.subject, 'Say when to warn')

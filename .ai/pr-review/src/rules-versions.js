@@ -1,4 +1,8 @@
 import { createHash } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+
+import { config } from './config.js'
 
 import { rulesEffect } from './rules-effect.js'
 import { ruleSections } from './rule-sections.js'
@@ -90,18 +94,48 @@ const versionOfFiles = (files) => {
   return hash.digest('hex').slice(0, 12)
 }
 
-/** Versions already matched to their commit, which never changes. */
-const knownCommits = new Map()
-
-/** Versions no commit made, as of the newest rules commit searched. */
-const uncommitted = { head: '', versions: new Set() }
+/**
+ * What's been worked out from the rules' history, which never changes: the
+ * rules version at each commit, by full SHA, and the rules changed between
+ * two commits, by "from..to".
+ * @typedef {{ versions: Record<string, string>, changes: Record<string, string[]> }} HistoryCache
+ */
 
 /**
- * Searches the rules' history, newest first, for the commit that made each
- * version, stopping once all are found.
- * @param {{ cwd: string, wanted: Set<string> }} search - The checkout, and the versions still to find, which it removes as it finds them
+ * @param {string} file - Where the cache is kept
+ * @returns {Promise<HistoryCache>} The cache; empty if there's none yet, or it can't be read
  */
-async function searchHistory({ cwd, wanted }) {
+async function readCache(file) {
+  const cache = await readFile(file, 'utf8')
+    .then(JSON.parse)
+    .catch(() => ({}))
+  return { versions: cache.versions ?? {}, changes: cache.changes ?? {} }
+}
+
+/**
+ * @param {{ file: string, cache: HistoryCache }} save - Where to keep it, and the cache
+ */
+async function writeCache({ file, cache }) {
+  // A cache that can't be kept only costs the work next time.
+  await mkdir(dirname(file), { recursive: true })
+    .then(() => writeFile(file, JSON.stringify(cache)))
+    .catch(() => {})
+}
+
+/**
+ * Finds the commit that made each version, searching the rules' history
+ * newest first until all are found. A version made by several commits (a
+ * revert, say) gets the newest. Each commit's version is worked out once and
+ * kept in the cache, so a page only hashes commits made since the last one.
+ * @param {{ cwd: string, versions: string[], cacheFile?: string }} lookup - The checkout, the versions to find, and where the cache is kept
+ * @returns {Promise<Map<string, RulesCommit>>} The commit of each version found; a version never committed (local edits, say) isn't
+ */
+export async function ruleCommits({
+  cwd,
+  versions,
+  cacheFile = config.rulesCommitsFile
+}) {
+  const cache = await readCache(cacheFile)
   const log = await git({
     cwd,
     args: [
@@ -110,55 +144,29 @@ async function searchHistory({ cwd, wanted }) {
       // checkout's branch may not have merged yet.
       '--all',
       `-${HISTORY}`,
-      '--format=%h%x09%cI%x09%s',
+      '--format=%H%x09%h%x09%cI%x09%s',
       '--',
       '.ai/rules'
     ]
   }).catch(() => '')
+  const wanted = new Set(versions)
+  const found = new Map()
+  let hashed = false
   for (const line of log.split('\n').filter(Boolean)) {
-    const [sha, date, subject] = line.split('\t')
-    const version = versionOfFiles(await rulesFilesAt({ cwd, commit: sha }))
-    if (wanted.delete(version)) {
-      knownCommits.set(version, { sha, date, subject })
-    }
     if (wanted.size === 0) break
+    const [full, sha, date, subject] = line.split('\t')
+    if (!(full in cache.versions)) {
+      cache.versions[full] = versionOfFiles(
+        await rulesFilesAt({ cwd, commit: full })
+      )
+      hashed = true
+    }
+    if (wanted.delete(cache.versions[full])) {
+      found.set(cache.versions[full], { sha, date, subject })
+    }
   }
-}
-
-/**
- * Finds the commit that made each version (see searchHistory). A version
- * no commit made is remembered until the rules get a new commit, so pages
- * don't search the whole history every time. A version made by several
- * commits (a revert, say) gets the newest.
- * @param {{ cwd: string, versions: string[] }} lookup - The checkout, and the versions to find
- * @returns {Promise<Map<string, RulesCommit>>} The commit of each version found
- */
-export async function ruleCommits({ cwd, versions }) {
-  const head = (
-    await git({
-      cwd,
-      args: ['log', '--all', '-1', '--format=%h', '--', '.ai/rules']
-    }).catch(() => '')
-  ).trim()
-  if (head !== uncommitted.head) {
-    uncommitted.head = head
-    uncommitted.versions.clear()
-  }
-  const wanted = new Set(
-    versions.filter(
-      (version) =>
-        !knownCommits.has(version) && !uncommitted.versions.has(version)
-    )
-  )
-  if (wanted.size > 0) {
-    await searchHistory({ cwd, wanted })
-    wanted.forEach((version) => uncommitted.versions.add(version))
-  }
-  return new Map(
-    versions
-      .filter((version) => knownCommits.has(version))
-      .map((version) => [version, knownCommits.get(version)])
-  )
+  if (hashed) await writeCache({ file: cacheFile, cache })
+  return found
 }
 
 /**
@@ -191,19 +199,31 @@ const sectionTexts = (files) => {
 
 /**
  * The rules one commit added or changed since another, as findings cite
- * them. Removed rules are left out: no finding can cite them any more.
- * @param {{ cwd: string, from: string, to: string }} change - The checkout, and the commits before and after
+ * them. Removed rules are left out: no finding can cite them any more. Kept
+ * in the cache, as two commits' rules never change.
+ * @param {{ cwd: string, from: string, to: string, cacheFile?: string }} change - The checkout, the commits before and after, and where the cache is kept
  * @returns {Promise<string[]>} The rules, e.g. "tests.md > Fixtures"
  */
-export async function changedRules({ cwd, from, to }) {
-  const [before, after] = await Promise.all(
-    [from, to].map(async (commit) =>
-      sectionTexts(await rulesFilesAt({ cwd, commit }))
+export async function changedRules({
+  cwd,
+  from,
+  to,
+  cacheFile = config.rulesCommitsFile
+}) {
+  const cache = await readCache(cacheFile)
+  const key = `${from}..${to}`
+  if (!cache.changes[key]) {
+    const [before, after] = await Promise.all(
+      [from, to].map(async (commit) =>
+        sectionTexts(await rulesFilesAt({ cwd, commit }))
+      )
     )
-  )
-  return [...after]
-    .filter(([key, text]) => before.get(key) !== text)
-    .map(([key]) => key)
+    cache.changes[key] = [...after]
+      .filter(([rule, text]) => before.get(rule) !== text)
+      .map(([rule]) => rule)
+    await writeCache({ file: cacheFile, cache })
+  }
+  return cache.changes[key]
 }
 
 /**
@@ -225,7 +245,7 @@ const lintCategoriesFor = ({ lastRun, version, previous }) =>
  * rules-effect.js): the one asked for, or the latest reviews read. Works
  * for any change to the rules, however it was made: by applying an
  * analysis, by hand, or in a PR.
- * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], cwd: string, requested?: string, lastRun: { date: string, targets?: import('./rules-effect.js').RuleTargets } | null }} measure - The findings and reviews, the checkout whose history names the versions, the version asked for, and the last applied analysis
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], cwd: string, requested?: string, lastRun: { date: string, targets?: import('./rules-effect.js').RuleTargets } | null, cacheFile?: string }} measure - The findings and reviews, the checkout whose history names the versions, the version asked for, the last applied analysis, and where the history cache is kept
  * @returns {Promise<{ timeline: RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null }>} Every version reviews read, oldest first, and the effect of the one measured
  */
 export async function measureRulesVersion({
@@ -233,12 +253,14 @@ export async function measureRulesVersion({
   reviews,
   cwd,
   requested,
-  lastRun
+  lastRun,
+  cacheFile = config.rulesCommitsFile
 }) {
   const versions = versionTimeline(reviews)
   const commits = await ruleCommits({
     cwd,
-    versions: versions.map(({ version }) => version)
+    versions: versions.map(({ version }) => version),
+    cacheFile
   })
   const timeline = versions.map((version) =>
     commits.has(version.version)
@@ -254,7 +276,8 @@ export async function measureRulesVersion({
       ? await changedRules({
           cwd,
           from: previous.commit.sha,
-          to: version.commit.sha
+          to: version.commit.sha,
+          cacheFile
         }).catch(() => null)
       : null
   return {

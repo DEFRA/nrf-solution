@@ -52,7 +52,14 @@ describe('createUnpulledCounter', () => {
     assert.equal(fetches.length, 2)
   })
 
-  it("is unknown when main can't be fetched", async () => {
+  it("doesn't wait for main to be fetched", async () => {
+    const git = async ({ args }) =>
+      args[0] === 'fetch' ? new Promise(() => {}) : ''
+
+    assert.equal(await createUnpulledCounter({ git })(), 0)
+  })
+
+  it("is unknown when main can't be read", async () => {
     const git = async () => {
       throw new Error('Could not resolve host')
     }
