@@ -172,23 +172,25 @@ describe('startWebServer', () => {
     assert.match(script.headers.get('content-type'), /text\/javascript/)
   })
 
-  it('serves the rule recommendations report with the same token, linked from the Insights page', async () => {
+  it('serves the Improve rules page and the rule recommendations report it links to, with the same token', async () => {
+    const improvePage = await (await fetch(`${base}/improve-rules`)).text()
     const reportPage = await (await fetch(`${base}/rules-report`)).text()
-    const insightsPage = await (await fetch(`${base}/insights`)).text()
 
+    assert.ok(improvePage.includes(`const TOKEN = '${pageToken}'`))
     assert.ok(reportPage.includes(`const TOKEN = '${pageToken}'`))
-    assert.ok(insightsPage.includes('href="/rules-report"'))
+    assert.ok(improvePage.includes('href="/rules-report"'))
   })
 
-  it('links every page to the dashboard and the Insights page', async () => {
+  it('links every page to the dashboard, the Insights page and the Improve rules page', async () => {
     const pages = await Promise.all(
-      ['/', '/insights', '/rules-report'].map(async (path) =>
+      ['/', '/insights', '/improve-rules', '/rules-report'].map(async (path) =>
         (await fetch(`${base}${path}`)).text()
       )
     )
 
     for (const page of pages) {
       assert.ok(page.includes('<a href="/insights"'))
+      assert.ok(page.includes('<a href="/improve-rules"'))
       assert.ok(page.includes('<a href="/"'))
     }
   })

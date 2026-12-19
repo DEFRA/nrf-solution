@@ -124,3 +124,19 @@ button:disabled {
 input[type='checkbox'] {
   accent-color: var(--quiet);
 }
+
+/* A reminder that needs acting on, such as rules due an update. */
+.due {
+  border-left: 4px solid var(--accent);
+  padding: 4px 12px;
+}
+
+/* Read out by screen readers, but not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

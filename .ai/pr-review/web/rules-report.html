@@ -59,6 +59,7 @@
     <nav>
       <a href="/">Reviews dashboard</a>
       <a href="/insights">Insights</a>
+      <a href="/improve-rules">Improve rules</a>
     </nav>
 
     <h2>Rule recommendations</h2>
@@ -199,12 +200,12 @@
       }
 
       // When the report was made, from how many reviews, and whether it's
-      // been applied: applying it is done on the Insights page.
+      // been applied: applying it is done on the Improve rules page.
       const describe = (analysis) => {
         const made = `From ${formatDateTime(analysis.generatedAt)}, analysing ${plural({ count: analysis.reviews, noun: 'PR review' })}.`
         return analysis.appliedOn
           ? `${made} Applied on ${formatDate(analysis.appliedOn)}.`
-          : `${made} Not applied yet: apply its rule changes from the Insights page.`
+          : `${made} Not applied yet: apply its rule changes from the Improve rules page.`
       }
 
       // What applying the report changed in the rules, and what it left,
@@ -276,7 +277,7 @@
           ).json()
           if (!analysis) {
             about.textContent =
-              'No analysis yet. Start one from the Insights page.'
+              'No analysis yet. Start one from the Improve rules page.'
             return
           }
           about.textContent = describe(analysis)

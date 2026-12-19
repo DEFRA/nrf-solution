@@ -132,3 +132,4 @@
 {"date":"2026-12-18","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":2,"rulesVersion":"b481c62b2a41","headSha":"ecf12dc65f7ef66aa233dc81e35cf44eec51116e"}
 {"date":"2026-12-19","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":1,"model":"opus","effort":"low","rulesVersion":"b481c62b2a41","headSha":"bc3c0d6bba6b0a86ed0219475ebf4acfb301be81"}
 {"date":"2026-12-19","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":1,"model":"opus","effort":"low","rulesVersion":"b481c62b2a41","headSha":"18a657f","linesChanged":1898}
+{"date":"2026-12-19","ref":"nrf-solution@pr-review-dashboard","stage":"coding","source":"skill","findings":2,"model":"opus","effort":"low","rulesVersion":"b481c62b2a41","headSha":"b928153eef691f7af4fc71ca4d74f65a4a1ee974","linesChanged":397}

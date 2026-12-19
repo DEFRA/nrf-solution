@@ -19,8 +19,24 @@ import { createUnpulledCounter } from './unpulled.js'
  * list, how findings changed with a rules version, when the rules are next
  * due an update, whether agent reviews of the same commit caught the same
  * blockers, and how many reviews on main aren't pulled yet.
- * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, reviews: number, codingReviews: number, categoriesByConcern: Record<string, Record<string, number>>, items: ListedFinding[], versions: import('./rules-versions.js').RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, codingReviews: number, categoriesByConcern: Record<string, Record<string, number>>, items: ListedFinding[], versions: import('./rules-versions.js').RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
  */
+
+/**
+ * How many findings each stage filter would show, with the other filters
+ * applied, for the stage buttons to say.
+ * @typedef {{ all: number, coding: number, pr: number }} StageCounts
+ */
+
+/**
+ * @param {import('./insights.js').LoggedFinding[]} findings - Findings at both stages
+ * @returns {StageCounts} How many in all, and at each stage
+ */
+const stageCountsOf = (findings) => ({
+  all: findings.length,
+  coding: findings.filter(({ stage }) => stage === 'coding').length,
+  pr: findings.filter(({ stage }) => stage === 'pr').length
+})
 
 /**
  * Each issue type's findings by category. A category can come under more
@@ -87,9 +103,15 @@ export function insightsReport({
   unpulled
 }) {
   const shown = filterRecords({ findings, reviews, filters })
+  const bothStages = filterRecords({
+    findings,
+    reviews,
+    filters: { ...filters, stage: 'all' }
+  })
   return {
     filters,
     options: filterOptions({ findings, reviews }),
+    stageCounts: stageCountsOf(bothStages.findings),
     reviews: shown.reviews.filter(isPrReview).length,
     codingReviews: shown.reviews.filter(({ stage }) => stage === 'coding')
       .length,

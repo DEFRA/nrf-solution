@@ -17,10 +17,6 @@
         font-size: 15px;
         margin: 24px 0 8px;
       }
-      .due {
-        border-left: 4px solid var(--accent);
-        padding: 4px 12px;
-      }
       .breakdowns {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
@@ -50,34 +46,9 @@
         background: var(--bar);
         border-radius: 0 4px 4px 0;
       }
-      .visually-hidden {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-      }
       /* A value no finding has yet: shown so the reader sees every option. */
       .none-found {
         color: var(--muted);
-      }
-      .analysis-actions {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 12px;
-      }
-      .analysis-timer {
-        font-variant-numeric: tabular-nums;
-        font-weight: 600;
-      }
-      .analyse-warning,
-      .report-link {
-        margin-top: 12px;
-      }
-      .analyse-warning p {
-        margin: 0 0 8px;
       }
       table.effect {
         width: auto;
@@ -215,6 +186,7 @@
     <nav>
       <a href="/">Reviews dashboard</a>
       <a href="/insights" aria-current="page">Insights</a>
+      <a href="/improve-rules">Improve rules</a>
     </nav>
 
     <section class="filters" aria-label="Filters">
@@ -257,6 +229,7 @@
       </div>
     </section>
 
+    <p id="unpulled" class="due" hidden></p>
     <h2>Reviews breakdown</h2>
     <p id="overview" class="overview muted">Loading…</p>
     <div id="breakdowns" class="breakdowns"></div>
@@ -291,56 +264,6 @@
       <p id="effect-about" class="muted">Loading…</p>
       <p id="effect-changed" class="muted" hidden></p>
       <table id="effect-table" class="effect"></table>
-    </section>
-    <section aria-labelledby="analysis-heading">
-      <h2 id="analysis-heading">Rule recommendations</h2>
-      <p class="muted">
-        Analyses every finding in this checkout for themes and rule changes:
-        lint settings to turn on, rules to add, reword, merge, trim or drop.
-        Applying has the model make its rule changes in this checkout, for you
-        to review and commit with the insights.
-      </p>
-      <p id="rules-run" class="muted" hidden></p>
-      <p id="unpulled" class="due" hidden></p>
-      <div class="analysis-actions">
-        <button id="analyse" class="primary" type="button">
-          Analyse findings for rule changes
-        </button>
-        <span
-          id="analysis-timer"
-          class="analysis-timer"
-          role="timer"
-          aria-label="Time elapsed"
-          hidden
-        ></span>
-        <span
-          id="analysis-status"
-          class="muted"
-          role="status"
-          tabindex="-1"
-        ></span>
-      </div>
-      <div id="analyse-warning" class="due analyse-warning" hidden>
-        <p id="analyse-warning-text"></p>
-        <div class="analysis-actions">
-          <button
-            id="analyse-continue"
-            class="primary"
-            type="button"
-            aria-describedby="analyse-warning-text"
-          >
-            Continue
-          </button>
-          <button id="analyse-cancel" type="button">Cancel</button>
-        </div>
-      </div>
-      <p id="report-link" class="report-link" hidden>
-        <a href="/rules-report">Reviews analysis</a>
-        <span id="report-about"></span>
-        <button id="apply" class="link" type="button" hidden>
-          Apply recommended changes
-        </button>
-      </p>
     </section>
 
     <section aria-labelledby="overlap-heading">
@@ -391,20 +314,17 @@
           key: 'ruleFile',
           title: 'Rule file that covers it',
           labels: { none: 'No rule covers it' }
-        },
-        {
-          key: 'stage',
-          title: 'Where it was caught',
-          keepOrder: true,
-          bothStagesOnly: true,
-          labels: { coding: 'While coding', pr: 'In a PR' }
         }
       ]
 
       const STAGE_NAMES = { coding: 'While coding', pr: 'In PR reviews' }
 
-      // How often to check on an analysis that's waiting or running.
-      const ANALYSIS_POLL_MS = 2000
+      // Each stage button's label, before how many findings it would show.
+      const STAGE_BUTTONS = {
+        all: 'At both stages',
+        coding: 'While coding',
+        pr: 'In PR reviews'
+      }
 
       // The filters, as the page's query holds them, so a link or reload
       // keeps them.
@@ -651,14 +571,6 @@
         })
       }
 
-      // The bridge's messages mark commands in backticks: shows them as code.
-      const withCode = (message) =>
-        message
-          .split('`')
-          .map((part, index) =>
-            index % 2 ? el({ tag: 'code', text: part }) : part
-          )
-
       const setOptions = ({ select, values, labels = {}, selected }) => {
         select.replaceChildren(
           el({ tag: 'option', text: 'All', attrs: { value: '' } }),
@@ -678,9 +590,11 @@
       const showFilters = (report) => {
         const { options } = report
         document.querySelectorAll('.stage-filter button').forEach((button) => {
+          const { stage } = button.dataset
+          button.textContent = `${STAGE_BUTTONS[stage]} (${report.stageCounts[stage]})`
           button.setAttribute(
             'aria-pressed',
-            String(button.dataset.stage === report.filters.stage)
+            String(stage === report.filters.stage)
           )
         })
         setOptions({
@@ -730,9 +644,7 @@
         overview.textContent = overviewText(report)
         breakdowns.replaceChildren(
           ...BREAKDOWNS.filter(
-            ({ key, bothStagesOnly }) =>
-              (!bothStagesOnly || report.filters.stage === 'all') &&
-              Object.keys(report.by[key] ?? {}).length > 0
+            ({ key }) => Object.keys(report.by[key] ?? {}).length > 0
           ).map((breakdown) =>
             breakdownSection({
               breakdown,
@@ -745,15 +657,10 @@
 
       const show = (report) => {
         latestReport = report
-        const rulesRun = document.getElementById('rules-run')
-        rulesRun.replaceChildren(...withCode(report.rulesRun.message))
-        rulesRun.className = report.rulesRun.due ? 'due' : 'muted'
-        latestRulesRun = report.rulesRun
-        rulesRun.hidden = false
         const unpulled = document.getElementById('unpulled')
         unpulled.hidden = !report.unpulled
         unpulled.textContent = report.unpulled
-          ? `Main has ${plural({ count: report.unpulled, noun: 'review' })} you haven't pulled. Pull main before analysing, so the analysis and these figures include them.`
+          ? `Main has ${plural({ count: report.unpulled, noun: 'review' })} you haven't pulled. Pull main so these figures include them.`
           : ''
         showFilters(report)
         showBreakdowns(report)
@@ -981,205 +888,6 @@
         )
       }
 
-      // The latest rules-run reminder, to warn before analysing too early.
-      let latestRulesRun = null
-
-      // Read out only, when the report link already says it.
-      const FINISHED = 'Finished.'
-
-      // What to do with the changes applying made: the rules go in with the
-      // insights, and each repo's lint changes in a PR of its own.
-      const whereChanged = (changes) => {
-        const rules =
-          'review them with git diff, then commit .ai/rules with .ai/pr-review/insights.'
-        const repos = changes?.repos ?? []
-        const lint = repos.length
-          ? ` Lint changes in ${repos.join(', ')}: run each repo's tests, then raise a PR for each.`
-          : ''
-        return `${rules}${lint}${describeSkipped(changes?.skipped)}`
-      }
-
-      // While work runs, the latest step it's taken, replacing the one before.
-      const describeAnalysis = ({ status, error, step, analysis }) => {
-        if (status === 'queued') {
-          return 'Waiting for the review running now to finish.'
-        }
-        if (status === 'running' || status === 'applying') {
-          return step ?? 'Starting…'
-        }
-        if (status === 'failed') return error
-        if (justApplied) {
-          return `Changes made: ${whereChanged(analysis?.changes)}`
-        }
-        return analysis ? FINISHED : 'No analysis yet.'
-      }
-
-      // How long since a time, as minutes and seconds, e.g. "2:05".
-      const elapsedSince = (iso) => {
-        const seconds = Math.max(
-          0,
-          Math.floor((Date.now() - Date.parse(iso)) / 1000)
-        )
-        return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-      }
-
-      // Counts up from when the analysis was queued or started, every second
-      // until it's done.
-      let timerInterval = null
-      const showTimer = (since) => {
-        const timer = document.getElementById('analysis-timer')
-        clearInterval(timerInterval)
-        timer.hidden = !since
-        if (!since) return
-        const tick = () => {
-          timer.textContent = elapsedSince(since)
-        }
-        tick()
-        timerInterval = setInterval(tick, 1000)
-      }
-
-      // Whether the last state seen was busy, so a failed check still tries
-      // again, and whether its rule changes were being made, to say when
-      // they're done.
-      let analysisBusy = false
-      let wasApplying = false
-      let justApplied = false
-      // The analysis shown, so "Apply recommended changes" applies that one.
-      let shownAnalysisId = null
-
-      // Writes the status only when it changes: screen readers announce
-      // every write to it.
-      const setAnalysisStatus = (text) => {
-        const status = document.getElementById('analysis-status')
-        if (status.textContent !== text) status.textContent = text
-      }
-
-      const showAnalysis = (state) => {
-        const { status, analysis } = state
-        const analysing = status === 'queued' || status === 'running'
-        const busy = analysing || status === 'applying'
-        // The snapshot it saves changes the rules-run reminder.
-        if (wasApplying && !busy) load()
-        justApplied = wasApplying ? status === 'idle' : justApplied && !busy
-        wasApplying = status === 'applying'
-        analysisBusy = busy
-        shownAnalysisId = analysis?.id ?? null
-        const analyse = document.getElementById('analyse')
-        analyse.disabled = busy
-        analyse.textContent = analysing
-          ? 'Analysing…'
-          : 'Analyse findings for rule changes'
-        const text = describeAnalysis(state)
-        setAnalysisStatus(text)
-        document
-          .getElementById('analysis-status')
-          .classList.toggle('visually-hidden', text === FINISHED)
-        showTimer(busy ? state.since : null)
-
-        // Hidden while another analysis runs: it's about to be replaced.
-        document.getElementById('report-link').hidden = !analysis || analysing
-        document.getElementById('apply').hidden = Boolean(
-          !analysis || analysis.appliedOn || busy
-        )
-        if (analysis) {
-          const made = `${formatDateTime(analysis.generatedAt)}, from ${plural({ count: analysis.reviews, noun: 'PR review' })}.`
-          document.getElementById('report-about').textContent =
-            analysis.appliedOn
-              ? `${made} Applied on ${formatDate(analysis.appliedOn)}.`
-              : made
-        }
-        if (busy) setTimeout(loadAnalysis, ANALYSIS_POLL_MS)
-      }
-
-      const loadAnalysis = async () => {
-        try {
-          showAnalysis(
-            await (await api({ path: '/api/rules-analysis' })).json()
-          )
-        } catch (error) {
-          console.error("Couldn't read the rules analysis", error)
-          setAnalysisStatus(
-            "Couldn't read the rules analysis. The bridge's log says why."
-          )
-          if (analysisBusy) setTimeout(loadAnalysis, ANALYSIS_POLL_MS)
-        }
-      }
-
-      const startAnalysis = async () => {
-        try {
-          showAnalysis(
-            await (
-              await api({ path: '/api/rules-analysis', method: 'POST' })
-            ).json()
-          )
-        } catch (error) {
-          setAnalysisStatus(`Couldn't start the analysis: ${error.message}`)
-          // Another tab may have started one: show where it stands.
-          setTimeout(loadAnalysis, ANALYSIS_POLL_MS)
-        }
-      }
-
-      // Shows or hides the warning that it's early to analyse, keeping the
-      // Analyse button out of use while it's showing.
-      const showAnalyseWarning = (shown) => {
-        document.getElementById('analyse-warning').hidden = !shown
-        document.getElementById('analyse').disabled = shown
-      }
-
-      // Before the reminder says it's due, warns under the button first.
-      document.getElementById('analyse').onclick = () => {
-        if (!latestRulesRun || latestRulesRun.due) {
-          startAnalysis()
-          return
-        }
-        document
-          .getElementById('analyse-warning-text')
-          .replaceChildren(
-            ...withCode(latestRulesRun.message),
-            ' Analyse anyway? Themes may not show yet, and it uses a few minutes of Opus.'
-          )
-        showAnalyseWarning(true)
-        document.getElementById('analyse-continue').focus()
-      }
-
-      // The button that had focus hides with the warning, so focus moves to
-      // the status, which says what's happening.
-      document.getElementById('analyse-continue').onclick = () => {
-        showAnalyseWarning(false)
-        document.getElementById('analysis-status').focus()
-        startAnalysis()
-      }
-
-      document.getElementById('analyse-cancel').onclick = () => {
-        showAnalyseWarning(false)
-        document.getElementById('analyse').focus()
-      }
-
-      document.getElementById('apply').onclick = async () => {
-        if (
-          !confirm(
-            "Have the model make this report's changes? It edits the rules in .ai/rules/. It switches each submodule with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts from today, and the report's rule renames are saved. Review the changes with git diff, commit .ai/rules with .ai/pr-review/insights, and raise a PR for each repo it changed."
-          )
-        ) {
-          return
-        }
-        try {
-          const response = await api({
-            path: '/api/rules-analysis/apply',
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ id: shownAnalysisId })
-          })
-          showAnalysis(await response.json())
-          document.getElementById('analysis-status').focus()
-        } catch (error) {
-          setAnalysisStatus(`Couldn't apply the rule changes: ${error.message}`)
-          document
-            .getElementById('analysis-status')
-            .classList.remove('visually-hidden')
-        }
-      }
-
       const showProblem = (message) => {
         document.getElementById('overview').textContent = message
       }
@@ -1211,7 +919,6 @@
       }
 
       load()
-      loadAnalysis()
     </script>
   </body>
 </html>

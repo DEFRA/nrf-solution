@@ -57,11 +57,12 @@ describe('insightsReport', () => {
     assert.deepEqual(report.options.repos, ['nrf-frontend'])
   })
 
-  it('shows only the stage asked for', () => {
+  it('shows only the stage asked for, and how many findings each stage has', () => {
     const report = reportOf({ ...bothStages, filters: { stage: 'pr' } })
 
     assert.equal(report.findings, 1)
     assert.equal(report.codingReviews, 0)
+    assert.deepEqual(report.stageCounts, { all: 3, coding: 2, pr: 1 })
     assert.deepEqual(
       report.items.map(({ ref }) => ref),
       [prRef]
