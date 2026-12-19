@@ -7,6 +7,14 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
     <link rel="stylesheet" href="/common.css" />
     <style>
+      /* The heading's green, as it shows on the page, with black text. */
+      #analyse,
+      #analyse:hover:not(:disabled) {
+        --heading-green: color-mix(in srgb, var(--sage) 85%, var(--page));
+        background: var(--heading-green);
+        border-color: var(--heading-green);
+        color: #000;
+      }
       .analysis-actions {
         display: flex;
         flex-wrap: wrap;
