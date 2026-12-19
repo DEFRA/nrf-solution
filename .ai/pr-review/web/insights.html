@@ -97,9 +97,6 @@
       .unopened {
         padding-left: 1.2em;
       }
-      .sub .label {
-        padding-left: 1.2em;
-      }
     </style>
   </head>
   <body>
@@ -171,9 +168,10 @@
       // finding has yet comes with a count of 0, so the reader sees what else
       // it could be. A breakdown that opens shows, under each value (or those
       // it lists), the findings' counts of another property: issue types
-      // under blockers and suggestions, categories under issue types, and
-      // rule statuses under rule files. Its labels name those values, or the
-      // other breakdown's are used. A breakdown with about explains itself
+      // under blockers and suggestions (and their categories under those),
+      // categories under issue types, and rule statuses under rule files.
+      // Each level's labels name its values, or the breakdown's of the same
+      // property are used. A breakdown with about explains itself
       // under its title.
       const BREAKDOWNS = [
         {
@@ -181,7 +179,11 @@
           title: 'Severity',
           keepOrder: true,
           labels: { blocker: 'Blocker', suggestion: 'Suggestion', nit: 'Nit' },
-          opens: { key: 'concern', only: ['blocker', 'suggestion'] }
+          opens: {
+            key: 'concern',
+            only: ['blocker', 'suggestion'],
+            opens: { key: 'category' }
+          }
         },
         {
           key: 'concern',
@@ -282,6 +284,24 @@
         })
       ]
 
+      // What joins the values in a row's id, e.g. "severity:blocker › correctness".
+      const PATH = ' › '
+
+      // A row's id, and every id above it: it shows only while all are open.
+      const pathsOf = (id) => {
+        const parts = id.split(PATH)
+        return parts.map((_, index) => parts.slice(0, index + 1).join(PATH))
+      }
+
+      // Shows each opened row's rows, and hides those under a closed one.
+      const showOpened = (table) => {
+        table.querySelectorAll('tr[data-parent]').forEach((row) => {
+          row.hidden = !pathsOf(row.dataset.parent).every((id) =>
+            expanded.has(id)
+          )
+        })
+      }
+
       // A label that opens its row, to show the rows under it.
       const toggleLabel = ({ label, id, table }) => {
         const marker = el({
@@ -302,53 +322,86 @@
           else expanded.delete(id)
           marker.textContent = open ? '▾' : '▸'
           button.setAttribute('aria-expanded', String(open))
-          table.querySelectorAll(`tr[data-parent="${id}"]`).forEach((row) => {
-            row.hidden = !open
-          })
+          showOpened(table)
         }
         return button
       }
 
-      const valueRow = ({ label, count, max, toggle, className = '' }) =>
+      // A row, indented by how many rows it's under.
+      const valueRow = ({ label, count, max, depth }) =>
         el({
           tag: 'tr',
-          className: `${className} ${count ? '' : 'none-found'}`.trim(),
+          className: count ? '' : 'none-found',
           children: [
-            el({ tag: 'td', className: 'label', children: [toggle ?? label] }),
+            el({
+              tag: 'td',
+              className: 'label',
+              attrs: depth ? { style: `padding-left: ${depth * 1.2}em` } : {},
+              children: [label]
+            }),
             ...countCells({ count, max })
           ]
         })
 
-      // The rows under an opened row, most common first, hidden until it's open.
-      const subRows = ({ id, counts, labels, max }) =>
-        rowsOf({}, counts).map(([value, count]) => {
-          const row = valueRow({
-            label: labels[value] ?? value,
-            count,
-            max,
-            className: 'sub'
-          })
-          row.dataset.parent = id
-          row.hidden = !expanded.has(id)
-          return row
-        })
-
-      // Whether a value's row opens: it has findings, and its breakdown opens
+      // Whether a value's row opens: it has findings, and its level opens
       // that value (all of them, unless it lists which).
-      const opens = ({ breakdown, value, count }) =>
+      const opens = ({ level, value, count }) =>
         Boolean(
           count &&
-          breakdown.opens &&
-          (!breakdown.opens.only || breakdown.opens.only.includes(value))
+          level.opens &&
+          (!level.opens.only || level.opens.only.includes(value))
         )
 
+      // A level's readable name for a value: its own labels, or those of the
+      // breakdown of the same property.
+      const labelOf = ({ level, value }) =>
+        (level.labels ??
+          BREAKDOWNS.find(({ key }) => key === level.key)?.labels)?.[value] ??
+        value
+
+      // One level's rows, in order, and under each that opens, the next
+      // level's rows for its findings.
+      const levelRows = ({ level, counts, items, max, table, parent, depth }) =>
+        rowsOf(level, counts).flatMap(([value, count]) => {
+          const label = labelOf({ level, value })
+          const id = parent
+            ? `${parent}${PATH}${value}`
+            : `${level.key}:${value}`
+          const opening = opens({ level, value, count })
+          const row = valueRow({
+            label: opening
+              ? toggleLabel({ label, id, table })
+              : el({
+                  tag: 'span',
+                  // Lined up with the labels that open, at a level that has them.
+                  className: level.opens ? 'unopened' : '',
+                  text: label
+                }),
+            count,
+            max,
+            depth
+          })
+          if (parent) row.dataset.parent = parent
+          if (!opening) return [row]
+          const under = items.filter(
+            (item) => (item[level.key] ?? 'none') === value
+          )
+          return [
+            row,
+            ...levelRows({
+              level: level.opens,
+              counts: countsOf({ items: under, key: level.opens.key }),
+              items: under,
+              max,
+              table,
+              parent: id,
+              depth: depth + 1
+            })
+          ]
+        })
+
       const breakdownSection = ({ breakdown, counts, items }) => {
-        const rows = rowsOf(breakdown, counts)
-        const max = Math.max(...rows.map(([, count]) => count))
-        const subLabels =
-          breakdown.opens?.labels ??
-          BREAKDOWNS.find(({ key }) => key === breakdown.opens?.key)?.labels ??
-          {}
+        const max = Math.max(...Object.values(counts))
         const table = el({
           tag: 'table',
           children: [
@@ -359,39 +412,18 @@
             })
           ]
         })
-        for (const [value, count] of rows) {
-          const label = breakdown.labels?.[value] ?? value
-          const id = `${breakdown.key}:${value}`
-          const opening = opens({ breakdown, value, count })
-          table.append(
-            valueRow({
-              label,
-              count,
-              max,
-              toggle: opening
-                ? toggleLabel({ label, id, table })
-                : el({
-                    tag: 'span',
-                    // Lined up with the labels that open, in a breakdown that has them.
-                    className: breakdown.opens ? 'unopened' : '',
-                    text: label
-                  })
-            }),
-            ...(opening
-              ? subRows({
-                  id,
-                  max,
-                  labels: subLabels,
-                  counts: countsOf({
-                    items: items.filter(
-                      (item) => (item[breakdown.key] ?? 'none') === value
-                    ),
-                    key: breakdown.opens.key
-                  })
-                })
-              : [])
-          )
-        }
+        table.append(
+          ...levelRows({
+            level: breakdown,
+            counts,
+            items,
+            max,
+            table,
+            parent: null,
+            depth: 0
+          })
+        )
+        showOpened(table)
         return el({
           tag: 'section',
           children: [
