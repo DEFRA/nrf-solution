@@ -441,6 +441,19 @@ async function recordReview(reviewed) {
 }
 
 /**
+ * @param {{ job: import('./jobs.js').Job, findings: import('./types.js').Finding[], headSha: string }} reviewed - The reviewed PR's job, its findings, and the commit reviewed
+ * @returns {import('./types.js').PullRequestFindings} What the insights record of it
+ */
+const pullRequestFindings = ({ job, findings, headSha }) => ({
+  pr: job.pr,
+  messageTs: job.messageTs,
+  findings,
+  headSha,
+  openedAt: job.openedAt,
+  linesChanged: job.linesChanged
+})
+
+/**
  * Records each PR's review and findings in the reviews and findings logs.
  * Both only grow, so nothing anyone else recorded is overwritten. Best
  * effort: it only logs a failure.
@@ -462,21 +475,27 @@ async function saveInsights({ results, source }) {
           headSha,
           rulesVersion,
           source,
-          date
+          date,
+          model: config.reviewModel
         })
       )
     })
     await appendRecords({
       file: config.reviewsFile,
-      records: results.map(({ pr, findings }) =>
-        reviewRecord({
-          date,
-          ref: prRefOf(pr),
-          stage: 'pr',
-          source,
-          findings,
-          model: config.reviewModel
-        })
+      records: results.map(
+        ({ pr, findings, headSha, openedAt, linesChanged }) =>
+          reviewRecord({
+            date,
+            ref: prRefOf(pr),
+            stage: 'pr',
+            source,
+            findings,
+            model: config.reviewModel,
+            rulesVersion,
+            headSha,
+            linesChanged,
+            prOpenedAt: openedAt
+          })
       )
     })
   } catch (error) {
@@ -561,7 +580,7 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
       posted,
       alreadyRaised
     })
-    results.push({ pr: job.pr, messageTs: job.messageTs, findings, headSha })
+    results.push(pullRequestFindings({ job, findings, headSha }))
     await saveOverlaps({ pr: job.pr, headSha, findings })
   }
   await saveInsights({ results, source: 'review' })
@@ -737,6 +756,7 @@ const linkedJobDetails = ({ view, groupId, messageTs, threadTs, status }) => ({
   title: view.title,
   author: view.author,
   openedAt: view.openedAt,
+  linesChanged: view.linesChanged,
   reviews: view.reviews,
   mergeDanger: view.mergeDanger,
   messageTs,
@@ -834,6 +854,7 @@ async function refreshPullRequest({ snapshot, group }) {
       branch: view.branch,
       baseBranch: view.baseBranch,
       openedAt: view.openedAt,
+      linesChanged: view.linesChanged,
       ...(view.state === 'OPEN'
         ? reviewedChanges({ job, view })
         : closedChanges({ job, state: view.state }))
@@ -1098,7 +1119,7 @@ async function buildFollowUp(job) {
     })
   )
   await saveInsights({
-    results: [{ pr, findings, headSha }],
+    results: [pullRequestFindings({ job, findings, headSha })],
     source: 'recheck'
   })
   await saveOutcomes({

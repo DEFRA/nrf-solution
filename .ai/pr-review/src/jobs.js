@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto'
  * @property {JobStatus} status - Where it's got to
  * @property {string} [createdAt] - When the link was seen (ISO)
  * @property {string} [openedAt] - When the PR was opened on GitHub (ISO)
+ * @property {number} [linesChanged] - Lines the PR adds and removes, as GitHub last said
  * @property {string} [startedAt] - When the review started (ISO)
  * @property {string} [finishedAt] - When it finished, was skipped or expired (ISO)
  * @property {string} [headSha] - Commit reviewed

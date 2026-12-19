@@ -10,10 +10,10 @@ import {
   latestRulesAnalysis,
   missingRules,
   ruleHistory,
-  ruleSections,
   saveAnalysis,
   sinceRulesChanged
 } from '../src/rules-analysis.js'
+import { ruleSections } from '../src/rule-sections.js'
 import {
   blockerFinding,
   loggedReview,

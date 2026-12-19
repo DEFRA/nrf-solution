@@ -10,7 +10,6 @@
  * @typedef {'blocker' | 'suggestion' | 'nit'} Severity
  * @typedef {'readability' | 'maintainability' | 'correctness' | 'security' | 'accessibility' | 'performance'} Concern
  * @typedef {'javascript' | 'html' | 'styling' | 'tests' | 'python' | 'sql-migrations' | 'config-infra' | 'docs'} Area
- * @typedef {'automated-check' | 'judgement'} DetectedBy
  * @typedef {'lint' | 'rule' | 'none'} PreventableBy
  * @typedef {'covered' | 'unclear' | 'missing' | 'one-off'} RuleStatus
  */
@@ -23,7 +22,6 @@
  * @property {Concern} concern - What kind of problem it is, at heart
  * @property {boolean} ruleNotFollowed - Whether an existing rule covers it and wasn't followed
  * @property {Area} area - What kind of code it's in
- * @property {DetectedBy} detectedBy - Found by a check script or by the reviewer's judgement
  * @property {PreventableBy} preventableBy - What would stop it recurring: a lint setting, a written rule, or neither
  * @property {string} category - Short kebab-case label, e.g. test-fixtures
  * @property {string | null} rule - Rule file and heading that covers it, e.g. "tests.md > Fixtures"
@@ -57,6 +55,8 @@
  * @property {string} [messageTs] - The Slack message that linked it
  * @property {Finding[]} findings - Its findings from a group review
  * @property {string} [headSha] - The commit reviewed
+ * @property {string} [openedAt] - When the PR was opened (ISO)
+ * @property {number} [linesChanged] - Lines the PR adds and removes
  */
 
 /**

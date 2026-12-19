@@ -37,7 +37,6 @@ export const FINDING_PROPERTIES = {
       'docs'
     ]
   },
-  detectedBy: { enum: ['automated-check', 'judgement'] },
   preventableBy: { enum: ['lint', 'rule', 'none'] },
   category: { type: 'string' },
   rule: { type: ['string', 'null'] },
@@ -54,7 +53,6 @@ export const BREAKDOWN_KEYS = [
   'concern',
   'area',
   'preventableBy',
-  'detectedBy',
   'stage'
 ]
 
@@ -97,6 +95,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  * @property {string | null} rulesVersion - Hash of the rules the review read
  * @property {FindingSource} source - Which run found it
  * @property {string | null} ruleFile - The rule's file, e.g. tests.md
+ * @property {string} [model] - The model the review ran on, e.g. opus
  */
 
 /**
@@ -122,6 +121,14 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  * @property {number | null} findings - How many findings it recorded, or null for a migrated review
  * @property {string} [model] - The model it ran on, e.g. opus or sonnet, to compare what each finds; missing for reviews recorded before it was
  * @property {string} [effort] - The effort it ran at, e.g. low, if one was set
+ * @property {string | null} [rulesVersion] - Hash of the rules it read (see rulesVersionOf), so reviews can be compared across rule changes however they were made
+ * @property {string} [headSha] - The commit reviewed
+ * @property {number} [linesChanged] - Lines the PR or branch adds and removes, to compare reviews of different sizes
+ * @property {string} [prOpenedAt] - When the PR was opened (ISO), to tell code written before a rule change from code written after
+ */
+
+/**
+ * @typedef {Pick<ReviewRecord, 'model' | 'effort' | 'rulesVersion' | 'headSha' | 'linesChanged' | 'prOpenedAt'>} ReviewContext - What a review record notes about how and what it reviewed, where known
  */
 
 /**
@@ -132,7 +139,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
  */
 
 /**
- * @param {Omit<ReviewRecord, 'findings'> & { findings: unknown[] }} review - The review, with the findings it recorded
+ * @param {Omit<ReviewRecord, 'findings'> & { findings: unknown[] }} review - The review, with the findings it recorded; context it wasn't told is left out
  * @returns {ReviewRecord} Its line in the reviews log
  */
 export const reviewRecord = ({
@@ -141,16 +148,18 @@ export const reviewRecord = ({
   stage,
   source,
   findings,
-  model,
-  effort
+  ...context
 }) => ({
   date,
   ref,
   stage,
   source,
   findings: findings.length,
-  ...(model && { model }),
-  ...(effort && { effort })
+  ...Object.fromEntries(
+    Object.entries(context).filter(
+      ([, value]) => value !== undefined && value !== null && value !== ''
+    )
+  )
 })
 
 /**
@@ -333,12 +342,15 @@ export const findingIdOf = (body) => body.match(FINDING_MARKER)?.[1] ?? null
 
 /**
  * @param {string | null} rule - e.g. "tests.md > Fixtures"
- * @returns {string | null} Its file, e.g. tests.md
+ * @returns {string | null} Its file, e.g. tests.md, without the folder a review may name it with; null if it cites something other than a rules file, such as a lint setting
  */
-export const ruleFileOf = (rule) => rule?.split('>')[0].trim() || null
+export const ruleFileOf = (rule) => {
+  const file = rule?.split('>')[0].trim().split(/[\s/]/).at(-1)
+  return file?.endsWith('.md') ? file : null
+}
 
 /**
- * @param {{ findings: import('./types.js').Finding[], ref: string, stage: Stage, headSha: string, rulesVersion: string | null, source: FindingSource, date: string }} found - The findings, the PR or branch and stage they were found at, the commit and rules reviewed, which run found them, and the date
+ * @param {{ findings: import('./types.js').Finding[], ref: string, stage: Stage, headSha: string, rulesVersion: string | null, source: FindingSource, date: string, model?: string }} found - The findings, the PR or branch and stage they were found at, the commit and rules reviewed, which run found them, the date, and the model the review ran on
  * @returns {FindingRecord[]} Them as insights records
  */
 export const findingRecords = ({
@@ -348,7 +360,8 @@ export const findingRecords = ({
   headSha,
   rulesVersion,
   source,
-  date
+  date,
+  model
 }) =>
   withIds(findings).map(({ comment, startLine, pr, id, ...finding }) => ({
     id,
@@ -359,7 +372,8 @@ export const findingRecords = ({
     rulesVersion,
     source,
     ...finding,
-    ruleFile: ruleFileOf(finding.rule)
+    ruleFile: ruleFileOf(finding.rule),
+    ...(model && { model })
   }))
 
 /**

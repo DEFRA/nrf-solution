@@ -8,7 +8,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - **Review** runs the `review-nrf-code` skill. Linked or `Depends-On:` PRs are reviewed together.
   - Findings are posted as one GitHub review of 🤖 comments, never an approval. Points already raised are skipped.
   - **Auto-review** reviews and posts without asking.
-- **Follow-ups:** after new commits or replies to its comments, it checks only what's new, resolves fixed threads and replies on the rest.
+- **Follow-ups:** after new commits or replies to its comments, it resolves fixed threads and replies on the rest. It reads the whole PR, focusing on the new commits and what they break elsewhere, and reviews the whole PR afresh when they rework much of it. It never raises what its open threads already cover.
 - **Slack reactions:**
   - 👀 reviewing, 💬 comments, ❌ failed, nothing if there's nothing to raise.
   - ✅ once every linked PR is approved and no reviewer still has comments open.
@@ -28,7 +28,9 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - Keeps PRs up to date with main: merges (never rebases or force-pushes), with Claude resolving conflicts.
   - Notifies you when a PR is approved, and when it's ready to merge: approved, no comments waiting, checks passed.
 - **Missed links:** at startup it rescans the channel (up to a week). Every 15 minutes it also finds your team's open PRs on GitHub.
-- **Insights:** each finding is classified (severity, concern, area, rule broken, preventable by lint or a rule) and logged in `insights/`. Each review also records the model it ran on (and its effort, if set), to compare what each model finds.
+- **Insights:** each finding is classified (severity, issue type and category, area, rule broken, preventable by lint, a rule or neither) and logged in `insights/`. Each review also records the model it ran on (and its effort, if set), the commit, the lines it changed, and a hash of the rules it read (`rulesVersion`).
+  - The Insights page filters everything by stage first (while coding, in PR reviews, or both), then by repo, model and dates. Click a row to list its findings.
+  - **Effect of rule changes** compares findings under each rules version with the reviews under earlier ones, per review and per 100 lines changed, at each stage and for each rule the version changed. It works however the rules changed (an applied analysis, by hand, or in a PR): the hash names the version, and git history the commit and the rules that changed. PR reviews of PRs opened before a version are left out. Reviews while coding show most directly whether the coding agent follows the rules.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
   - The `review-nrf-code` skill logs its findings there too. See [How findings are counted](#how-findings-are-counted).
   - When a teammate's agent has already reviewed the same commit, the two reviews' blockers are compared (`insights/overlaps.jsonl`). The Insights page shows how many only one review caught, to judge whether more than one AI review is worth it. The earlier review counts only what it posted, after leaving out points already raised, so the share is an upper bound.
@@ -63,7 +65,7 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
    ```
 
    - Pull main first to include teammates' findings.
-   - The analysis weighs findings since each rule last changed, so it can tell which changes worked, and proposes cuts too.
+   - The analysis weighs findings since each rule last changed and the effect of the latest rules version, so it can tell which changes worked. It aims for rules that make the coding agent leave fewer problems, and proposes cuts too.
    - Applying needs `.ai/rules/` clean and matching main. It edits the rules, and turns on lint settings in each clean submodule on latest main, fixing the code they flag.
    - Review with `git diff`, then commit `.ai/rules/` and `insights/` together. Raise a PR for each submodule's lint changes.
    - If it fails part way: `git restore .ai/rules` (and `git restore .` in changed submodules), then apply again.
@@ -83,4 +85,4 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
 - **Claude runs:** headless `claude -p` runs on your Claude Code login (your plan's allowance), with a tool allowlist, and no Slack tokens or Anthropic API key, so nothing is billed to an API account. The page shows the tokens they used in the last 5 hours. Reviews are read-only. Addressing comments can edit and commit in the PR's repo only, and only acts on comments from people with write access. The bridge does all posting and pushing itself, never forced.
 - **GitHub:** every tracked PR is read in one GraphQL query every 5 seconds, slowing down to stay within half your hourly API allowance.
 - **State:** jobs are kept in memory. Reviews are saved in `~/.cache/nrf-pr-review/reports/`, the page's settings in `settings.json` and token counts in `usage.jsonl` there, so the bridge starts as you left it.
-- **Review page:** served on 127.0.0.1 only. Its settings are kept by the bridge, not the browser. API calls need the page's token and its own origin. Its Insights page (`/insights`) counts the findings by each classification and category, with what authors did about them, and says when the rules are next due an update.
+- **Review page:** served on 127.0.0.1 only. Its settings are kept by the bridge, not the browser. API calls need the page's token and its own origin. Its Insights page (`/insights`) breaks the findings down, shows how they changed with the rules, and says when the rules are next due an update.

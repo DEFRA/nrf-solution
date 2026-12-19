@@ -60,7 +60,6 @@ export const blockerFinding = {
   concern: 'correctness',
   ruleNotFollowed: true,
   area: 'javascript',
-  detectedBy: 'judgement',
   preventableBy: 'rule',
   category: 'error-logging',
   rule: `${rulesFile} > Logging`,
@@ -79,7 +78,6 @@ export const suggestionFinding = {
   concern: 'readability',
   ruleNotFollowed: false,
   area: 'tests',
-  detectedBy: 'judgement',
   preventableBy: 'rule',
   category: 'test-naming',
   rule: null,
@@ -98,7 +96,6 @@ export const nitFinding = {
   concern: 'readability',
   ruleNotFollowed: false,
   area: 'javascript',
-  detectedBy: 'judgement',
   preventableBy: 'lint',
   category: 'import-order',
   rule: null,
@@ -155,7 +152,7 @@ export const nextDay = '2026-12-17'
 
 /**
  * What one review adds to the findings and reviews logs.
- * @param {{ ref?: string | null, stage?: import('../src/insights.js').Stage, source?: import('../src/insights.js').FindingSource, findings: import('../src/types.js').Finding[], date?: string }} review - Where and when it ran, which run it was, and what it found
+ * @param {{ ref?: string | null, stage?: import('../src/insights.js').Stage, source?: import('../src/insights.js').FindingSource, findings: import('../src/types.js').Finding[], date?: string, rulesVersion?: string | null } & import('../src/insights.js').ReviewContext} review - Where and when it ran, which run it was, what it found, the rules it read, and what else its record notes
  * @returns {import('../src/insights.js').InsightLogs} Its lines in each log
  */
 export const loggedReview = ({
@@ -163,18 +160,32 @@ export const loggedReview = ({
   stage = 'pr',
   source = 'review',
   findings,
-  date = reviewDate
+  date = reviewDate,
+  rulesVersion = null,
+  headSha: reviewed = headSha,
+  ...context
 }) => ({
   findings: findingRecords({
     findings,
     ref,
     stage,
-    headSha,
-    rulesVersion: null,
+    headSha: reviewed,
+    rulesVersion,
     source,
     date
   }),
-  reviews: [reviewRecord({ date, ref, stage, source, findings })]
+  reviews: [
+    reviewRecord({
+      date,
+      ref,
+      stage,
+      source,
+      findings,
+      rulesVersion,
+      headSha: reviewed,
+      ...context
+    })
+  ]
 })
 
 /**

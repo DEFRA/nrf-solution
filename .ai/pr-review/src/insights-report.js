@@ -1,57 +1,138 @@
 import { config } from './config.js'
+import { filterOptions, filterRecords, repoOf } from './insights-filters.js'
 import { readRecords, summariseInsights } from './insights.js'
 import { overlapSummary } from './overlap.js'
-import { currentPatterns } from './patterns.js'
+import { isPrReview } from './patterns.js'
 import { currentFindings } from './rule-renames.js'
-import { rulesEffect } from './rules-effect.js'
 import { currentRulesRunStatus, readLastRulesRun } from './rules-run.js'
+import { measureRulesVersion } from './rules-versions.js'
 import { createUnpulledCounter } from './unpulled.js'
 
 /**
- * What the review page's Insights shows: what kinds of problem reviews find,
- * how many reviews that's from, when the rules are next due an update, and
- * how findings changed after the last applied changes, and whether agent
- * reviews of the same commit caught the same blockers. It's all from this
- * checkout's logs; unpulled counts the reviews on main not pulled yet.
- * @typedef {import('./insights.js').InsightsSummary & { reviews: number, codingReviews: number, rulesRun: import('./rules-run.js').RulesRunStatus, effect: import('./rules-effect.js').RulesEffect | null, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ * A finding as the Insights page lists it when you open one of its rows.
+ * @typedef {Pick<import('./insights.js').FindingRecord, 'id' | 'date' | 'stage' | 'ref' | 'file' | 'line' | 'severity' | 'concern' | 'category' | 'preventableBy' | 'rule' | 'ruleFile' | 'summary'> & { repo: string | null }} ListedFinding
  */
 
 /**
- * @param {{ patterns: import('./patterns.js').Patterns, findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], rulesRun: import('./rules-run.js').RulesRunStatus, lastRun: import('./rules-run.js').RulesRunSnapshot | null, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - The collated patterns, every finding, review and outcome recorded, when the rules are next due an update, the last applied changes, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
+ * What the Insights page shows, for the filters it asks for: what kinds of
+ * problem reviews find and how many reviews that's from, each finding to
+ * list, how findings changed with a rules version, when the rules are next
+ * due an update, whether agent reviews of the same commit caught the same
+ * blockers, and how many reviews on main aren't pulled yet.
+ * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, reviews: number, codingReviews: number, categoriesByConcern: Record<string, Record<string, number>>, items: ListedFinding[], versions: import('./rules-versions.js').RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ */
+
+/**
+ * Each issue type's findings by category. A category can come under more
+ * than one type, as each finding's type is judged on its own.
+ * @param {import('./insights.js').LoggedFinding[]} findings - The findings
+ * @returns {Record<string, Record<string, number>>} The counts, by type and then category
+ */
+export function categoriesByConcern(findings) {
+  const counts = {}
+  for (const { concern, category } of findings) {
+    counts[concern] ??= {}
+    counts[concern][category] = (counts[concern][category] ?? 0) + 1
+  }
+  return counts
+}
+
+/**
+ * @param {import('./insights.js').LoggedFinding} finding - A finding
+ * @returns {ListedFinding} What the page lists of it
+ */
+const listed = ({
+  id,
+  date,
+  stage,
+  ref,
+  file,
+  line,
+  severity,
+  concern,
+  category,
+  preventableBy,
+  rule,
+  ruleFile,
+  summary
+}) => ({
+  id,
+  date,
+  stage,
+  ref,
+  repo: repoOf(ref),
+  file,
+  line,
+  severity,
+  concern,
+  category,
+  preventableBy,
+  rule,
+  ruleFile,
+  summary
+})
+
+/**
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, measured: { timeline: import('./rules-versions.js').RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null }, rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, the rules version measured (from the findings and reviews the filters keep at both stages), when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
  * @returns {InsightsReport} The report
  */
-export const insightsReport = ({
-  patterns,
+export function insightsReport({
   findings,
   reviews,
   outcomes,
+  filters,
+  measured,
   rulesRun,
-  lastRun,
   overlaps = [],
   unpulled
-}) => ({
-  reviews: patterns.reviews,
-  codingReviews: patterns.codingReviews,
-  ...summariseInsights({ findings, outcomes }),
-  rulesRun,
-  effect: rulesEffect({ findings, reviews, lastRun }),
-  overlap: overlapSummary(overlaps),
-  unpulled
-})
+}) {
+  const shown = filterRecords({ findings, reviews, filters })
+  return {
+    filters,
+    options: filterOptions({ findings, reviews }),
+    reviews: shown.reviews.filter(isPrReview).length,
+    codingReviews: shown.reviews.filter(({ stage }) => stage === 'coding')
+      .length,
+    ...summariseInsights({ findings: shown.findings, outcomes }),
+    categoriesByConcern: categoriesByConcern(shown.findings),
+    items: shown.findings.map(listed),
+    versions: measured.timeline,
+    effect: measured.effect,
+    rulesRun,
+    overlap: overlapSummary(overlaps),
+    unpulled
+  }
+}
 
 const countUnpulled = createUnpulledCounter()
 
 /**
+ * @param {import('./insights-filters.js').InsightsFilters} filters - What to show
  * @returns {Promise<InsightsReport>} The report, from the insights saved now
  */
-export const currentInsightsReport = async () =>
-  insightsReport({
-    patterns: await currentPatterns(),
-    findings: await currentFindings(),
-    reviews: await readRecords(config.reviewsFile),
+export async function currentInsightsReport(filters) {
+  const findings = await currentFindings()
+  const reviews = await readRecords(config.reviewsFile)
+  // Both stages, as the comparison shows each; the page hides the other
+  // stage's rows when one is chosen.
+  const bothStages = filterRecords({
+    findings,
+    reviews,
+    filters: { ...filters, stage: 'all' }
+  })
+  return insightsReport({
+    findings,
+    reviews,
     outcomes: await readRecords(config.outcomesFile),
+    filters,
+    measured: await measureRulesVersion({
+      ...bothStages,
+      cwd: config.solutionDir,
+      requested: filters.rulesVersion,
+      lastRun: await readLastRulesRun(config.lastRulesRunFile)
+    }),
     rulesRun: await currentRulesRunStatus(),
-    lastRun: await readLastRulesRun(config.lastRulesRunFile),
     overlaps: await readRecords(config.overlapsFile),
     unpulled: await countUnpulled()
   })
+}

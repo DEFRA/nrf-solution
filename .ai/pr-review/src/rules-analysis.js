@@ -8,8 +8,9 @@ import { localDateOf, readRecords, summariseInsights } from './insights.js'
 import { collatePatterns } from './patterns.js'
 import { loadPrompt } from './prompt.js'
 import { currentFindings } from './rule-renames.js'
-import { rulesEffect } from './rules-effect.js'
+import { readRuleSections } from './rule-sections.js'
 import { readLastRulesRun, rulesRunSnapshot } from './rules-run.js'
+import { measureRulesVersion } from './rules-versions.js'
 import { run } from './run.js'
 
 export const RULES_PATH = join('.ai', 'rules')
@@ -59,72 +60,12 @@ const ANALYSIS_SCHEMA = {
  */
 
 /**
- * A heading in a rules file, with the lines its section covers.
- * @typedef {object} RuleSection
- * @property {string} file - The rules file, e.g. tests.md
- * @property {number} start - The heading's line, from 1
- * @property {number} end - The section's last line, before the next heading at the same level or higher
- */
-
-/**
  * @param {string} rule - A rule as findings cite it, e.g. "tests.md > Fixtures"
  * @returns {string} The key its section is found by: the file and the last heading
  */
 const sectionKeyOf = (rule) => {
   const [file, ...headings] = rule.split('>').map((part) => part.trim())
   return `${file} > ${headings.at(-1) ?? ''}`
-}
-
-/**
- * Finds every heading in some rules files, skipping lines in code blocks.
- * @param {Array<{ file: string, text: string }>} files - Each rules file's name and contents
- * @returns {Map<string, RuleSection>} Each heading's section, by file and heading, e.g. "tests.md > Fixtures"
- */
-export function ruleSections(files) {
-  const sections = new Map()
-  for (const { file, text } of files) {
-    const lines = text.split('\n')
-    const headings = []
-    let inCode = false
-    lines.forEach((line, index) => {
-      if (line.startsWith('```')) inCode = !inCode
-      const heading = !inCode && /^(#+)\s+(.+?)\s*$/.exec(line)
-      if (heading) {
-        headings.push({
-          level: heading[1].length,
-          text: heading[2],
-          line: index + 1
-        })
-      }
-    })
-    headings.forEach((heading, index) => {
-      const next = headings
-        .slice(index + 1)
-        .find(({ level }) => level <= heading.level)
-      sections.set(`${file} > ${heading.text}`, {
-        file,
-        start: heading.line,
-        end: next ? next.line - 1 : lines.length
-      })
-    })
-  }
-  return sections
-}
-
-/**
- * @param {string} rulesDir - The rules folder
- * @returns {Promise<Map<string, RuleSection>>} Every heading's section in its markdown files
- */
-export async function readRuleSections(rulesDir) {
-  const names = (await readdir(rulesDir)).filter((name) => name.endsWith('.md'))
-  return ruleSections(
-    await Promise.all(
-      names.map(async (file) => ({
-        file,
-        text: await readFile(join(rulesDir, file), 'utf8')
-      }))
-    )
-  )
 }
 
 /**
@@ -138,7 +79,7 @@ const citedRules = (findings) => [
 /**
  * Rules findings cite that no heading matches any more: renamed or moved by
  * hand, without a rename saved.
- * @param {{ findings: import('./insights.js').LoggedFinding[], sections: Map<string, RuleSection> }} check - The findings, each citing its rule where it is now, and the rules' headings
+ * @param {{ findings: import('./insights.js').LoggedFinding[], sections: Map<string, import('./rule-sections.js').RuleSection> }} check - The findings, each citing its rule where it is now, and the rules' headings
  * @returns {Array<{ rule: string, findings: number }>} Each missing rule, with how many findings cite it
  */
 export function missingRules({ findings, sections }) {
@@ -243,7 +184,7 @@ const rulesLastChangedIn = async ({ cwd }) =>
   ).trim() || null
 
 /**
- * @param {{ section: RuleSection, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'> }} lookup - The rule's section, the nrf-solution checkout to look in, and where to say if git can't tell
+ * @param {{ section: import('./rule-sections.js').RuleSection, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'> }} lookup - The rule's section, the nrf-solution checkout to look in, and where to say if git can't tell
  * @returns {Promise<string | null>} When the section's lines last changed (YYYY-MM-DD), or null if git can't tell
  */
 async function sectionLastChanged({ section, cwd, logger }) {
@@ -321,7 +262,7 @@ const rulesChangesSince = async ({ lastRun, cwd }) =>
     : ''
 
 /**
- * @param {{ findings: import('./insights.js').LoggedFinding[], sections: Map<string, RuleSection>, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'> }} lookup - The findings, the rules' headings, the checkout of main, and where to say if git can't tell
+ * @param {{ findings: import('./insights.js').LoggedFinding[], sections: Map<string, import('./rule-sections.js').RuleSection>, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'> }} lookup - The findings, the rules' headings, the checkout of main, and where to say if git can't tell
  * @returns {Promise<Map<string, string | null>>} When each rule the findings cite last changed (YYYY-MM-DD), or null if its heading or history can't be found
  */
 async function ruleChangeDates({ findings, sections, cwd, logger }) {
@@ -442,9 +383,16 @@ async function analysisPrompt({ insights, cwd, logger, onStep }) {
       rulesChanges: (await rulesChangesSince({ lastRun, cwd })) || 'none',
       ruleHistory: toJson(ruleHistory({ findings, lastChanged })),
       missingRules: toJson(missingRules({ findings, sections })),
-      effect: lastRun
-        ? toJson(rulesEffect({ findings, reviews, lastRun }))
-        : 'null (no changes applied yet)'
+      effect: toJson(
+        (
+          await measureRulesVersion({
+            findings,
+            reviews,
+            cwd: config.solutionDir,
+            lastRun
+          })
+        ).effect
+      )
     }
   })
 }

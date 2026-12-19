@@ -21,7 +21,6 @@ const blockerBreakdown = {
   concern: { correctness: 1 },
   area: { javascript: 1 },
   preventableBy: { rule: 1 },
-  detectedBy: { judgement: 1 },
   stage: { pr: 1 },
   ruleNotFollowed: 1
 }
@@ -67,7 +66,6 @@ describe('collatePatterns', () => {
       concern: { correctness: 1, readability: 1 },
       area: { javascript: 1, tests: 1 },
       preventableBy: { rule: 2 },
-      detectedBy: { judgement: 2 },
       stage: { pr: 2 },
       ruleNotFollowed: 1
     })
