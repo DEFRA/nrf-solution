@@ -210,12 +210,6 @@
           </select>
         </label>
         <label>
-          Model
-          <select id="filter-model">
-            <option value="">All</option>
-          </select>
-        </label>
-        <label>
           From
           <input id="filter-from" type="date" />
         </label>
@@ -327,19 +321,26 @@
       }
 
       // The filters, as the page's query holds them, so a link or reload
-      // keeps them.
+      // keeps them. Every review runs on Opus for now, so the page has no
+      // model filter, and ignores one in an old link.
       const filters = Object.fromEntries(new URLSearchParams(location.search))
+      delete filters.model
       filters.stage ??= 'all'
 
-      const setFilter = (name, value) => {
-        if (value) filters[name] = value
-        else delete filters[name]
+      // The filters as a query, e.g. "?stage=coding", leaving out the default stage.
+      const queryOf = () => {
         const query = new URLSearchParams(
           Object.entries(filters).filter(
             ([key, v]) => !(key === 'stage' && v === 'all')
           )
         ).toString()
-        history.replaceState(null, '', query ? `?${query}` : location.pathname)
+        return query ? `?${query}` : ''
+      }
+
+      const setFilter = (name, value) => {
+        if (value) filters[name] = value
+        else delete filters[name]
+        history.replaceState(null, '', queryOf() || location.pathname)
         load()
       }
 
@@ -602,12 +603,6 @@
           values: options.repos,
           selected: report.filters.repo
         })
-        setOptions({
-          select: document.getElementById('filter-model'),
-          values: options.models,
-          labels: { unknown: 'Not recorded' },
-          selected: report.filters.model
-        })
         for (const name of ['from', 'to']) {
           const input = document.getElementById(`filter-${name}`)
           input.min = options.dates.first ?? ''
@@ -672,7 +667,7 @@
       document.querySelectorAll('.stage-filter button').forEach((button) => {
         button.onclick = () => setFilter('stage', button.dataset.stage)
       })
-      for (const name of ['repo', 'model', 'from', 'to']) {
+      for (const name of ['repo', 'from', 'to']) {
         document.getElementById(`filter-${name}`).onchange = (event) =>
           setFilter(name, event.target.value)
       }
@@ -896,7 +891,7 @@
         let response
         try {
           response = await api({
-            path: `/api/insights${location.search}`
+            path: `/api/insights${queryOf()}`
           })
         } catch (error) {
           console.error('Insights request failed', error)
