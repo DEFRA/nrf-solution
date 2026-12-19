@@ -14,7 +14,6 @@ import {
 } from './fixtures.js'
 
 const rulesRun = { due: false, message: 'Not due yet.' }
-const measured = { timeline: [], effect: null }
 
 /**
  * @param {Partial<Parameters<typeof insightsReport>[0]>} insights - What to change from no findings, reviews or comparisons, for both stages
@@ -26,7 +25,7 @@ const reportOf = (insights) =>
     reviews: [],
     outcomes: [],
     filters: { stage: 'all' },
-    measured,
+    ruleChanges: [],
     rulesRun,
     unpulled: null,
     ...insights
@@ -55,6 +54,10 @@ describe('insightsReport', () => {
     assert.equal(report.items[0].category, blockerFinding.category)
     assert.equal(report.rulesRun, rulesRun)
     assert.deepEqual(report.options.repos, ['nrf-frontend'])
+    assert.deepEqual(
+      report.trend.points.map(({ reviews }) => reviews),
+      [2]
+    )
   })
 
   it('shows only the stage asked for, and how many findings each stage has', () => {

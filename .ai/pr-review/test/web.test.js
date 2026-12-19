@@ -172,6 +172,13 @@ describe('startWebServer', () => {
     assert.match(script.headers.get('content-type'), /text\/javascript/)
   })
 
+  it('serves Chart.js for the Insights page', async () => {
+    const chart = await fetch(`${base}/chart.js`)
+
+    assert.equal(chart.status, 200)
+    assert.match(chart.headers.get('content-type'), /text\/javascript/)
+  })
+
   it('serves the Improve rules page and the rule recommendations report it links to, with the same token', async () => {
     const improvePage = await (await fetch(`${base}/improve-rules`)).text()
     const reportPage = await (await fetch(`${base}/rules-report`)).text()

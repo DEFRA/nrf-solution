@@ -14,6 +14,7 @@
     "format": "../../frontend/node_modules/.bin/prettier --config ../../frontend/.prettierrc.js --write src test web scripts eslint-rules eslint.config.js"
   },
   "dependencies": {
-    "@slack/bolt": "^5.2.1"
+    "@slack/bolt": "^5.2.1",
+    "chart.js": "^4.6.3"
   }
 }
