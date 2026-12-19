@@ -2,10 +2,10 @@
 // to add, reword, merge, trim or drop, and the renames those make. Runs a
 // headless Claude Code session in the workspace's checkout of main (latest
 // rules), over the findings on main and in this checkout. Prints the report
-// and saves it in the cache for the Insights page.
+// and saves it in the cache for the Improve rules page.
 //
-// Run it with --apply (or press "Apply recommended changes" on the Insights
-// page) to have the model make the latest analysis's proposals: the rules in
+// Run it with --apply (or press "Apply recommended changes" on the Improve
+// rules page) to have the model make the latest analysis's proposals: the rules in
 // this checkout's .ai/rules, and lint settings (fixing the code they flag) in
 // each submodule with nothing uncommitted. It then records the analysis as
 // applied: saves the snapshot the next analysis compares with, restarts the
@@ -14,7 +14,7 @@
 // .ai/pr-review/insights, and raise a PR for each submodule it changed.
 //
 // Run it every 15 or so PR reviews, or every two weeks, whichever comes
-// later; npm run insights and the Insights page say when it's due. Don't run
+// later; npm run insights and the Improve rules page say when it's due. Don't run
 // it while the bridge is reviewing: both use the workspace.
 //
 // Usage: npm run update-rules [-- --apply] (in .ai/pr-review)

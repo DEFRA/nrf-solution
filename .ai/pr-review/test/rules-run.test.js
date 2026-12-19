@@ -36,7 +36,7 @@ describe('rulesRunStatus', () => {
     assert.equal(status.daysSince, 15)
     assert.match(
       status.message,
-      /time to analyse the findings for rule changes, on the Insights page or with `npm run update-rules` in `.ai\/pr-review`/
+      /time to analyse the findings for rule changes, on the Improve rules page or with `npm run update-rules` in `.ai\/pr-review`/
     )
   })
 

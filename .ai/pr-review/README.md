@@ -56,11 +56,11 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
    npm start   # the bridge and review page
    ```
 
-3. Every 15 or so reviews, or two weeks, analyse the findings for rule changes. The Insights page says when it's due.
+3. Every 15 or so reviews, or two weeks, analyse the findings for rule changes. The Improve rules page says when it's due.
 
    ```sh
    npm run insights                # findings by classification and outcome
-   npm run update-rules            # proposes rule changes (or the Insights page button)
+   npm run update-rules            # proposes rule changes (or the Improve rules page button)
    npm run update-rules -- --apply # makes them (or **Apply recommended changes**)
    ```
 
@@ -85,4 +85,4 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
 - **Claude runs:** headless `claude -p` runs on your Claude Code login (your plan's allowance), with a tool allowlist, and no Slack tokens or Anthropic API key, so nothing is billed to an API account. The page shows the tokens they used in the last 5 hours. Reviews are read-only. Addressing comments can edit and commit in the PR's repo only, and only acts on comments from people with write access. The bridge does all posting and pushing itself, never forced.
 - **GitHub:** every tracked PR is read in one GraphQL query every 5 seconds, slowing down to stay within half your hourly API allowance.
 - **State:** jobs are kept in memory. Reviews are saved in `~/.cache/nrf-pr-review/reports/`, the page's settings in `settings.json` and token counts in `usage.jsonl` there, so the bridge starts as you left it.
-- **Review page:** served on 127.0.0.1 only. Its settings are kept by the bridge, not the browser. API calls need the page's token and its own origin. Its Insights page (`/insights`) breaks the findings down, shows how they changed with the rules, and says when the rules are next due an update.
+- **Review page:** served on 127.0.0.1 only. Its settings are kept by the bridge, not the browser. API calls need the page's token and its own origin. Its Insights page (`/insights`) breaks the findings down and shows how they changed with the rules. Its Improve rules page (`/improve-rules`) says when the rules are next due an update, analyses the findings for rule changes and applies them.

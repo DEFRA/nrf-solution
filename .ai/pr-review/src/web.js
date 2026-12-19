@@ -451,13 +451,14 @@ function send({ response, status, body, type = 'application/json' }) {
  * Where each page comes from. Pages and their assets are read from disk on
  * each request, so an edit to one shows on the next reload, without
  * restarting the bridge.
- * @param {{ pageFile: string, insightsPageFile: string }} pages - The review and Insights pages' templates
+ * @param {{ pageFile: string, insightsPageFile: string }} pages - The review and Insights pages' templates (the others are always the same)
  * @returns {Map<string, string>} Each page's template, by its path
  */
 function pageFiles({ pageFile, insightsPageFile }) {
   return new Map([
     ['/', pageFile],
     ['/insights', insightsPageFile],
+    ['/improve-rules', IMPROVE_RULES_PAGE_FILE],
     ['/rules-report', RULES_REPORT_PAGE_FILE]
   ])
 }
@@ -473,7 +474,15 @@ export const INSIGHTS_PAGE_FILE = join(
   'insights.html'
 )
 
-/** The rule recommendations report, linked from the Insights page. */
+/** The Improve rules page: analysing the findings for rule changes, and applying them. */
+const IMPROVE_RULES_PAGE_FILE = join(
+  import.meta.dirname,
+  '..',
+  'web',
+  'improve-rules.html'
+)
+
+/** The rule recommendations report, linked from the Improve rules page. */
 const RULES_REPORT_PAGE_FILE = join(
   import.meta.dirname,
   '..',

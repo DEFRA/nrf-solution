@@ -96,7 +96,7 @@ export function rulesRunStatus({
     reviewsSince,
     daysSince,
     message: due
-      ? `${since}: time to analyse the findings for rule changes, on the Insights page or with \`npm run update-rules\` in \`.ai/pr-review\`.`
+      ? `${since}: time to analyse the findings for rule changes, on the Improve rules page or with \`npm run update-rules\` in \`.ai/pr-review\`.`
       : `${since}: next rule update after ${describeWait({ reviewsLeft, daysLeft })}.`
   }
 }

@@ -35,7 +35,7 @@ export function unpulledCount({ main, local }) {
 
 /**
  * Counts the reviews merged to main that this checkout hasn't pulled, so the
- * Insights page can say to pull before analysing. It reads origin's main in
+ * Improve rules page can say to pull before analysing. It reads origin's main in
  * this checkout, fetching it at most every FETCH_MAX_AGE_MS.
  * @param {{ cwd?: string, git?: typeof run, now?: () => number }} [options] - The checkout, how to run git, and the clock
  * @returns {() => Promise<number | null>} What counts them; null if main can't be read
