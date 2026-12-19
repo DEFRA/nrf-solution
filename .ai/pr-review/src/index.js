@@ -20,6 +20,7 @@ import { fetchPullRequests, nextCheckDelay } from './github-batch.js'
 import {
   appendRecords,
   findingRecords,
+  isProductionRef,
   localDateOf,
   outcomeRecords,
   repeatRecords,
@@ -454,13 +455,15 @@ const pullRequestFindings = ({ job, findings, headSha }) => ({
 })
 
 /**
- * Records each PR's review and findings in the reviews and findings logs.
- * Both only grow, so nothing anyone else recorded is overwritten. Best
- * effort: it only logs a failure.
+ * Records each PR's review and findings in the reviews and findings logs,
+ * but not a tooling repo's (see isProductionRef). Both only grow, so nothing
+ * anyone else recorded is overwritten. Best effort: it only logs a failure.
  * @param {{ results: import('./types.js').PullRequestFindings[], source: import('./insights.js').FindingSource }} found - Each PR's findings and commit, and which run found them
  */
-async function saveInsights({ results, source }) {
+async function saveInsights({ results: all, source }) {
   const date = localDateOf(new Date())
+  const results = all.filter(({ pr }) => isProductionRef(prRefOf(pr)))
+  if (results.length === 0) return
   try {
     const rulesVersion = await rulesVersionOf(
       join(config.workspaceDir, '.ai', 'rules')
@@ -544,6 +547,7 @@ async function saveOverlaps({ pr, headSha, findings }) {
  * @param {Parameters<typeof outcomeRecords>[0]} check - The check's decisions, the threads, the PR and the date
  */
 async function saveOutcomes(check) {
+  if (!isProductionRef(prRefOf(check.pr))) return
   try {
     await appendRecords({
       file: config.outcomesFile,

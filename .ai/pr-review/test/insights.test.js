@@ -9,6 +9,7 @@ import {
   findingMarker,
   findingRecords,
   invalidFields,
+  isProductionRef,
   localDateOf,
   outcomeRecords,
   readRecords,
@@ -456,5 +457,14 @@ describe('ruleFileOf', () => {
   it('gives none for a lint setting, or no rule', () => {
     assert.equal(ruleFileOf('lint: no-unused-vars'), null)
     assert.equal(ruleFileOf(null), null)
+  })
+})
+
+describe('isProductionRef', () => {
+  it("counts a product repo's PRs and branches, but not the tooling repo's", () => {
+    assert.equal(isProductionRef(prRef), true)
+    assert.equal(isProductionRef(branchRef), true)
+    assert.equal(isProductionRef('nrf-solution#180'), false)
+    assert.equal(isProductionRef('nrf-solution@pr-review-dashboard'), false)
   })
 })

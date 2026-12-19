@@ -28,6 +28,7 @@ import { config } from '../src/config.js'
 import {
   appendRecords,
   findingRecords,
+  isProductionRef,
   localDateOf,
   readRecords,
   recordedIds,
@@ -59,6 +60,12 @@ if (!review) {
 }
 
 const { ref, stage, headSha, pullRequest } = review
+if (!isProductionRef(ref)) {
+  console.log(
+    `Nothing recorded: ${ref} is tooling, not production code, so its reviews aren't counted in the insights.`
+  )
+  process.exit(0)
+}
 const date = localDateOf(new Date())
 const findings = withIds(review.findings)
 const rulesVersion = await rulesVersionOf(config.rulesDir)
