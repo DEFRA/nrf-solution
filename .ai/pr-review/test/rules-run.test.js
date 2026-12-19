@@ -21,43 +21,31 @@ const date = reviewDate
 
 describe('rulesRunStatus', () => {
   const lastRun = { date: '2026-12-01', reviews: 10 }
-  const limits = { reviewsPerRun: 15, daysPerRun: 14 }
+  const reviewsPerRun = 30
 
-  it('is due once there have been enough reviews and enough days since the last run', () => {
-    const status = rulesRunStatus({
-      lastRun,
-      reviewsSince: 15,
-      now: new Date(2026, 11, 16),
-      ...limits
-    })
+  it('is due once there have been enough PR reviews since the last run', () => {
+    const status = rulesRunStatus({ lastRun, reviewsSince: 30, reviewsPerRun })
 
     assert.equal(status.due, true)
-    assert.equal(status.reviewsSince, 15)
-    assert.equal(status.daysSince, 15)
+    assert.equal(status.reviewsSince, 30)
     assert.match(
       status.message,
-      /time to analyse the findings for rule changes, on the Improve rules page or with `npm run update-rules` in `.ai\/pr-review`/
+      /time to analyse them for rule changes, on the Improve rules page or with `npm run update-rules` in `.ai\/pr-review`/
     )
   })
 
-  it('says how many more reviews and days to wait', () => {
-    const status = rulesRunStatus({
-      lastRun,
-      reviewsSince: 10,
-      now: new Date(2026, 11, 10),
-      ...limits
-    })
+  it('says how many more PR reviews to wait for', () => {
+    const status = rulesRunStatus({ lastRun, reviewsSince: 21, reviewsPerRun })
 
     assert.equal(status.due, false)
-    assert.match(status.message, /after 5 more reviews and 5 more days\.$/)
+    assert.match(status.message, /analyse after 9 more, /)
   })
 
-  it('only waits for reviews before the first run', () => {
+  it('counts every PR review before the first run', () => {
     const status = rulesRunStatus({
       lastRun: null,
-      reviewsSince: 15,
-      now: new Date(2026, 11, 16),
-      ...limits
+      reviewsSince: 30,
+      reviewsPerRun
     })
 
     assert.equal(status.due, true)

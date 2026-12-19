@@ -57,7 +57,7 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
    npm start   # the bridge and review page
    ```
 
-3. Every 15 or so reviews, or two weeks, analyse the findings for rule changes. The Improve rules page says when it's due.
+3. Once there have been 30 PR reviews since the rules were last updated from an analysis, analyse the findings for rule changes. That's enough for a pattern in 1 PR in 10 to show in the 2 PRs a new rule needs, about 4 times in 5. The Improve rules page says when it's due.
 
    ```sh
    npm run insights                # findings by classification and outcome

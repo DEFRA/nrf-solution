@@ -2,10 +2,8 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 
 import { config } from './config.js'
-import { localDateOf, readRecords } from './insights.js'
+import { readRecords } from './insights.js'
 import { isPrReview } from './patterns.js'
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 /**
  * What the changes an applied analysis made were meant to reduce: rules it
@@ -49,63 +47,31 @@ export const rulesRunSnapshot = ({ patterns, outcomes, date }) => ({
 
 /**
  * @typedef {object} RulesRunStatus
- * @property {boolean} due - Whether it's time to propose rule changes again
- * @property {string | null} lastRunDate - When they were last proposed (YYYY-MM-DD), or null if never
+ * @property {boolean} due - Whether there are enough PR reviews to propose rule changes again
+ * @property {string | null} lastRunDate - When rules were last updated from an analysis (YYYY-MM-DD), or null if never
  * @property {number} reviewsSince - PR reviews collated since then
- * @property {number | null} daysSince - Days since then, or null if never
  * @property {string} message - One line saying where things stand
  */
 
 /**
- * @param {{ lastRun: RulesRunSnapshot | null, reviewsSince: number, daysSince: number | null }} since - The last run's snapshot, and the PR reviews and days since it
- * @returns {string} Where things stand since then, e.g. "12 PR reviews since rules were last updated from the insights, 9 days ago"
- */
-const describeSince = ({ lastRun, reviewsSince, daysSince }) =>
-  lastRun
-    ? `${reviewsSince} PR reviews since rules were last updated from the insights, ${daysSince} days ago`
-    : `${reviewsSince} PR reviews collated and rules not yet updated from the insights`
-
-/**
- * @param {{ reviewsLeft: number, daysLeft: number }} left - The PR reviews and days still to wait
- * @returns {string} e.g. "5 more reviews and 3 more days"
- */
-const describeWait = ({ reviewsLeft, daysLeft }) =>
-  [
-    ...(reviewsLeft > 0 ? [`${reviewsLeft} more reviews`] : []),
-    ...(daysLeft > 0 ? [`${daysLeft} more days`] : [])
-  ].join(' and ')
-
-/**
  * Whether it's time to propose rule changes again: once there have been
- * enough PR reviews since the last time for themes to show, and enough days
- * for the team to have acted on the last proposals, whichever comes later.
- * @param {{ lastRun: RulesRunSnapshot | null, reviewsSince: number, now: Date, reviewsPerRun: number, daysPerRun: number }} check - The last run's snapshot, the PR reviews since it, the time now, and how many reviews and days to wait
+ * enough PR reviews since the rules were last updated from an analysis for
+ * patterns to show across several PRs.
+ * @param {{ lastRun: RulesRunSnapshot | null, reviewsSince: number, reviewsPerRun: number }} check - The last run's snapshot, the PR reviews since it, and how many to wait for
  * @returns {RulesRunStatus} Where things stand
  */
-export function rulesRunStatus({
-  lastRun,
-  reviewsSince,
-  now,
-  reviewsPerRun,
-  daysPerRun
-}) {
-  const daysSince = lastRun
-    ? Math.floor(
-        (Date.parse(localDateOf(now)) - Date.parse(lastRun.date)) / MS_PER_DAY
-      )
-    : null
-  const reviewsLeft = Math.max(reviewsPerRun - reviewsSince, 0)
-  const daysLeft = daysSince === null ? 0 : Math.max(daysPerRun - daysSince, 0)
-  const due = reviewsLeft === 0 && daysLeft === 0
-  const since = describeSince({ lastRun, reviewsSince, daysSince })
+export function rulesRunStatus({ lastRun, reviewsSince, reviewsPerRun }) {
+  const due = reviewsSince >= reviewsPerRun
+  const since = lastRun
+    ? `${reviewsSince} PR reviews since the rules were last updated from an analysis`
+    : `${reviewsSince} PR reviews collated and rules not yet updated from an analysis`
   return {
     due,
     lastRunDate: lastRun?.date ?? null,
     reviewsSince,
-    daysSince,
     message: due
-      ? `${since}: time to analyse the findings for rule changes, on the Improve rules page or with \`npm run update-rules\` in \`.ai/pr-review\`.`
-      : `${since}: next rule update after ${describeWait({ reviewsLeft, daysLeft })}.`
+      ? `${since}: time to analyse them for rule changes, on the Improve rules page or with \`npm run update-rules\` in \`.ai/pr-review\`.`
+      : `${since}: analyse after ${reviewsPerRun - reviewsSince} more, for a sample big enough to show patterns.`
   }
 }
 
@@ -133,10 +99,9 @@ export const prReviewsSince = ({ reviews, lastRun }) =>
 /**
  * Whether it's time to update the rules from the insights, from the saved
  * reviews and the last run's snapshot.
- * @param {{ now?: Date }} [check] - The time now
  * @returns {Promise<RulesRunStatus>} Where things stand
  */
-export async function currentRulesRunStatus({ now = new Date() } = {}) {
+export async function currentRulesRunStatus() {
   const lastRun = await readLastRulesRun(config.lastRulesRunFile)
   return rulesRunStatus({
     lastRun,
@@ -144,8 +109,6 @@ export async function currentRulesRunStatus({ now = new Date() } = {}) {
       reviews: await readRecords(config.reviewsFile),
       lastRun
     }),
-    now,
-    reviewsPerRun: config.reviewsPerRulesRun,
-    daysPerRun: config.daysPerRulesRun
+    reviewsPerRun: config.reviewsPerRulesRun
   })
 }
