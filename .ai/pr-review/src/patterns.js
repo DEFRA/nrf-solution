@@ -27,7 +27,6 @@ const MAX_PROPOSED_RULES = 5
  * @property {Partial<Record<import('./types.js').Concern, number>>} concern - By concern
  * @property {Partial<Record<import('./types.js').Area, number>>} area - By area
  * @property {Partial<Record<import('./types.js').PreventableBy, number>>} preventableBy - By what would prevent it
- * @property {Partial<Record<import('./types.js').DetectedBy, number>>} detectedBy - By how it was found
  * @property {Partial<Record<import('./insights.js').Stage, number>>} stage - By whether it was caught while coding or in a PR
  * @property {number} ruleNotFollowed - How many broke an existing rule
  */

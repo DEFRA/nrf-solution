@@ -1,55 +1,75 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { findingRecords } from '../src/insights.js'
-import { insightsReport } from '../src/insights-report.js'
+import { categoriesByConcern, insightsReport } from '../src/insights-report.js'
 import {
   blockerFinding,
   branchRef,
   headSha,
+  loggedReview,
+  logsOf,
   nitFinding,
   prRef,
   reviewDate
 } from './fixtures.js'
 
+const rulesRun = { due: false, message: 'Not due yet.' }
+const measured = { timeline: [], effect: null }
+
+/**
+ * @param {Partial<Parameters<typeof insightsReport>[0]>} insights - What to change from no findings, reviews or comparisons, for both stages
+ * @returns {import('../src/insights-report.js').InsightsReport} The report
+ */
+const reportOf = (insights) =>
+  insightsReport({
+    findings: [],
+    reviews: [],
+    outcomes: [],
+    filters: { stage: 'all' },
+    measured,
+    rulesRun,
+    unpulled: null,
+    ...insights
+  })
+
+const bothStages = logsOf([
+  loggedReview({ findings: [blockerFinding] }),
+  loggedReview({
+    ref: branchRef,
+    stage: 'coding',
+    source: 'skill',
+    findings: [blockerFinding, nitFinding]
+  })
+])
+
 describe('insightsReport', () => {
-  it('adds how many reviews the summary came from, and when the rules are next due an update', () => {
-    const rulesRun = { due: false, message: 'Not due yet.' }
-    const findings = findingRecords({
-      findings: [blockerFinding, nitFinding],
-      ref: branchRef,
-      stage: 'coding',
-      headSha,
-      rulesVersion: null,
-      source: 'skill',
-      date: reviewDate
-    })
+  it('sums up the findings and reviews at both stages, lists each finding, and adds when the rules are next due an update', () => {
+    const report = reportOf(bothStages)
 
-    const report = insightsReport({
-      patterns: { reviews: 3, codingReviews: 5 },
-      findings,
-      reviews: [],
-      outcomes: [],
-      rulesRun,
-      lastRun: null
-    })
-
-    assert.equal(report.reviews, 3)
-    assert.equal(report.codingReviews, 5)
-    assert.equal(report.findings, 2)
+    assert.equal(report.reviews, 1)
+    assert.equal(report.codingReviews, 1)
+    assert.equal(report.findings, 3)
     assert.equal(report.by.stage.coding.count, 2)
+    assert.equal(report.items.length, 3)
+    assert.equal(report.items[0].repo, 'nrf-frontend')
+    assert.equal(report.items[0].summary, blockerFinding.summary)
     assert.equal(report.rulesRun, rulesRun)
-    assert.equal(report.effect, null)
+    assert.deepEqual(report.options.repos, ['nrf-frontend'])
+  })
+
+  it('shows only the stage asked for', () => {
+    const report = reportOf({ ...bothStages, filters: { stage: 'pr' } })
+
+    assert.equal(report.findings, 1)
+    assert.equal(report.codingReviews, 0)
+    assert.deepEqual(
+      report.items.map(({ ref }) => ref),
+      [prRef]
+    )
   })
 
   it('sums up the comparisons of agent reviews of the same commit', () => {
-    const report = insightsReport({
-      patterns: { reviews: 0, codingReviews: 0 },
-      findings: [],
-      reviews: [],
-      outcomes: [],
-      rulesRun: { due: false, message: 'Not due yet.' },
-      lastRun: null,
+    const report = reportOf({
       overlaps: [
         {
           date: reviewDate,
@@ -74,18 +94,13 @@ describe('insightsReport', () => {
       severityDiffers: 0
     })
   })
+})
 
-  it('adds how findings changed after the last applied changes', () => {
-    const report = insightsReport({
-      patterns: { reviews: 0, codingReviews: 0 },
-      findings: [],
-      reviews: [],
-      outcomes: [],
-      rulesRun: { due: false, message: 'Not due yet.' },
-      lastRun: { date: reviewDate }
+describe('categoriesByConcern', () => {
+  it("counts each issue type's findings by category", () => {
+    assert.deepEqual(categoriesByConcern(bothStages.findings), {
+      [blockerFinding.concern]: { [blockerFinding.category]: 2 },
+      [nitFinding.concern]: { [nitFinding.category]: 1 }
     })
-
-    assert.equal(report.effect.appliedOn, reviewDate)
-    assert.deepEqual(report.effect.targets, [])
   })
 })

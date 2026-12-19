@@ -15,6 +15,7 @@ import {
   recordedIds,
   repeatRecords,
   reviewRecord,
+  ruleFileOf,
   rulesVersionOf,
   summariseInsights,
   unrecordedFindings,
@@ -64,29 +65,32 @@ describe('reviewRecord', () => {
     findings: [blockerFinding]
   }
 
-  it('counts the findings, and notes the model and effort it ran on', () => {
-    assert.deepEqual(
-      reviewRecord({ ...review, model: 'opus', effort: 'low' }),
-      {
-        date,
-        ref: prRef,
-        stage: 'pr',
-        source: 'review',
-        findings: 1,
-        model: 'opus',
-        effort: 'low'
-      }
-    )
+  it('counts the findings, and notes how and what it reviewed', () => {
+    const context = {
+      model: 'opus',
+      effort: 'low',
+      rulesVersion: 'abc123def456',
+      headSha,
+      linesChanged: 40
+    }
+
+    assert.deepEqual(reviewRecord({ ...review, ...context }), {
+      date,
+      ref: prRef,
+      stage: 'pr',
+      source: 'review',
+      findings: 1,
+      ...context
+    })
   })
 
-  it('leaves out a model or effort it was not told', () => {
-    assert.deepEqual(Object.keys(reviewRecord(review)), [
-      'date',
-      'ref',
-      'stage',
-      'source',
-      'findings'
-    ])
+  it('leaves out what it was not told', () => {
+    assert.deepEqual(
+      Object.keys(
+        reviewRecord({ ...review, rulesVersion: null, model: undefined })
+      ),
+      ['date', 'ref', 'stage', 'source', 'findings']
+    )
   })
 })
 
@@ -238,7 +242,6 @@ describe('findingRecords', () => {
       concern: 'correctness',
       ruleNotFollowed: true,
       area: 'javascript',
-      detectedBy: 'judgement',
       preventableBy: 'rule',
       category: blockerFinding.category,
       rule: blockerFinding.rule,
@@ -438,5 +441,20 @@ describe('insights files', () => {
     assert.match(first, /^[0-9a-f]{12}$/)
     assert.notEqual(first, second)
     assert.equal(await rulesVersionOf(join(tempDir(), 'no-rules')), null)
+  })
+})
+
+describe('ruleFileOf', () => {
+  it('gives the file a rule is in, without any folder a review names it with', () => {
+    assert.equal(ruleFileOf('tests.md > Fixtures'), 'tests.md')
+    assert.equal(
+      ruleFileOf('impact-assessor .ai/rules/python-fastapi.md > Code Style'),
+      'python-fastapi.md'
+    )
+  })
+
+  it('gives none for a lint setting, or no rule', () => {
+    assert.equal(ruleFileOf('lint: no-unused-vars'), null)
+    assert.equal(ruleFileOf(null), null)
   })
 })

@@ -61,11 +61,13 @@ describe('parseSkillReview', () => {
       headSha,
       model: 'opus',
       effort: 'low',
+      linesChanged: 120,
       findings: []
     })
 
     assert.equal(review.model, 'opus')
     assert.equal(review.effort, 'low')
+    assert.equal(review.linesChanged, 120)
   })
 
   it('rejects input that is not JSON', () => {

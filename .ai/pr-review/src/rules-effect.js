@@ -1,9 +1,9 @@
 import { severityCounts } from './insights.js'
 
-/** How many PR reviews before the last applied changes to compare with. */
+/** How many reviews before a rules version to compare it with, at each stage. */
 const WINDOW = 15
 
-/** How many PR reviews since the changes before the comparison means much. */
+/** How many PR reviews under a rules version before the comparison means much. */
 const ENOUGH = 10
 
 /**
@@ -20,43 +20,80 @@ const ENOUGH = 10
  * @property {number} reviews - The reviews
  * @property {number} findings - The findings
  * @property {number | null} perReview - Findings per review, to 2 places; null with no reviews
- * @property {Record<import('./types.js').Severity, number | null>} perReviewBySeverity - The same for each severity
+ * @property {number | null} per100Lines - Findings per 100 lines changed, over the reviews that recorded their size, to 2 places; null if none did
+ * @property {Record<import('./types.js').Severity, number | null>} perReviewBySeverity - Findings per review of each severity
  */
 
 /**
- * How findings changed after the last applied changes, measured per review
- * so busier periods don't look worse.
+ * @typedef {object} StageEffect
+ * @property {EffectWindow} before - The last WINDOW reviews under earlier rules
+ * @property {EffectWindow} after - Every review under the rules version
+ */
+
+/**
+ * How findings changed with a rules version, at each stage, measured per
+ * review and per 100 lines changed so busier periods and bigger PRs don't
+ * look worse. Reviews while coding come first: the coding agent and the
+ * review read the same rules, so they show most directly whether the
+ * coding agent follows them. PR reviews of PRs opened before the rules
+ * changed are left out, as their code was written under the old rules.
  * @typedef {object} RulesEffect
- * @property {string} appliedOn - When the changes were applied (YYYY-MM-DD)
- * @property {boolean} enough - Whether there are enough PR reviews since to judge
- * @property {number} needed - How many PR reviews since are enough
- * @property {{ before: EffectWindow, after: EffectWindow }} pr - PR reviews: the last WINDOW before the changes, and all since
- * @property {{ before: EffectWindow, after: EffectWindow }} coding - Reviews while coding, over the same dates
- * @property {Array<{ kind: 'rule' | 'category', name: string, before: number | null, after: number | null }>} targets - Findings per PR review of each thing the changes targeted
+ * @property {import('./rules-versions.js').RulesVersion} version - The rules version measured
+ * @property {import('./rules-versions.js').RulesVersion | null} previous - The version before it; null when it's the only one, so its numbers are a baseline
+ * @property {string[] | null} changedRules - Rules it added or changed since the previous version; null if either wasn't committed, so git can't say
+ * @property {boolean} enough - Whether there are enough PR reviews under it to judge
+ * @property {number} needed - How many PR reviews under it are enough
+ * @property {number} openedBefore - PR reviews under it left out, as their PRs were opened before it
+ * @property {{ coding: StageEffect, pr: StageEffect }} stages - The comparison at each stage
+ * @property {Array<{ kind: 'rule' | 'category', name: string, coding: { before: number | null, after: number | null }, pr: { before: number | null, after: number | null } }>} targets - Findings per review of each rule it changed, and each category the lint changes applied with it catch
  */
 
 /**
- * @param {{ count: number, reviews: number }} rate - A count, and the reviews it's over
- * @returns {number | null} The count per review, to 2 places; null with no reviews
+ * @param {{ count: number, over: number }} rate - A count, and what it's over
+ * @returns {number | null} The rate, to 2 places; null over nothing
  */
-const perReview = ({ count, reviews }) =>
-  reviews ? Math.round((count / reviews) * 100) / 100 : null
+const rateOf = ({ count, over }) =>
+  over ? Math.round((count / over) * 100) / 100 : null
 
 /**
- * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: number }} window - The findings in a window, and the reviews they're from
+ * @param {{ ref: string | null, headSha?: string | null }} record - A review or finding
+ * @returns {string} What ties a finding to the review that found it
+ */
+const reviewedKey = ({ ref, headSha }) => `${ref}@${headSha ?? ''}`
+
+/**
+ * @param {{ reviews: import('./insights.js').ReviewRecord[], findings: import('./insights.js').LoggedFinding[] }} window - Some reviews, and their findings
+ * @returns {number | null} Findings per 100 lines changed, over the reviews that recorded their size
+ */
+function per100LinesOf({ reviews, findings }) {
+  const sized = reviews.filter(({ linesChanged }) => linesChanged)
+  const keys = new Set(sized.map(reviewedKey))
+  const lines = sized.reduce(
+    (sum, { linesChanged = 0 }) => sum + linesChanged,
+    0
+  )
+  const count = findings.filter((finding) =>
+    keys.has(reviewedKey(finding))
+  ).length
+  return rateOf({ count: count * 100, over: lines })
+}
+
+/**
+ * @param {{ reviews: import('./insights.js').ReviewRecord[], findings: import('./insights.js').LoggedFinding[] }} window - Some reviews, and their findings
  * @returns {EffectWindow} Their counts and rates
  */
-function windowOf({ findings, reviews }) {
-  const counts = severityCounts(findings)
+function windowOf({ reviews, findings }) {
+  const over = reviews.length
   return {
-    reviews,
+    reviews: over,
     findings: findings.length,
-    perReview: perReview({ count: findings.length, reviews }),
+    perReview: rateOf({ count: findings.length, over }),
+    per100Lines: per100LinesOf({ reviews, findings }),
     perReviewBySeverity: /** @type {EffectWindow['perReviewBySeverity']} */ (
       Object.fromEntries(
-        Object.entries(counts).map(([severity, count]) => [
+        Object.entries(severityCounts(findings)).map(([severity, count]) => [
           severity,
-          perReview({ count, reviews })
+          rateOf({ count, over })
         ])
       )
     )
@@ -65,96 +102,137 @@ function windowOf({ findings, reviews }) {
 
 /**
  * @param {{ source: string, stage: string }} record - A review or finding
- * @returns {'pr' | 'coding' | null} Which comparison it counts in; follow-up checks count in neither
+ * @returns {'pr' | 'coding' | null} Which comparison it counts in; follow-up checks count in neither, as they only look at new commits
  */
 const comparedIn = ({ source, stage }) =>
   source === 'recheck' ? null : /** @type {'pr' | 'coding'} */ (stage)
 
 /**
- * Splits one stage's reviews and findings at the changes: the last WINDOW
- * reviews on or before the day they were applied (as the reminder counts
- * that day), and everything after.
- * @param {{ reviews: import('./insights.js').ReviewRecord[], findings: import('./insights.js').LoggedFinding[], appliedOn: string }} stage - The stage's reviews and findings, and when the changes were applied
- * @returns {{ before: { reviews: number, findings: import('./insights.js').LoggedFinding[] }, after: { reviews: number, findings: import('./insights.js').LoggedFinding[] } }} The two windows
+ * @typedef {{ reviews: import('./insights.js').ReviewRecord[], findings: import('./insights.js').LoggedFinding[] }} Window - Some reviews, and their findings
  */
-function splitAt({ reviews, findings, appliedOn }) {
-  const earlier = reviews
-    .filter(({ date }) => date <= appliedOn)
-    .map(({ date }) => date)
-    .sort()
-    .slice(-WINDOW)
-  const from = earlier[0] ?? appliedOn
+
+/**
+ * Splits one stage's reviews and findings at a rules version: the last
+ * WINDOW reviews under earlier versions, with the findings recorded under
+ * those versions since the first of them, and every review and finding
+ * under it, but not those on PRs opened before it.
+ * @param {{ reviews: import('./insights.js').ReviewRecord[], findings: import('./insights.js').LoggedFinding[], earlier: Set<string>, version: string, since: string }} stage - The stage's reviews and findings, the earlier versions, the version, and when it was made (ISO date or time)
+ * @returns {{ before: Window, after: Window, openedBefore: number }} The two windows, and how many PR reviews were left out
+ */
+function splitAt({ reviews, findings, earlier, version, since }) {
+  const isEarlier = ({ rulesVersion }) =>
+    Boolean(rulesVersion) && earlier.has(rulesVersion)
+  const before = reviews.filter(isEarlier).slice(-WINDOW)
+  const from = before[0]?.date
+  const under = reviews.filter(({ rulesVersion }) => rulesVersion === version)
+  const openedBefore = under.filter(
+    ({ prOpenedAt }) => prOpenedAt && Date.parse(prOpenedAt) < Date.parse(since)
+  )
+  const leftOut = new Set(openedBefore.map(({ ref }) => ref))
   return {
     before: {
-      reviews: earlier.length,
-      findings: earlier.length
-        ? findings.filter(({ date }) => date >= from && date <= appliedOn)
+      reviews: before,
+      findings: from
+        ? findings.filter((f) => isEarlier(f) && f.date >= from)
         : []
     },
     after: {
-      reviews: reviews.filter(({ date }) => date > appliedOn).length,
-      findings: findings.filter(({ date }) => date > appliedOn)
-    }
+      reviews: under.filter((review) => !openedBefore.includes(review)),
+      findings: findings.filter(
+        (f) => f.rulesVersion === version && !leftOut.has(f.ref)
+      )
+    },
+    openedBefore: openedBefore.length
   }
 }
 
 /**
- * How findings changed after the last applied changes: per PR review
- * overall, by severity and for each thing the changes targeted, and per
- * review while coding apart, so a gate catching more doesn't look like the
- * rules working.
- * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], lastRun: (Pick<import('./rules-run.js').RulesRunSnapshot, 'date'> & { targets?: RuleTargets }) | null }} insights - Every finding (citing rules where they are now) and review, and the last applied changes
- * @returns {RulesEffect | null} The effect, or null if no changes have been applied
+ * How findings changed with a rules version (see RulesEffect).
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], timeline: import('./rules-versions.js').RulesVersion[], version: import('./rules-versions.js').RulesVersion | undefined, changedRules: string[] | null, lintCategories?: string[] }} insights - Every finding (citing rules where they are now) and review, every rules version in order, the one to measure, the rules it changed, and the categories lint changes applied with it catch
+ * @returns {RulesEffect | null} The effect, or null if no review has recorded its rules version yet
  */
-export function rulesEffect({ findings, reviews, lastRun }) {
-  if (!lastRun) return null
-  const appliedOn = lastRun.date
-  const stageOf = (stage) =>
+export function rulesEffect({
+  findings,
+  reviews,
+  timeline,
+  version,
+  changedRules,
+  lintCategories = []
+}) {
+  if (!version) return null
+  const index = timeline.findIndex(({ version: v }) => v === version.version)
+  const earlier = new Set(timeline.slice(0, index).map((v) => v.version))
+  const since = version.commit?.date ?? version.firstSeen
+  const split = (stage) =>
     splitAt({
       reviews: reviews.filter((review) => comparedIn(review) === stage),
       findings: findings.filter((finding) => comparedIn(finding) === stage),
-      appliedOn
+      earlier,
+      version: version.version,
+      since
     })
-  const pr = stageOf('pr')
-  const coding = stageOf('coding')
+  const coding = split('coding')
+  const pr = split('pr')
   return {
-    appliedOn,
-    enough: pr.after.reviews >= ENOUGH,
+    version,
+    previous: timeline[index - 1] ?? null,
+    changedRules,
+    enough: pr.after.reviews.length >= ENOUGH,
     needed: ENOUGH,
-    pr: { before: windowOf(pr.before), after: windowOf(pr.after) },
-    coding: { before: windowOf(coding.before), after: windowOf(coding.after) },
-    targets: targetRates({ targets: lastRun.targets, pr })
+    openedBefore: pr.openedBefore,
+    stages: {
+      coding: {
+        before: windowOf(coding.before),
+        after: windowOf(coding.after)
+      },
+      pr: { before: windowOf(pr.before), after: windowOf(pr.after) }
+    },
+    targets: targetRates({
+      rules: changedRules ?? [],
+      categories: lintCategories,
+      coding,
+      pr
+    })
   }
 }
 
 /**
- * Each thing the changes targeted, with its findings per PR review before
- * and after.
- * @param {{ targets?: RuleTargets, pr: { before: { findings: import('./insights.js').LoggedFinding[], reviews: number }, after: { findings: import('./insights.js').LoggedFinding[], reviews: number } } }} effect - What the changes targeted, and the PR reviews' windows
+ * Each rule the version changed, and each category its lint changes catch,
+ * with their findings per review before and after at each stage.
+ * @param {{ rules: string[], categories: string[], coding: { before: Window, after: Window }, pr: { before: Window, after: Window } }} targets - What changed, and each stage's windows
  * @returns {RulesEffect['targets']} The rates
  */
-function targetRates({ targets, pr }) {
-  const { rules = [], categories = [] } = targets ?? {}
+function targetRates({ rules, categories, coding, pr }) {
   const rate = ({ window, matches }) =>
-    perReview({
+    rateOf({
       count: window.findings.filter(matches).length,
-      reviews: window.reviews
+      over: window.reviews.length
     })
+  const both = (matches) =>
+    Object.fromEntries(
+      Object.entries({ coding, pr }).map(([stage, windows]) => [
+        stage,
+        {
+          before: rate({ window: windows.before, matches }),
+          after: rate({ window: windows.after, matches })
+        }
+      ])
+    )
   return [
     ...rules.map((name) => ({
       kind: /** @type {const} */ ('rule'),
       name,
-      matches: ({ rule }) => rule === name
+      ...both(({ rule }) => rule === name)
     })),
     ...categories.map((name) => ({
       kind: /** @type {const} */ ('category'),
       name,
-      matches: ({ category }) => category === name
+      ...both(({ category }) => category === name)
     }))
-  ].map(({ kind, name, matches }) => ({
+  ].map(({ kind, name, coding: c, pr: p }) => ({
     kind,
     name,
-    before: rate({ window: pr.before, matches }),
-    after: rate({ window: pr.after, matches })
+    coding: c,
+    pr: p
   }))
 }

@@ -10,7 +10,8 @@
 //
 // review.json: { "repo": "nrf-frontend", "branch": "NRF2-123-quote-email",
 //   "pr": "<PR URL, or null>", "headSha": "<commit reviewed>",
-//   "model": "<model the review ran on, e.g. sonnet>", "effort": "<if set>",
+//   "model": "<model the review ran on, e.g. opus>", "effort": "<if set>",
+//   "linesChanged": <lines the branch or PR adds and removes>,
 //   "findings": [<classified as prompts/classify.md describes>] }
 //
 // It prints how many findings it recorded, each finding's ID in the order
@@ -60,14 +61,16 @@ if (!review) {
 const { ref, stage, headSha, pullRequest } = review
 const date = localDateOf(new Date())
 const findings = withIds(review.findings)
+const rulesVersion = await rulesVersionOf(config.rulesDir)
 const found = findingRecords({
   findings,
   ref,
   stage,
   headSha,
-  rulesVersion: await rulesVersionOf(config.rulesDir),
+  rulesVersion,
   source: 'skill',
-  date
+  date,
+  model: review.model
 })
 const existing = await readRecords(config.findingsFile)
 const records = unrecordedFindings({ records: found, existing })
@@ -86,7 +89,10 @@ await appendRecords({
       source: 'skill',
       findings: records,
       model: review.model,
-      effort: review.effort
+      effort: review.effort,
+      rulesVersion,
+      headSha,
+      linesChanged: review.linesChanged
     })
   ]
 })

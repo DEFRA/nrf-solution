@@ -14,7 +14,7 @@ const MAX_THREAD_COMMENTS = 30
 
 const PULL_REQUEST_FIELDS = `
   state headRefOid headRefName baseRefName isCrossRepository title body
-  reviewDecision mergeStateStatus createdAt
+  reviewDecision mergeStateStatus createdAt additions deletions
   author { login __typename }
   reviews(last: 100) { nodes { id author { login __typename } state body submittedAt commit { oid } } }
   comments(last: 100) { nodes { id author { login __typename } body createdAt url } }
@@ -42,6 +42,8 @@ const PULL_REQUEST_FIELDS = `
  * @property {string} title - Its title
  * @property {string} body - Its description
  * @property {string} createdAt - When it was opened (ISO)
+ * @property {number} additions - Lines it adds
+ * @property {number} deletions - Lines it removes
  * @property {string | null} reviewDecision - APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED
  * @property {string | null} mergeStateStatus - Whether it can be merged, such as CLEAN or BEHIND
  * @property {GraphqlAuthor} author - Who opened it

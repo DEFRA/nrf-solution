@@ -552,6 +552,7 @@ export async function fetchMyLogin() {
  * @property {string} title - Its title
  * @property {string} author - Its author's login
  * @property {string} [openedAt] - When it was opened (ISO)
+ * @property {number} [linesChanged] - Lines it adds and removes, to compare reviews of different sizes
  * @property {PeerReview[]} reviews - Each reviewer's latest review
  * @property {string[]} dependsOn - PR URLs its description depends on
  * @property {import('./merge-danger.js').MergeDanger} [mergeDanger] - Its description's Merge Danger section, if it has one
@@ -577,7 +578,7 @@ export async function fetchPullRequest({ url, myLogin }) {
         'view',
         url,
         '--json',
-        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,body,reviewDecision,mergeStateStatus,createdAt'
+        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,body,reviewDecision,mergeStateStatus,createdAt,additions,deletions'
       ]
     })
   )
@@ -591,8 +592,17 @@ export async function fetchPullRequest({ url, myLogin }) {
 }
 
 /**
+ * @param {{ additions?: number, deletions?: number }} view - A PR's line counts, if read
+ * @returns {{ linesChanged?: number }} The lines it adds and removes, if both were read
+ */
+const linesChangedOf = ({ additions, deletions }) =>
+  typeof additions === 'number' && typeof deletions === 'number'
+    ? { linesChanged: additions + deletions }
+    : {}
+
+/**
  * Builds what the bridge needs to know about a PR from GitHub's fields.
- * @param {{ view: { state: string, headRefOid: string, headRefName: string, baseRefName: string, isCrossRepository?: boolean, title: string, author?: { login?: string }, reviews?: GitHubReview[], comments?: ConversationComment[], body?: string, reviewDecision?: string | null, mergeStateStatus?: string | null, createdAt?: string }, comments: InlineComment[], myLogin: string, threads?: import('./threads.js').ReviewThread[] }} pr - The PR's fields, who wrote each of its comments, your login, and its review threads if read (to count each reviewer's open ones)
+ * @param {{ view: { state: string, headRefOid: string, headRefName: string, baseRefName: string, isCrossRepository?: boolean, title: string, author?: { login?: string }, reviews?: GitHubReview[], comments?: ConversationComment[], body?: string, reviewDecision?: string | null, mergeStateStatus?: string | null, createdAt?: string, additions?: number, deletions?: number }, comments: InlineComment[], myLogin: string, threads?: import('./threads.js').ReviewThread[] }} pr - The PR's fields, who wrote each of its comments, your login, and its review threads if read (to count each reviewer's open ones)
  * @returns {PullRequestView} The PR
  */
 export function toPullRequestView({ view, comments, myLogin, threads }) {
@@ -614,6 +624,7 @@ export function toPullRequestView({ view, comments, myLogin, threads }) {
     title: view.title,
     author,
     openedAt: view.createdAt,
+    ...linesChangedOf(view),
     reviews: threads ? withOpenThreads({ reviews, threads, myLogin }) : reviews,
     dependsOn: parseDependsOn(view.body),
     mergeDanger: parseMergeDanger(view.body),

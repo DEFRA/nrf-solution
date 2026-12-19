@@ -105,6 +105,23 @@ describe('peerReviews', () => {
     )
   })
 
+  it('counts the lines the PR adds and removes, when GitHub says both', () => {
+    const view = { state: 'OPEN', headRefOid: headSha, title: 'A PR' }
+
+    assert.equal(
+      toPullRequestView({
+        view: { ...view, additions: 30, deletions: 12 },
+        comments: [],
+        myLogin
+      }).linesChanged,
+      42
+    )
+    assert.equal(
+      'linesChanged' in toPullRequestView({ view, comments: [], myLogin }),
+      false
+    )
+  })
+
   it("reads the PR description's Merge Danger into the view", () => {
     const view = {
       state: 'OPEN',

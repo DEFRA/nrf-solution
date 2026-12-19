@@ -12,6 +12,7 @@ import { findPullRequests } from './pr-links.js'
  * @property {import('./types.js').Finding[]} findings - What it found, classified
  * @property {string} [model] - The model it ran on, e.g. sonnet
  * @property {string} [effort] - The effort it ran at, if one was set
+ * @property {number} [linesChanged] - Lines the branch or PR adds and removes
  */
 
 /**
@@ -19,12 +20,14 @@ import { findPullRequests } from './pr-links.js'
  */
 
 /**
- * @param {{ model?: unknown, effort?: unknown }} input - What the skill sent
- * @returns {Pick<SkillReview, 'model' | 'effort'>} The model and effort the review ran on, where it said
+ * @param {{ model?: unknown, effort?: unknown, linesChanged?: unknown }} input - What the skill sent
+ * @returns {Pick<SkillReview, 'model' | 'effort' | 'linesChanged'>} The model and effort the review ran on, and the size of what it reviewed, where it said
  */
-const ranOn = ({ model, effort }) => ({
+const ranOn = ({ model, effort, linesChanged }) => ({
   ...(typeof model === 'string' && model && { model }),
-  ...(typeof effort === 'string' && effort && { effort })
+  ...(typeof effort === 'string' && effort && { effort }),
+  ...(Number.isInteger(linesChanged) &&
+    /** @type {number} */ (linesChanged) >= 0 && { linesChanged })
 })
 
 /**
@@ -47,7 +50,7 @@ const findingProblems = (findings) =>
 
 /**
  * Reads the JSON the review skill pipes to the findings recorder, and checks
- * it: { repo, branch, pr, headSha, model, effort, findings }. A review of a PR is recorded
+ * it: { repo, branch, pr, headSha, model, effort, linesChanged, findings }. A review of a PR is recorded
  * against the PR, as the bridge records it; any other against its branch.
  * @param {{ json: string, owner: string }} input - What the skill sent, and the GitHub owner whose PRs are reviewed
  * @returns {ParsedSkillReview} The review to record, or what to fix

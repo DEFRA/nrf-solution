@@ -14,8 +14,8 @@ The agent that wrote the code must not run these steps itself: its context is lo
 
 Claude Code starts the subagent itself, from `context: fork` above; other tools ignore that setting. Either way the subagent can't see your conversation, so pass it the repo and branch, or the PR URL.
 
-- **Model:** unless the user asks for another, set `model: "opus"` on the Agent call, and for a review of a batch of changes also `effort: "low"`. Low effort keeps Opus's judgement on bugs that span files while cutting most of its thinking time, as most of a batch review is checking code against written rules. A review of the whole branch, such as before raising a PR, runs at the default effort. Tell the subagent the model and effort you set, for step 9.
-- **Scope:** after a batch of changes, pass the files you changed in it as **Files to review**, and the commit the batch started from (`HEAD` if nothing is committed yet). Without them, the review covers the whole branch against `origin/main`, which on a long-lived branch is hundreds of files reviewed again on every run. Leave them out only for a review of the whole branch, such as before raising a PR.
+- **Model:** unless the user asks for another, set `model: "opus"` and `effort: "low"` on the Agent call. Low effort keeps Opus's judgement on bugs that span files while cutting most of its thinking time. Use the default effort for the last review before raising a PR or asking for review. Tell the subagent the model and effort you set, for step 9.
+- **Scope:** review the whole branch, or the whole PR: new code can break code it doesn't touch, so a fresh review of everything is the default. Pass **Files to review** and the commit a batch started from only when the user asks for it, on an unusually large unmerged branch where reviewing everything again on every run costs too much.
 
 ## Parameters
 
@@ -57,7 +57,7 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
 
 9. **Record the findings** in the team's review insights, unless the caller says not to. A problem found while coding was still missed by whoever wrote the code, so it counts as much as one found in a PR. Run this even when there are no findings: a clean review counts too.
    - Classify each finding as [classify.md](../../pr-review/prompts/classify.md) describes. For `category`, reuse one that `node .ai/pr-review/scripts/record-findings.js --categories` lists if it fits.
-   - From the nrf-solution root, pipe JSON to `node .ai/pr-review/scripts/record-findings.js`: `{ "repo": "nrf-frontend", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "model": "<the model you run on, e.g. opus>", "effort": "<the effort the caller set, if it said>", "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "detectedBy", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
+   - From the nrf-solution root, pipe JSON to `node .ai/pr-review/scripts/record-findings.js`: `{ "repo": "nrf-frontend", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "model": "<the model you run on, e.g. opus>", "effort": "<the effort the caller set, if it said>", "linesChanged": <added plus removed lines in what you reviewed, from `git diff --shortstat`>, "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
    - If it lists invalid fields, fix them and run it again. If it says it's time to update the rules, add that line to the end of the report.
    - Keep the finding IDs it prints, in the order you gave the findings: posting to GitHub marks each comment with its finding's ID.
    - For a PR, it also checks the findings against the comments already on the PR and lists any already raised. Don't post those; it has logged the repeats so each problem is counted once.
