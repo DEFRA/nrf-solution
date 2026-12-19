@@ -84,8 +84,15 @@ describe('startWebServer', () => {
       if (id !== analysisId) {
         throw new AnalysisRefused('A newer analysis has finished.')
       }
+    }),
+    discard: mock.fn(() => {
+      if (analysisState.status !== 'idle') {
+        throw new AnalysisRefused('Wait for it first.')
+      }
     })
   }
+  const tokensUsedRecently = 1234
+  const tokenWindow = 5
   const initialSettings = allSettingsOff
   const settings = { ...initialSettings }
   // Whether the bridge is still finding PRs at startup.
@@ -117,6 +124,8 @@ describe('startWebServer', () => {
       insightsPageFile: INSIGHTS_PAGE_FILE,
       insightsReport,
       rulesAnalysis,
+      recentTokens: async () => tokensUsedRecently,
+      tokenWindowHours: tokenWindow,
       isLoading: () => loading,
       logger
     })
@@ -179,18 +188,15 @@ describe('startWebServer', () => {
     assert.match(chart.headers.get('content-type'), /text\/javascript/)
   })
 
-  it('serves the Improve rules page and the rule recommendations report it links to, with the same token', async () => {
+  it('serves the Improve rules page with the same token', async () => {
     const improvePage = await (await fetch(`${base}/improve-rules`)).text()
-    const reportPage = await (await fetch(`${base}/rules-report`)).text()
 
     assert.ok(improvePage.includes(`const TOKEN = '${pageToken}'`))
-    assert.ok(reportPage.includes(`const TOKEN = '${pageToken}'`))
-    assert.ok(improvePage.includes('href="/rules-report"'))
   })
 
   it('links every page to the dashboard, the Insights page and the Improve rules page', async () => {
     const pages = await Promise.all(
-      ['/', '/insights', '/improve-rules', '/rules-report'].map(async (path) =>
+      ['/', '/insights', '/improve-rules'].map(async (path) =>
         (await fetch(`${base}${path}`)).text()
       )
     )
@@ -221,7 +227,11 @@ describe('startWebServer', () => {
     })
 
     assert.equal(response.status, 200)
-    assert.deepEqual(await response.json(), idleAnalysis)
+    assert.deepEqual(await response.json(), {
+      ...idleAnalysis,
+      recentTokens: tokensUsedRecently,
+      tokenWindowHours: tokenWindow
+    })
     assert.equal(rulesAnalysis.start.mock.callCount(), 1)
   })
 
@@ -236,10 +246,14 @@ describe('startWebServer', () => {
     assert.equal(response.status, 409)
   })
 
-  it('sends where the analysis of the findings for rule changes stands', async () => {
+  it('sends where the analysis of the findings for rule changes stands, with the tokens used recently', async () => {
     const response = await authed({ path: '/api/rules-analysis' })
 
-    assert.deepEqual(await response.json(), idleAnalysis)
+    assert.deepEqual(await response.json(), {
+      ...idleAnalysis,
+      recentTokens: tokensUsedRecently,
+      tokenWindowHours: tokenWindow
+    })
   })
 
   const applyAnalysis = (body) =>
@@ -266,6 +280,25 @@ describe('startWebServer', () => {
     const response = await applyAnalysis({ id: analysisId })
 
     assert.equal(response.status, 500)
+  })
+
+  it('discards the analysis named, refusing while work runs', async () => {
+    const discard = () =>
+      authed({
+        path: '/api/rules-analysis/discard',
+        method: 'POST',
+        body: JSON.stringify({ id: analysisId })
+      })
+
+    const discarded = await discard()
+    analysisState.status = 'running'
+    const refused = await discard()
+
+    assert.equal(discarded.status, 200)
+    assert.deepEqual(rulesAnalysis.discard.mock.calls[0].arguments, [
+      { id: analysisId }
+    ])
+    assert.equal(refused.status, 409)
   })
 
   it('needs the id of the analysis to apply', async () => {

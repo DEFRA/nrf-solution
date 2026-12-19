@@ -71,6 +71,10 @@ export const config = {
   // Reviews, follow-up checks and rule proposals need the most judgement, so
   // they use the most capable model. "opus" always means the latest Opus.
   reviewModel: process.env.REVIEW_MODEL || 'opus',
+  // Proposing rule changes weighs every finding since the last update, about
+  // once every 30 PRs, so it thinks hardest: a shallow grouping or a rule
+  // from one PR's quirk would still read convincingly.
+  rulesAnalysisEffort: 'high',
   // The quick check, just before posting, for findings someone has already
   // raised on the PR. A small model is enough to compare comments.
   repeatsModel: process.env.REVIEW_REPEATS_MODEL ?? 'haiku',

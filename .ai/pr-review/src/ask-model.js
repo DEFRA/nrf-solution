@@ -29,10 +29,18 @@ export function modelFailure(failure) {
 /**
  * Runs the model unattended on a prompt, saying each step it takes, and
  * returns its answer in the shape a JSON schema gives.
- * @param {{ prompt: string, cwd: string, schema: Record<string, unknown>, tools: string[], onStep: import('./analysis-progress.js').OnStep, run?: typeof import('./run.js').run }} ask - The prompt, the folder to run in, the answer's schema, the tools it may use (as --allowedTools takes them), what to call with each step it takes, and how to run commands
+ * @param {{ prompt: string, cwd: string, schema: Record<string, unknown>, tools: string[], onStep: import('./analysis-progress.js').OnStep, effort?: string, run?: typeof import('./run.js').run }} ask - The prompt, the folder to run in, the answer's schema, the tools it may use (as --allowedTools takes them), what to call with each step it takes, how hard to think (as --effort takes it; Claude Code's default if not given), and how to run commands
  * @returns {Promise<any>} Its answer
  */
-export async function askModel({ prompt, cwd, schema, tools, onStep, run }) {
+export async function askModel({
+  prompt,
+  cwd,
+  schema,
+  tools,
+  onStep,
+  effort,
+  run
+}) {
   const stdout = await runClaudeCode({
     args: [
       '--print',
@@ -42,6 +50,7 @@ export async function askModel({ prompt, cwd, schema, tools, onStep, run }) {
       '--no-session-persistence',
       '--model',
       config.reviewModel,
+      ...(effort ? ['--effort', effort] : []),
       '--permission-mode',
       'dontAsk',
       '--allowedTools',

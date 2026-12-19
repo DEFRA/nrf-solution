@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 
+import { config } from '../src/config.js'
 import { createRulesAnalyser } from '../src/rules-analyser.js'
 import { AnalysisRefused } from '../src/rules-apply.js'
 import {
@@ -12,6 +13,7 @@ import {
 
 const logger = silentLogger
 const { snapshot, ...shownAnalysis } = savedAnalysis
+const uses = { model: config.reviewModel, effort: config.rulesAnalysisEffort }
 
 describe('createRulesAnalyser', () => {
   it('queues one analysis at a time, and shows the latest without its snapshot, keeping it only in memory', async () => {
@@ -29,7 +31,8 @@ describe('createRulesAnalyser', () => {
       error: null,
       since: null,
       step: null,
-      analysis: shownAnalysis
+      analysis: shownAnalysis,
+      uses
     })
     assert.equal(tasks.length, 1)
     assert.equal(analyse.mock.callCount(), 1)
@@ -54,7 +57,8 @@ describe('createRulesAnalyser', () => {
         "Couldn't analyse the findings for rule changes: No reviews collated yet.",
       since: null,
       step: null,
-      analysis: null
+      analysis: null,
+      uses
     })
     assert.equal(analyser.start(), true)
   })
@@ -173,5 +177,28 @@ describe('createRulesAnalyser', () => {
       error,
       "Couldn't apply the rule changes the analysis proposed: The model timed out after 10 min."
     )
+  })
+
+  it('discards the analysis the person read, but not a newer one, and not while work runs', async () => {
+    const { tasks, enqueue } = heldQueue()
+    const analyser = createRulesAnalyser({
+      enqueue,
+      logger,
+      analyse: async () => savedAnalysis
+    })
+    analyser.start()
+    await tasks[0]()
+
+    analyser.discard({ id: 'an-older-analysis' })
+    assert.equal((await analyser.state()).analysis?.id, savedAnalysis.id)
+    analyser.start()
+    assert.throws(
+      () => analyser.discard({ id: savedAnalysis.id }),
+      refusedWith(/wait for it first/)
+    )
+    await tasks[1]()
+    analyser.discard({ id: savedAnalysis.id })
+
+    assert.equal((await analyser.state()).analysis, null)
   })
 })

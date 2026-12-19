@@ -1,3 +1,4 @@
+import { config } from './config.js'
 import { analyseRules } from './rules-analysis.js'
 import {
   AnalysisRefused,
@@ -12,7 +13,8 @@ import {
  * @property {string | null} error - What failed last time, and why
  * @property {string | null} since - When the work waiting was queued, or the work running started (ISO), for the page's timer; null if neither
  * @property {string | null} step - The latest step the work running has taken; null if none is running
- * @property {Omit<import('./rules-analysis.js').RulesAnalysis, 'snapshot'> | null} analysis - The latest analysis since the bridge started, or null if there's been none
+ * @property {Omit<import('./rules-analysis.js').RulesAnalysis, 'snapshot'> | null} analysis - The latest analysis since the bridge started, or null if there's been none or it was discarded
+ * @property {{ model: string, effort: string }} uses - The model an analysis runs on, and how hard it thinks
  */
 
 /**
@@ -22,7 +24,7 @@ import {
  * latest analysis is only kept in memory: one not applied is easy to run
  * again, and applying saves its report.
  * @param {{ enqueue: import('./types.js').Enqueue, logger: import('./types.js').Logger, analyse?: typeof analyseRules, prepare?: typeof prepareToApply, apply?: typeof applyRuleChanges, now?: () => Date }} options - How to queue work with reviews, a logger, how to analyse, check an analysis can be applied and apply it, and a clock
- * @returns {{ state: () => Promise<RulesAnalysisState>, start: () => boolean, apply: (read: { id: string }) => Promise<void> }} Where it stands, how to start an analysis (false if something is already waiting or running), and how to start applying the one the person read (refused if it can't be applied now)
+ * @returns {{ state: () => Promise<RulesAnalysisState>, start: () => boolean, apply: (read: { id: string }) => Promise<void>, discard: (read: { id: string }) => void }} Where it stands, how to start an analysis (false if something is already waiting or running), how to start applying the one the person read (refused if it can't be applied now), and how to discard it (refused while work runs)
  */
 export function createRulesAnalyser({
   enqueue,
@@ -87,10 +89,29 @@ export function createRulesAnalyser({
     return true
   }
 
+  const uses = {
+    model: config.reviewModel,
+    effort: config.rulesAnalysisEffort
+  }
+
   const state = async () => {
-    if (!latest) return { status, error, since, step, analysis: null }
+    if (!latest) return { status, error, since, step, analysis: null, uses }
     const { snapshot, ...shown } = latest
-    return { status, error, since, step, analysis: shown }
+    return { status, error, since, step, analysis: shown, uses }
+  }
+
+  /**
+   * Forgets the analysis the person read and chose not to apply. One newer
+   * than it is kept, as they haven't read it.
+   * @param {{ id: string }} read - The analysis the person read
+   */
+  const discard = ({ id }) => {
+    if (busy()) {
+      throw new AnalysisRefused(
+        'An analysis is waiting or running, or its changes are being made: wait for it first.'
+      )
+    }
+    if (latest?.id === id) latest = null
   }
 
   /**
@@ -126,5 +147,5 @@ export function createRulesAnalyser({
     })
   }
 
-  return { state, start, apply: startApplying }
+  return { state, start, apply: startApplying, discard }
 }

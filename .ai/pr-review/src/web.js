@@ -11,6 +11,9 @@ const TOKEN_HEADER = 'x-pr-review-token'
 const DECISION_PATH = /^\/api\/jobs\/([\w-]+)\/(review|skip)$/
 const POST_PATH = /^\/api\/jobs\/([\w-]+)\/post$/
 const ADDRESS_PATH = /^\/api\/jobs\/([\w-]+)\/address$/
+const ANALYSIS_PATH = /^\/api\/rules-analysis$/
+const APPLY_PATH = /^\/api\/rules-analysis\/apply$/
+const DISCARD_PATH = /^\/api\/rules-analysis\/discard$/
 const SETTING_LABELS = {
   autoReview: 'Auto-review and post',
   autoAddress: 'Auto-address'
@@ -155,6 +158,12 @@ export async function startWebServer({
   const token = randomBytes(24).toString('hex')
   const pages = pageFiles({ pageFile, insightsPageFile })
 
+  // How many tokens Claude runs used recently, for a page's top right.
+  const tokenUsage = async () => ({
+    recentTokens: await recentTokens().catch(() => undefined),
+    tokenWindowHours
+  })
+
   const listJobs = async ({ response }) =>
     send({
       response,
@@ -164,8 +173,7 @@ export async function startWebServer({
         // Until startup has found every PR, the list isn't complete.
         loading: isLoading(),
         settings,
-        recentTokens: await recentTokens().catch(() => undefined),
-        tokenWindowHours
+        ...(await tokenUsage())
       }
     })
 
@@ -178,8 +186,14 @@ export async function startWebServer({
     })
   }
 
+  // Where the analysis stands, with the tokens used recently, which it adds to.
+  const analysisState = async () => ({
+    ...(await rulesAnalysis.state()),
+    ...(await tokenUsage())
+  })
+
   const showRulesAnalysis = async ({ response }) => {
-    send({ response, status: HTTP.ok, body: await rulesAnalysis.state() })
+    send({ response, status: HTTP.ok, body: await analysisState() })
   }
 
   const startRulesAnalysis = async ({ response }) => {
@@ -194,32 +208,46 @@ export async function startWebServer({
       })
       return
     }
-    send({ response, status: HTTP.ok, body: await rulesAnalysis.state() })
+    send({ response, status: HTTP.ok, body: await analysisState() })
   }
 
-  // Starts making the rule changes the analysis the person read proposed,
-  // named by its ID, so a newer one that finished since can't be applied
-  // unread.
-  const applyRulesAnalysis = async ({ request, response }) => {
-    const id = parseAnalysisId(await readBody(request))
-    if (!id) {
-      send({
-        response,
-        status: HTTP.badRequest,
-        body: { error: "Send the analysis's id." }
-      })
-      return
+  /**
+   * Acts on the analysis the person read, named by its ID, so a newer one
+   * that finished since can't be applied or discarded unread.
+   * @param {(read: { id: string }) => Promise<void> | void} act - What to do with it, refused with AnalysisRefused if it can't be done now
+   * @returns {RouteHandler} The route's handler
+   */
+  const actOnAnalysis =
+    (act) =>
+    async ({ request, response }) => {
+      const id = parseAnalysisId(await readBody(request))
+      if (!id) {
+        send({
+          response,
+          status: HTTP.badRequest,
+          body: { error: "Send the analysis's id." }
+        })
+        return
+      }
+      try {
+        await act({ id })
+      } catch (error) {
+        // Anything else is a fault, for the 500 handler.
+        if (!(error instanceof AnalysisRefused)) throw error
+        send({
+          response,
+          status: HTTP.conflict,
+          body: { error: error.message }
+        })
+        return
+      }
+      send({ response, status: HTTP.ok, body: await analysisState() })
     }
-    try {
-      await rulesAnalysis.apply({ id })
-    } catch (error) {
-      // Anything else is a fault, for the 500 handler.
-      if (!(error instanceof AnalysisRefused)) throw error
-      send({ response, status: HTTP.conflict, body: { error: error.message } })
-      return
-    }
-    send({ response, status: HTTP.ok, body: await rulesAnalysis.state() })
-  }
+
+  // Starts making the rule changes it proposed.
+  const applyRulesAnalysis = actOnAnalysis(rulesAnalysis.apply)
+  // Forgets it, unapplied.
+  const discardRulesAnalysis = actOnAnalysis(rulesAnalysis.discard)
 
   const changeSettings = async ({ request, response }) => {
     const changes = parseSettings(await readBody(request))
@@ -336,6 +364,7 @@ export async function startWebServer({
     showRulesAnalysis,
     startRulesAnalysis,
     applyRulesAnalysis,
+    discardRulesAnalysis,
     changeSettings,
     postComments,
     address,
@@ -458,8 +487,7 @@ function pageFiles({ pageFile, insightsPageFile }) {
   return new Map([
     ['/', pageFile],
     ['/insights', insightsPageFile],
-    ['/improve-rules', IMPROVE_RULES_PAGE_FILE],
-    ['/rules-report', RULES_REPORT_PAGE_FILE]
+    ['/improve-rules', IMPROVE_RULES_PAGE_FILE]
   ])
 }
 
@@ -474,20 +502,12 @@ export const INSIGHTS_PAGE_FILE = join(
   'insights.html'
 )
 
-/** The Improve rules page: analysing the findings for rule changes, and applying them. */
+/** The Improve rules page: analysing the findings for rule changes, reading the report and applying it. */
 const IMPROVE_RULES_PAGE_FILE = join(
   import.meta.dirname,
   '..',
   'web',
   'improve-rules.html'
-)
-
-/** The rule recommendations report, linked from the Improve rules page. */
-const RULES_REPORT_PAGE_FILE = join(
-  import.meta.dirname,
-  '..',
-  'web',
-  'rules-report.html'
 )
 
 /** The styles every page shares. */
@@ -522,7 +542,7 @@ const ASSETS = new Map([
 
 /**
  * The API's routes, each by method and path.
- * @param {Record<'listJobs' | 'showInsights' | 'showRulesAnalysis' | 'startRulesAnalysis' | 'applyRulesAnalysis' | 'changeSettings' | 'postComments' | 'address' | 'decide', RouteHandler>} handlers - What handles each
+ * @param {Record<'listJobs' | 'showInsights' | 'showRulesAnalysis' | 'startRulesAnalysis' | 'applyRulesAnalysis' | 'discardRulesAnalysis' | 'changeSettings' | 'postComments' | 'address' | 'decide', RouteHandler>} handlers - What handles each
  * @returns {Array<{ method: string, path: RegExp, handle: RouteHandler }>} The routes
  */
 function apiRoutesFor({
@@ -531,6 +551,7 @@ function apiRoutesFor({
   showRulesAnalysis,
   startRulesAnalysis,
   applyRulesAnalysis,
+  discardRulesAnalysis,
   changeSettings,
   postComments,
   address,
@@ -539,21 +560,10 @@ function apiRoutesFor({
   return [
     { method: 'GET', path: /^\/api\/jobs$/, handle: listJobs },
     { method: 'GET', path: /^\/api\/insights$/, handle: showInsights },
-    {
-      method: 'GET',
-      path: /^\/api\/rules-analysis$/,
-      handle: showRulesAnalysis
-    },
-    {
-      method: 'POST',
-      path: /^\/api\/rules-analysis$/,
-      handle: startRulesAnalysis
-    },
-    {
-      method: 'POST',
-      path: /^\/api\/rules-analysis\/apply$/,
-      handle: applyRulesAnalysis
-    },
+    { method: 'GET', path: ANALYSIS_PATH, handle: showRulesAnalysis },
+    { method: 'POST', path: ANALYSIS_PATH, handle: startRulesAnalysis },
+    { method: 'POST', path: APPLY_PATH, handle: applyRulesAnalysis },
+    { method: 'POST', path: DISCARD_PATH, handle: discardRulesAnalysis },
     { method: 'POST', path: /^\/api\/settings$/, handle: changeSettings },
     { method: 'POST', path: POST_PATH, handle: postComments },
     { method: 'POST', path: ADDRESS_PATH, handle: address },

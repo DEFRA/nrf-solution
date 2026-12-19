@@ -43,6 +43,13 @@ const el = ({ tag, text, className, attrs, children = [] }) => {
 
 const plural = ({ count, noun }) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
+// A token count, short: 950, 12k, 1.2M.
+const formatTokens = (count) => {
+  if (count >= 999_500) return `${(count / 1_000_000).toFixed(1)}M`
+  if (count >= 1000) return `${Math.round(count / 1000)}k`
+  return String(count)
+}
+
 // The submodules applying couldn't switch to the latest main, and why, e.g.
 // " Couldn't switch frontend to the latest main (it has uncommitted changes
 // on sign-out-with-post), so left it alone."

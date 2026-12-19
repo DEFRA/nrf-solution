@@ -42,6 +42,10 @@ header {
   justify-content: space-between;
   gap: 16px;
 }
+/* The header's status, top right, e.g. the tokens used recently. */
+#status {
+  font-size: 13px;
+}
 h1 {
   display: flex;
   align-items: center;

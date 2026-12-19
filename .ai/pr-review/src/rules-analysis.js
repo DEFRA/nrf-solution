@@ -307,6 +307,7 @@ export async function analyseRules({
     schema: ANALYSIS_SCHEMA,
     tools: ANALYSIS_TOOLS,
     onStep,
+    effort: config.rulesAnalysisEffort,
     prompt
   })
   const generatedAt = now.toISOString()

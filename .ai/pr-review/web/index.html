@@ -153,9 +153,6 @@
         text-align: center;
         color: var(--lilac);
       }
-      #status {
-        font-size: 13px;
-      }
       /* A section: a card whose heading opens and closes it, with its
          setting on the right. */
       .section {
@@ -500,13 +497,6 @@
             })
           ]
         })
-
-      // 950, 12k, 1.2M
-      const formatTokens = (count) => {
-        if (count >= 999_500) return `${(count / 1_000_000).toFixed(1)}M`
-        if (count >= 1000) return `${Math.round(count / 1000)}k`
-        return String(count)
-      }
 
       const describe = (job) => {
         if (job.rechecking === 'running')

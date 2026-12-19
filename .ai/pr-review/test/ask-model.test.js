@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it, mock } from 'node:test'
 
 import { askModel, modelFailure } from '../src/ask-model.js'
 
@@ -67,5 +67,24 @@ describe('askModel', () => {
       }),
       /no answer in the shape asked for: Done/
     )
+  })
+
+  it('thinks as hard as asked, or as Claude Code does by default', async () => {
+    const result = {
+      type: 'result',
+      subtype: 'success',
+      structured_output: { report: '' }
+    }
+    const run = mock.fn(async () => `${JSON.stringify(result)}\n`)
+    const ask = { prompt: 'Analyse', cwd: '.', schema: {}, tools: [] }
+
+    await askModel({ ...ask, onStep: () => {}, effort: 'high', run })
+    await askModel({ ...ask, onStep: () => {}, run })
+
+    const [high, unset] = run.mock.calls.map(({ arguments: [{ args }] }) =>
+      args.join(' ')
+    )
+    assert.match(high, / --effort high /)
+    assert.doesNotMatch(unset, /--effort/)
   })
 })
