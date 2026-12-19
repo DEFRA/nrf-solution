@@ -14,9 +14,12 @@ The agent that wrote the code must not run these steps itself: its context is lo
 
 Claude Code starts the subagent itself, from `context: fork` above; other tools ignore that setting. Either way the subagent can't see your conversation, so pass it the repo and branch, or the PR URL.
 
+- **Model:** set `model: "sonnet"` on the Agent call unless the user asks for another. A subagent otherwise runs on your model, and the review is mostly reading, where a larger model costs minutes and adds little.
+- **Scope:** after a batch of changes, pass the files you changed in it as **Files to review**, and the commit the batch started from (`HEAD` if nothing is committed yet). Without them, the review covers the whole branch against `origin/main`, which on a long-lived branch is hundreds of files reviewed again on every run. Leave them out only for a review of the whole branch, such as before raising a PR.
+
 ## Parameters
 
-1. **Files to review** (optional) — specific file paths to review; defaults to every file changed on the current branch vs `origin/main`, committed or not (see step 2)
+1. **Files to review** (optional) — specific file paths to review, and optionally the commit the changes started from; defaults to every file changed on the current branch vs `origin/main`, committed or not (see step 2)
 2. **GitHub PR URL** (optional) — if provided, use `gh pr diff <url>` to get the changed files instead of git diff
 
 ## Steps
@@ -24,7 +27,7 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
 1. Read [.ai/rules/index.md](../../rules/index.md) and all files it links to, to load the project coding standards.
 2. Identify files to review:
    - If a GitHub PR URL was provided, run `gh pr diff <url> --name-only` to get the changed files, and `gh pr diff <url>` to read the diff content.
-   - Otherwise, if files were passed as a parameter, use those.
+   - Otherwise, if files were passed as a parameter, use those. Read their diff since the commit given (`git diff <commit> -- <files>`, plus any untracked ones in full), and review the lines it changes; read the rest of each file for context, and report what's outside the change only if the change makes it wrong.
    - Otherwise combine all of these, after `git fetch origin main`: `git diff --name-only origin/main...HEAD` (committed on the branch), `git diff --name-only HEAD` (staged and unstaged) and `git ls-files --others --exclude-standard` (untracked).
    - Review every one of those files, whoever wrote it, including uncommitted work carried over from an earlier session. Code in the PR is in scope even if this session didn't write it.
    - If there are no files, report that there is nothing to review and stop.
