@@ -11,8 +11,9 @@ import { createUnpulledCounter } from './unpulled.js'
 /**
  * What the Insights page needs of each finding, to count those the summary
  * doesn't (by repo) and what's under a row when it's opened (issue types
- * under a severity, categories under an issue type).
- * @typedef {Pick<import('./insights.js').FindingRecord, 'stage' | 'severity' | 'concern' | 'category' | 'preventableBy' | 'ruleFile'> & { repo: string | null }} ListedFinding
+ * under a severity, categories under an issue type, and whether a rule
+ * file's rule was broken or too vague).
+ * @typedef {Pick<import('./insights.js').FindingRecord, 'stage' | 'severity' | 'concern' | 'category' | 'preventableBy' | 'ruleFile' | 'ruleStatus'> & { repo: string | null }} ListedFinding
  */
 
 /**
@@ -51,7 +52,8 @@ const listed = ({
   concern,
   category,
   preventableBy,
-  ruleFile
+  ruleFile,
+  ruleStatus
 }) => ({
   stage,
   repo: repoOf(ref),
@@ -59,7 +61,8 @@ const listed = ({
   concern,
   category,
   preventableBy,
-  ruleFile
+  ruleFile,
+  ruleStatus
 })
 
 /**
