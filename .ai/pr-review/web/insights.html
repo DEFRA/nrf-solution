@@ -104,10 +104,33 @@
       .label button.toggle {
         text-align: left;
       }
+      /* The dashboard's chevron: points right when closed, down when open. */
       .marker {
-        display: inline-block;
+        display: inline-flex;
+        align-items: center;
         width: 1.2em;
         color: var(--muted);
+      }
+      .marker::before {
+        content: '';
+        width: 5px;
+        height: 5px;
+        margin: 0 2px 2px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(-45deg);
+        transition: transform 0.15s;
+      }
+      .toggle[aria-expanded='true'] .marker::before,
+      details[open] > summary .marker::before {
+        transform: rotate(45deg);
+      }
+      summary {
+        list-style: none;
+        cursor: pointer;
+      }
+      summary::-webkit-details-marker {
+        display: none;
       }
       .breakdowns .about {
         margin: -4px 0 8px;
@@ -169,7 +192,9 @@
         </div>
         <ol id="trend-changes" class="changes"></ol>
         <details>
-          <summary>Show as a table</summary>
+          <summary>
+            <span class="marker" aria-hidden="true"></span>Show as a table
+          </summary>
           <table id="trend-table" class="trend"></table>
         </details>
       </div>
@@ -326,7 +351,6 @@
         const marker = el({
           tag: 'span',
           className: 'marker',
-          text: expanded.has(id) ? '▾' : '▸',
           attrs: { 'aria-hidden': 'true' }
         })
         const button = el({
@@ -339,7 +363,6 @@
           const open = !expanded.has(id)
           if (open) expanded.add(id)
           else expanded.delete(id)
-          marker.textContent = open ? '▾' : '▸'
           button.setAttribute('aria-expanded', String(open))
           showOpened(table)
         }
