@@ -82,7 +82,7 @@
       <p id="unpulled" class="due" hidden></p>
       <div class="analysis-actions">
         <button id="analyse" class="primary" type="button">
-          Analyse findings for rule changes
+          Analyse reviews
         </button>
         <span
           id="analysis-timer"
@@ -201,6 +201,17 @@
       let justApplied = false
       // The analysis shown, so "Apply recommended changes" applies that one.
       let shownAnalysisId = null
+      // Whether an analysis is queued or running, so the button says so.
+      let analysing = false
+
+      // The analyse button's label: how many reviews it would analyse, once
+      // the rules-run status says.
+      const showAnalyseLabel = () => {
+        const count = latestRulesRun?.reviewsSince
+        document.getElementById('analyse').textContent = analysing
+          ? 'Analysing…'
+          : `Analyse ${count === undefined ? 'reviews' : plural({ count, noun: 'review' })}`
+      }
 
       // Writes the status only when it changes: screen readers announce
       // every write to it.
@@ -211,7 +222,7 @@
 
       const showAnalysis = (state) => {
         const { status, analysis } = state
-        const analysing = status === 'queued' || status === 'running'
+        analysing = status === 'queued' || status === 'running'
         const busy = analysing || status === 'applying'
         // The snapshot it saves changes the rules-run reminder.
         if (wasApplying && !busy) load()
@@ -221,9 +232,7 @@
         shownAnalysisId = analysis?.id ?? null
         const analyse = document.getElementById('analyse')
         analyse.disabled = busy
-        analyse.textContent = analysing
-          ? 'Analysing…'
-          : 'Analyse findings for rule changes'
+        showAnalyseLabel()
         const text = describeAnalysis(state)
         setAnalysisStatus(text)
         document
@@ -345,6 +354,7 @@
           ? `${reviews} since the rules were last updated.`
           : `${reviews}, and the rules haven't been updated from them yet.`
         latestRulesRun = status
+        showAnalyseLabel()
         rulesRun.hidden = false
         const unpulled = document.getElementById('unpulled')
         unpulled.hidden = !count
