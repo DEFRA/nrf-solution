@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { after, before, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
-import { config } from '../src/config.js'
 import {
   analysisWindow,
   earlierCounts,
-  latestRulesAnalysis,
-  missingRules,
-  saveAnalysis
+  missingRules
 } from '../src/rules-analysis.js'
 import { ruleSections } from '../src/rule-sections.js'
 import {
@@ -22,9 +16,7 @@ import {
   previousDay,
   renamedRule,
   reviewDate,
-  rulesFile,
-  savedAnalysis,
-  staleAnalysisId
+  rulesFile
 } from './fixtures.js'
 
 const rulesText = [
@@ -175,29 +167,5 @@ describe('earlierCounts', () => {
         prs: 1
       }
     ])
-  })
-})
-
-describe('latestRulesAnalysis', () => {
-  const saved = config.rulesAnalysesDir
-  let dir
-
-  before(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'rules-analysis-'))
-    config.rulesAnalysesDir = join(dir, 'analyses')
-  })
-
-  after(async () => {
-    config.rulesAnalysesDir = saved
-    await rm(dir, { recursive: true, force: true })
-  })
-
-  it('reads none before there has been one, then the latest saved', async () => {
-    assert.equal(await latestRulesAnalysis(), null)
-
-    await saveAnalysis({ ...savedAnalysis, id: staleAnalysisId })
-    await saveAnalysis(savedAnalysis)
-
-    assert.deepEqual(await latestRulesAnalysis(), savedAnalysis)
   })
 })

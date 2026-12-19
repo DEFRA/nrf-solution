@@ -1,4 +1,4 @@
-import { analyseRules, latestRulesAnalysis } from './rules-analysis.js'
+import { analyseRules } from './rules-analysis.js'
 import {
   AnalysisRefused,
   applyRuleChanges,
@@ -12,14 +12,16 @@ import {
  * @property {string | null} error - What failed last time, and why
  * @property {string | null} since - When the work waiting was queued, or the work running started (ISO), for the page's timer; null if neither
  * @property {string | null} step - The latest step the work running has taken; null if none is running
- * @property {Omit<import('./rules-analysis.js').RulesAnalysis, 'snapshot'> | null} analysis - The latest analysis, or null if there's been none
+ * @property {Omit<import('./rules-analysis.js').RulesAnalysis, 'snapshot'> | null} analysis - The latest analysis since the bridge started, or null if there's been none
  */
 
 /**
  * Runs analyses and applies their rule changes for the review page, one
  * thing at a time. Analyses are queued with reviews, since each checks out
- * main in the workspace; applying works in this checkout, so it isn't.
- * @param {{ enqueue: import('./types.js').Enqueue, logger: import('./types.js').Logger, analyse?: typeof analyseRules, prepare?: typeof prepareToApply, apply?: typeof applyRuleChanges, latest?: typeof latestRulesAnalysis, now?: () => Date }} options - How to queue work with reviews, a logger, how to analyse, check an analysis can be applied, apply it and read the latest analysis, and a clock
+ * main in the workspace; applying works in this checkout, so it isn't. The
+ * latest analysis is only kept in memory: one not applied is easy to run
+ * again, and applying saves its report.
+ * @param {{ enqueue: import('./types.js').Enqueue, logger: import('./types.js').Logger, analyse?: typeof analyseRules, prepare?: typeof prepareToApply, apply?: typeof applyRuleChanges, now?: () => Date }} options - How to queue work with reviews, a logger, how to analyse, check an analysis can be applied and apply it, and a clock
  * @returns {{ state: () => Promise<RulesAnalysisState>, start: () => boolean, apply: (read: { id: string }) => Promise<void> }} Where it stands, how to start an analysis (false if something is already waiting or running), and how to start applying the one the person read (refused if it can't be applied now)
  */
 export function createRulesAnalyser({
@@ -28,7 +30,6 @@ export function createRulesAnalyser({
   analyse = analyseRules,
   prepare = prepareToApply,
   apply = applyRuleChanges,
-  latest = latestRulesAnalysis,
   now = () => new Date()
 }) {
   /** @type {RulesAnalysisState['status']} */
@@ -39,6 +40,8 @@ export function createRulesAnalyser({
   let since = null
   /** @type {string | null} */
   let step = null
+  /** @type {import('./rules-analysis.js').RulesAnalysis | null} */
+  let latest = null
   /** @param {string} taken - A step the work running has taken */
   const onStep = (taken) => {
     step = taken
@@ -74,7 +77,9 @@ export function createRulesAnalyser({
     enqueue(async () => {
       status = 'running'
       await runWork({
-        work: () => analyse({ logger, onStep }),
+        work: async () => {
+          latest = await analyse({ logger, onStep })
+        },
         done: 'Analysed the findings for rule changes',
         failed: "Couldn't analyse the findings for rule changes"
       })
@@ -83,9 +88,8 @@ export function createRulesAnalyser({
   }
 
   const state = async () => {
-    const analysis = await latest()
-    if (!analysis) return { status, error, since, step, analysis: null }
-    const { snapshot, ...shown } = analysis
+    if (!latest) return { status, error, since, step, analysis: null }
+    const { snapshot, ...shown } = latest
     return { status, error, since, step, analysis: shown }
   }
 
@@ -105,7 +109,7 @@ export function createRulesAnalyser({
     status = 'applying'
     let analysis
     try {
-      analysis = await prepare({ id })
+      analysis = await prepare({ analysis: latest, id })
     } catch (refusal) {
       status = before
       throw refusal
@@ -114,7 +118,9 @@ export function createRulesAnalyser({
     logger.info('Applying the rule changes the analysis proposed')
     // Not awaited: the page follows it through state().
     runWork({
-      work: () => apply({ analysis, onStep }),
+      work: async () => {
+        latest = await apply({ analysis, onStep })
+      },
       done: 'Applied the rule changes the analysis proposed',
       failed: "Couldn't apply the rule changes the analysis proposed"
     })

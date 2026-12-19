@@ -34,9 +34,6 @@ export const config = {
   ruleRenamesFile: join(prReviewDir, 'insights', 'rule-renames.jsonl'),
   // Each applied analysis's report, committed with the changes it made.
   appliedAnalysesDir: join(prReviewDir, 'insights', 'applied-analyses'),
-  // Each analysis of the findings for rule changes, until someone applies
-  // it. Local only, not committed.
-  rulesAnalysesDir: join(cacheDir, 'rules-analyses'),
   // Rule changes are best proposed once at least this many different PRs have
   // been reviewed since the rules were last updated from an analysis: enough
   // for a pattern in 1 PR in 10 to show in the 2 PRs a new rule needs, about

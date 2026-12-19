@@ -12,11 +12,7 @@ import { config } from './config.js'
 import { appendRecords, localDateOf } from './insights.js'
 import { categoriesOf, currentPatterns } from './patterns.js'
 import { loadPrompt } from './prompt.js'
-import {
-  RULES_PATH,
-  latestRulesAnalysis,
-  saveAnalysis
-} from './rules-analysis.js'
+import { RULES_PATH } from './rules-analysis.js'
 import { run } from './run.js'
 
 /** Why an analysis can't be applied now: something the person can act on, not a fault. A class so callers can tell it apart with instanceof. */
@@ -55,11 +51,10 @@ const APPLY_TOOLS = [
 /**
  * The latest analysis, if it's the one the person read and it hasn't been
  * applied.
- * @param {{ id: string }} read - The analysis the person read
- * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} It
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis | null, id: string }} read - The latest analysis, and the one the person read
+ * @returns {import('./rules-analysis.js').RulesAnalysis} It
  */
-async function applicableAnalysis({ id }) {
-  const analysis = await latestRulesAnalysis()
+function applicableAnalysis({ analysis, id }) {
   if (!analysis) throw new AnalysisRefused('There is no analysis to apply.')
   if (analysis.id !== id) {
     throw new AnalysisRefused(
@@ -121,13 +116,17 @@ export async function checkRulesCheckout({
 
 /**
  * Checks an analysis can be applied now, before the model starts.
- * @param {{ id: string, check?: typeof checkRulesCheckout }} read - The analysis the person read, and how to check the checkout's rules
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis | null, id: string, check?: typeof checkRulesCheckout }} read - The latest analysis, the one the person read, and how to check the checkout's rules
  * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis
  */
-export async function prepareToApply({ id, check = checkRulesCheckout }) {
-  const analysis = await applicableAnalysis({ id })
-  await check({ readSha: analysis.mainSha })
-  return analysis
+export async function prepareToApply({
+  analysis,
+  id,
+  check = checkRulesCheckout
+}) {
+  const applicable = applicableAnalysis({ analysis, id })
+  await check({ readSha: applicable.mainSha })
+  return applicable
 }
 
 /**
@@ -250,6 +249,8 @@ export async function editRules({
  * Records an analysis as applied: saves its snapshot as the last rules run,
  * so the next analysis compares with it and the reminder counts from today,
  * and its renames, so findings citing an old rule count under the new one.
+ * Saves its report too, the only copy of an analysis kept: one not applied
+ * is easy to run again.
  * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, changes: import('./rules-analysis.js').RuleChanges, now?: Date }} applied - The analysis, what applying it changed, and the time now
  * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis, marked applied
  */
@@ -265,7 +266,6 @@ export async function recordApplied({ analysis, changes, now = new Date() }) {
     records: analysis.renames.map(({ from, to }) => ({ date, from, to }))
   })
   const applied = { ...analysis, appliedOn: date, changes }
-  await saveAnalysis(applied)
   await mkdir(config.appliedAnalysesDir, { recursive: true })
   await writeFile(
     join(config.appliedAnalysesDir, `${applied.id}.md`),

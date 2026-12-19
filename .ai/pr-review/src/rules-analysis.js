@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { askModel } from './ask-model.js'
@@ -272,10 +270,9 @@ const ANALYSIS_TOOLS = [
 
 /**
  * Analyses the findings in this checkout since the last applied analysis
- * for rule changes, in the
- * workspace's checkout of main (latest rules), and saves the analysis
- * for someone to apply. Uses the workspace, so the bridge queues it with
- * reviews.
+ * for rule changes, in the workspace's checkout of main (latest rules), for
+ * someone to read and apply. Nothing is saved until it's applied. Uses the
+ * workspace, so the bridge queues it with reviews.
  * @param {{ now?: Date, logger?: Pick<import('./types.js').Logger, 'warn'>, onStep?: import('./analysis-progress.js').OnStep }} [options] - The time now, where to report problems it works around, and what to call with each step it takes
  * @returns {Promise<RulesAnalysis>} The analysis
  */
@@ -319,7 +316,6 @@ export async function analyseRules({
     appliedOn: null,
     changes: null
   }
-  await saveAnalysis(analysis)
   return analysis
 }
 
@@ -363,29 +359,4 @@ async function analysisPrompt({ insights, cwd }) {
       missingRules: toJson(missingRules({ findings, sections }))
     }
   })
-}
-
-/**
- * @param {RulesAnalysis} analysis - The analysis to save
- */
-export async function saveAnalysis(analysis) {
-  await mkdir(config.rulesAnalysesDir, { recursive: true })
-  await writeFile(
-    join(config.rulesAnalysesDir, `${analysis.id}.json`),
-    `${JSON.stringify(analysis, null, 2)}\n`
-  )
-}
-
-/**
- * @returns {Promise<RulesAnalysis | null>} The latest analysis, or null if there's been none
- */
-export async function latestRulesAnalysis() {
-  if (!existsSync(config.rulesAnalysesDir)) return null
-  const [latest] = (await readdir(config.rulesAnalysesDir))
-    .filter((name) => name.endsWith('.json'))
-    .sort()
-    .reverse()
-  return latest
-    ? JSON.parse(await readFile(join(config.rulesAnalysesDir, latest), 'utf8'))
-    : null
 }

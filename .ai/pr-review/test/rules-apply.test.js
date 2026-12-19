@@ -5,7 +5,6 @@ import { after, before, describe, it, mock } from 'node:test'
 
 import { config } from '../src/config.js'
 import { readRecords } from '../src/insights.js'
-import { latestRulesAnalysis, saveAnalysis } from '../src/rules-analysis.js'
 import {
   appliedReport,
   applyRuleChanges,
@@ -207,14 +206,12 @@ describe('applying an analysis', () => {
   before(() => {
     const dir = tempDir()
     for (const key of [
-      'rulesAnalysesDir',
       'lastRulesRunFile',
       'ruleRenamesFile',
       'appliedAnalysesDir'
     ]) {
       saved[key] = config[key]
     }
-    config.rulesAnalysesDir = join(dir, 'analyses')
     config.lastRulesRunFile = join(dir, 'last-rules-run.json')
     config.ruleRenamesFile = join(dir, 'rule-renames.jsonl')
     config.appliedAnalysesDir = join(dir, 'applied-analyses')
@@ -228,31 +225,34 @@ describe('applying an analysis', () => {
 
   it('refuses before there is an analysis', async () => {
     await assert.rejects(
-      prepareToApply({ id: savedAnalysis.id, check }),
+      prepareToApply({ analysis: null, id: savedAnalysis.id, check }),
       refusedWith(/no analysis to apply/)
     )
   })
 
   it("refuses one that's no longer the latest, and checks the checkout's rules for the latest", async () => {
-    await saveAnalysis(savedAnalysis)
     const checked = mock.fn(check)
 
     await assert.rejects(
-      prepareToApply({ id: staleAnalysisId, check }),
+      prepareToApply({ analysis: savedAnalysis, id: staleAnalysisId, check }),
       refusedWith(/newer analysis has finished/)
     )
     assert.deepEqual(
-      await prepareToApply({ id: savedAnalysis.id, check: checked }),
+      await prepareToApply({
+        analysis: savedAnalysis,
+        id: savedAnalysis.id,
+        check: checked
+      }),
       savedAnalysis
     )
     assert.equal(checked.mock.callCount(), 1)
   })
 
-  it('makes the rule changes, then saves the snapshot dated today, the renames and what changed', async () => {
+  it('makes the rule changes, then saves the snapshot dated today, the renames and the report with what changed', async () => {
     const edit = mock.fn(async () => changes)
     const onStep = () => {}
 
-    await applyRuleChanges({
+    const applied = await applyRuleChanges({
       analysis: savedAnalysis,
       onStep,
       edit,
@@ -269,7 +269,6 @@ describe('applying an analysis', () => {
     assert.deepEqual(await readRecords(config.ruleRenamesFile), [
       { date: nextDay, from: blockerFinding.rule, to: renamedRule }
     ])
-    const applied = await latestRulesAnalysis()
     assert.equal(applied.appliedOn, nextDay)
     assert.deepEqual(applied.changes, changes)
     assert.equal(
@@ -283,7 +282,11 @@ describe('applying an analysis', () => {
 
   it('refuses one applied already', async () => {
     await assert.rejects(
-      prepareToApply({ id: savedAnalysis.id, check }),
+      prepareToApply({
+        analysis: { ...savedAnalysis, appliedOn: nextDay },
+        id: savedAnalysis.id,
+        check
+      }),
       refusedWith(/was applied on/)
     )
   })

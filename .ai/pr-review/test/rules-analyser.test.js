@@ -12,13 +12,12 @@ import {
 
 const logger = silentLogger
 const { snapshot, ...shownAnalysis } = savedAnalysis
-const latest = async () => savedAnalysis
 
 describe('createRulesAnalyser', () => {
-  it('queues one analysis at a time, and shows the latest without its snapshot', async () => {
+  it('queues one analysis at a time, and shows the latest without its snapshot, keeping it only in memory', async () => {
     const { tasks, enqueue } = heldQueue()
     const analyse = mock.fn(async () => savedAnalysis)
-    const analyser = createRulesAnalyser({ enqueue, logger, analyse, latest })
+    const analyser = createRulesAnalyser({ enqueue, logger, analyse })
 
     assert.equal(analyser.start(), true)
     assert.equal(analyser.start(), false)
@@ -43,8 +42,7 @@ describe('createRulesAnalyser', () => {
       logger,
       analyse: async () => {
         throw new Error('No reviews collated yet.')
-      },
-      latest: async () => null
+      }
     })
 
     analyser.start()
@@ -74,7 +72,6 @@ describe('createRulesAnalyser', () => {
         running = await analyser.state()
         return savedAnalysis
       },
-      latest: async () => null,
       now: () => clock.shift()
     })
 
@@ -97,8 +94,7 @@ describe('createRulesAnalyser', () => {
         onStep('Writing the report')
         running = await analyser.state()
         return savedAnalysis
-      },
-      latest: async () => null
+      }
     })
 
     analyser.start()
@@ -118,14 +114,13 @@ describe('createRulesAnalyser', () => {
       enqueue,
       logger,
       prepare,
-      apply,
-      latest
+      apply
     })
 
     await analyser.apply({ id: savedAnalysis.id })
 
     assert.deepEqual(prepare.mock.calls[0].arguments, [
-      { id: savedAnalysis.id }
+      { analysis: null, id: savedAnalysis.id }
     ])
     assert.equal(apply.mock.calls[0].arguments[0].analysis, savedAnalysis)
     assert.equal((await analyser.state()).status, 'applying')
@@ -148,8 +143,7 @@ describe('createRulesAnalyser', () => {
       logger,
       prepare: async () => {
         throw new AnalysisRefused('Commit or stash them first.')
-      },
-      latest
+      }
     })
 
     await assert.rejects(
@@ -167,8 +161,7 @@ describe('createRulesAnalyser', () => {
       prepare: async () => savedAnalysis,
       apply: async () => {
         throw new Error('The model timed out after 10 min.')
-      },
-      latest
+      }
     })
 
     await analyser.apply({ id: savedAnalysis.id })

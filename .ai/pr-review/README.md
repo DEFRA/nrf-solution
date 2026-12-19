@@ -60,13 +60,13 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
 3. Once 30 different PRs have been reviewed since the rules were last updated from an analysis (a PR reviewed again after new commits counts once), analyse the findings for rule changes. That's enough for a pattern in 1 PR in 10 to show in the 2 PRs a new rule needs, about 4 times in 5. The Improve rules page says when it's due.
 
    ```sh
-   npm run insights                # findings by classification and outcome
-   npm run update-rules            # proposes rule changes (or the Improve rules page button)
-   npm run update-rules -- --apply # makes them (or **Apply recommended changes**)
+   npm run insights      # findings by classification and outcome
+   npm run update-rules  # proposes rule changes, then asks whether to make them (or the Improve rules page)
    ```
 
    - Pull main first to include teammates' findings.
    - The analysis weighs the findings since the last applied analysis (all of them before the first), leaving out any found against an older wording of a rule edited since. Applying saves its date and a snapshot in `insights/last-rules-run.json`, which starts the next window. Older findings are only counted per pattern, to spot ones that keep coming back. It aims for rules that make the coding agent leave fewer problems, and proposes cuts too.
+   - An analysis isn't saved until it's applied: the page shows the latest one until the bridge restarts, and it's easy to run again. Applying saves its report in `insights/applied-analyses/`.
    - Applying needs `.ai/rules/` clean and matching main. It edits the rules, and turns on lint settings in each clean submodule on latest main, fixing the code they flag.
    - Review with `git diff`, then commit `.ai/rules/` and `insights/` together. Raise a PR for each submodule's lint changes.
    - If it fails part way: `git restore .ai/rules` (and `git restore .` in changed submodules), then apply again.
