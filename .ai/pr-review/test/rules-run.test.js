@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import { summariseInsights } from '../src/insights.js'
 import { collatePatterns } from '../src/patterns.js'
 import {
-  prReviewsSince,
+  prsReviewedSince,
   rulesRunSnapshot,
   rulesRunStatus
 } from '../src/rules-run.js'
@@ -14,6 +14,7 @@ import {
   loggedReview,
   logsOf,
   nextDay,
+  otherPrRef,
   reviewDate
 } from './fixtures.js'
 
@@ -21,31 +22,31 @@ const date = reviewDate
 
 describe('rulesRunStatus', () => {
   const lastRun = { date: '2026-12-01', reviews: 10 }
-  const reviewsPerRun = 30
+  const prsPerRun = 30
 
-  it('is due once there have been enough PR reviews since the last run', () => {
-    const status = rulesRunStatus({ lastRun, reviewsSince: 30, reviewsPerRun })
+  it('is due once enough different PRs have been reviewed since the last run', () => {
+    const status = rulesRunStatus({ lastRun, prsSince: 30, prsPerRun })
 
     assert.equal(status.due, true)
-    assert.equal(status.reviewsSince, 30)
+    assert.equal(status.prsSince, 30)
     assert.match(
       status.message,
       /time to analyse them for rule changes, on the Improve rules page or with `npm run update-rules` in `.ai\/pr-review`/
     )
   })
 
-  it('says how many more PR reviews to wait for', () => {
-    const status = rulesRunStatus({ lastRun, reviewsSince: 21, reviewsPerRun })
+  it('says how many more PRs to wait for', () => {
+    const status = rulesRunStatus({ lastRun, prsSince: 21, prsPerRun })
 
     assert.equal(status.due, false)
-    assert.match(status.message, /analyse after 9 more, /)
+    assert.match(status.message, /analyse after 9 more PRs, /)
   })
 
-  it('counts every PR review before the first run', () => {
+  it('counts every PR reviewed before the first run', () => {
     const status = rulesRunStatus({
       lastRun: null,
-      reviewsSince: 30,
-      reviewsPerRun
+      prsSince: 30,
+      prsPerRun
     })
 
     assert.equal(status.due, true)
@@ -53,10 +54,11 @@ describe('rulesRunStatus', () => {
   })
 })
 
-describe('prReviewsSince', () => {
+describe('prsReviewedSince', () => {
   const { reviews } = logsOf([
     loggedReview({ findings: [] }),
     loggedReview({ findings: [], date: nextDay }),
+    loggedReview({ findings: [], date: nextDay, ref: otherPrRef }),
     loggedReview({ findings: [], date: nextDay, source: 'recheck' }),
     loggedReview({
       findings: [],
@@ -67,12 +69,16 @@ describe('prReviewsSince', () => {
     })
   ])
 
-  it('counts PR reviews after the day of the last run, but not follow-up checks or reviews while coding', () => {
-    assert.equal(prReviewsSince({ reviews, lastRun: { date: reviewDate } }), 1)
+  it('counts the PRs reviewed after the day of the last run, but not follow-up checks or reviews while coding', () => {
+    assert.equal(
+      prsReviewedSince({ reviews, lastRun: { date: reviewDate } }),
+      2
+    )
+    assert.equal(prsReviewedSince({ reviews, lastRun: { date: nextDay } }), 0)
   })
 
-  it('counts every PR review before the first run', () => {
-    assert.equal(prReviewsSince({ reviews, lastRun: null }), 2)
+  it('counts each PR once, however often it was reviewed, before the first run too', () => {
+    assert.equal(prsReviewedSince({ reviews, lastRun: null }), 2)
   })
 })
 

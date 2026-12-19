@@ -47,31 +47,31 @@ export const rulesRunSnapshot = ({ patterns, outcomes, date }) => ({
 
 /**
  * @typedef {object} RulesRunStatus
- * @property {boolean} due - Whether there are enough PR reviews to propose rule changes again
+ * @property {boolean} due - Whether enough different PRs have been reviewed to propose rule changes again
  * @property {string | null} lastRunDate - When rules were last updated from an analysis (YYYY-MM-DD), or null if never
- * @property {number} reviewsSince - PR reviews collated since then
+ * @property {number} prsSince - Different PRs reviewed since then
  * @property {string} message - One line saying where things stand
  */
 
 /**
- * Whether it's time to propose rule changes again: once there have been
- * enough PR reviews since the rules were last updated from an analysis for
- * patterns to show across several PRs.
- * @param {{ lastRun: RulesRunSnapshot | null, reviewsSince: number, reviewsPerRun: number }} check - The last run's snapshot, the PR reviews since it, and how many to wait for
+ * Whether it's time to propose rule changes again: once enough different
+ * PRs have been reviewed since the rules were last updated from an analysis
+ * for patterns to show across several of them.
+ * @param {{ lastRun: RulesRunSnapshot | null, prsSince: number, prsPerRun: number }} check - The last run's snapshot, the different PRs reviewed since it, and how many to wait for
  * @returns {RulesRunStatus} Where things stand
  */
-export function rulesRunStatus({ lastRun, reviewsSince, reviewsPerRun }) {
-  const due = reviewsSince >= reviewsPerRun
+export function rulesRunStatus({ lastRun, prsSince, prsPerRun }) {
+  const due = prsSince >= prsPerRun
   const since = lastRun
-    ? `${reviewsSince} PR reviews since the rules were last updated from an analysis`
-    : `${reviewsSince} PR reviews collated and rules not yet updated from an analysis`
+    ? `${prsSince} PRs reviewed since the rules were last updated from an analysis`
+    : `${prsSince} PRs reviewed and rules not yet updated from an analysis`
   return {
     due,
     lastRunDate: lastRun?.date ?? null,
-    reviewsSince,
+    prsSince,
     message: due
       ? `${since}: time to analyse them for rule changes, on the Improve rules page or with \`npm run update-rules\` in \`.ai/pr-review\`.`
-      : `${since}: analyse after ${reviewsPerRun - reviewsSince} more, for a sample big enough to show patterns.`
+      : `${since}: analyse after ${prsPerRun - prsSince} more PRs, for a sample big enough to show patterns.`
   }
 }
 
@@ -87,14 +87,22 @@ export async function readLastRulesRun(file) {
  * Counted by date, not against the snapshot's total, which the analysis made
  * from main and this checkout together. Reads this checkout only, so pull to
  * see an analysis a teammate applied. A review on the day of the last run
- * counts as before it.
+ * counts as before it. A PR reviewed again after new commits counts once,
+ * as the analysis weighs how many different PRs a pattern is seen on.
  * @param {{ reviews: import('./insights.js').ReviewRecord[], lastRun: Pick<RulesRunSnapshot, 'date'> | null }} count - Every review recorded, and the last run's snapshot
- * @returns {number} PR reviews since the last run, or all of them if there's been none
+ * @returns {number} Different PRs reviewed since the last run, or ever if there's been none
  */
-export const prReviewsSince = ({ reviews, lastRun }) =>
-  reviews.filter(
-    (review) => isPrReview(review) && (!lastRun || review.date > lastRun.date)
-  ).length
+export const prsReviewedSince = ({ reviews, lastRun }) =>
+  new Set(
+    reviews
+      .filter(
+        (review) =>
+          isPrReview(review) &&
+          review.ref &&
+          (!lastRun || review.date > lastRun.date)
+      )
+      .map(({ ref }) => ref)
+  ).size
 
 /**
  * Whether it's time to update the rules from the insights, from the saved
@@ -105,10 +113,10 @@ export async function currentRulesRunStatus() {
   const lastRun = await readLastRulesRun(config.lastRulesRunFile)
   return rulesRunStatus({
     lastRun,
-    reviewsSince: prReviewsSince({
+    prsSince: prsReviewedSince({
       reviews: await readRecords(config.reviewsFile),
       lastRun
     }),
-    reviewsPerRun: config.reviewsPerRulesRun
+    prsPerRun: config.prsPerRulesRun
   })
 }

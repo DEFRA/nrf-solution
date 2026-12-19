@@ -138,6 +138,12 @@ export const reviewThread = ({ id, authors, isResolved = false }) => ({
 /** The PR, as insights refer to it. */
 export const prRef = prRefOf(pullRequest)
 
+/** Another PR in the same repo, as insights refer to it. */
+export const otherPrRef = prRefOf({
+  ...pullRequest,
+  number: pullRequest.number + 1
+})
+
 /** A branch reviewed while coding, as insights refer to it. */
 export const branchRef = branchRefOf({
   repo: pullRequest.repo,

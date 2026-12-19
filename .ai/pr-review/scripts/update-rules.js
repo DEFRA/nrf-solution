@@ -13,9 +13,9 @@
 // the new one. Review the edits with git diff, commit the rules with
 // .ai/pr-review/insights, and raise a PR for each submodule it changed.
 //
-// Run it once there have been 30 PR reviews since the rules were last updated
-// from an analysis; npm run insights and the Improve rules page say when it's
-// due. Don't run it while the bridge is reviewing: both use the workspace.
+// Run it once 30 different PRs have been reviewed since the rules were last
+// updated from an analysis; npm run insights and the Improve rules page say
+// when it's due. Don't run it while the bridge is reviewing: both use the workspace.
 //
 // Usage: npm run update-rules [-- --apply] (in .ai/pr-review)
 

@@ -37,10 +37,11 @@ export const config = {
   // Each analysis of the findings for rule changes, until someone applies
   // it. Local only, not committed.
   rulesAnalysesDir: join(cacheDir, 'rules-analyses'),
-  // Rule changes are best proposed from at least this many PR reviews since
-  // the rules were last updated from an analysis: enough for a pattern in 1
-  // PR in 10 to show in the 2 PRs a new rule needs, about 4 times in 5.
-  reviewsPerRulesRun: 30,
+  // Rule changes are best proposed once at least this many different PRs have
+  // been reviewed since the rules were last updated from an analysis: enough
+  // for a pattern in 1 PR in 10 to show in the 2 PRs a new rule needs, about
+  // 4 times in 5.
+  prsPerRulesRun: 30,
   promptsDir: join(prReviewDir, 'prompts'),
   // This checkout of nrf-solution, so its files can be found in the
   // workspace's checkout too. Your PRs are worked on in worktrees under its

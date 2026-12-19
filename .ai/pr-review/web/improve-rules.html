@@ -201,13 +201,13 @@
       // Whether an analysis is queued or running, so the button says so.
       let analysing = false
 
-      // The analyse button's label: how many reviews it would analyse, once
+      // The analyse button's label: how many PRs' reviews it would analyse, once
       // the rules-run status says.
       const showAnalyseLabel = () => {
-        const count = latestRulesRun?.reviewsSince
+        const count = latestRulesRun?.prsSince
         document.getElementById('analyse').textContent = analysing
           ? 'Analysing…'
-          : `Analyse ${count === undefined ? 'reviews' : plural({ count, noun: 'review' })}`
+          : `Analyse ${count === undefined ? 'PRs' : plural({ count, noun: 'PR' })}`
       }
 
       // Writes the status only when it changes: screen readers announce
@@ -341,15 +341,15 @@
         }
       }
 
-      // How many reviews there have been since the rules were last updated,
+      // How many PRs have been reviewed since the rules were last updated,
       // and whether main has reviews you haven't pulled, which the analysis
       // would leave out.
       const show = ({ rulesRun: status, unpulled: count }) => {
         const rulesRun = document.getElementById('rules-run')
-        const reviews = plural({ count: status.reviewsSince, noun: 'review' })
+        const prs = plural({ count: status.prsSince, noun: 'PR' })
         rulesRun.textContent = status.lastRunDate
-          ? `${reviews} since the rules were last updated.`
-          : `${reviews}, and the rules haven't been updated from them yet.`
+          ? `${prs} reviewed since the rules were last updated.`
+          : `${prs} reviewed, and the rules haven't been updated from them yet.`
         latestRulesRun = status
         showAnalyseLabel()
         rulesRun.hidden = false
