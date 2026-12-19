@@ -46,6 +46,7 @@ describe('insightsReport', () => {
     const report = reportOf(bothStages)
 
     assert.equal(report.reviews, 1)
+    assert.equal(report.prs, 1)
     assert.equal(report.codingReviews, 1)
     assert.equal(report.findings, 3)
     assert.equal(report.by.stage.coding.count, 2)

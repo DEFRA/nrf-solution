@@ -486,7 +486,7 @@
       }
 
       const overviewText = (report) => {
-        const prReviews = plural({ count: report.reviews, noun: 'PR review' })
+        const prReviews = `${plural({ count: report.reviews, noun: 'PR review' })} of ${plural({ count: report.prs, noun: 'PR' })}`
         const codingReviews = `${plural({ count: report.codingReviews, noun: 'review' })} while coding`
         return [
           `${plural({ count: report.findings, noun: 'finding' })} from ${prReviews} and ${codingReviews}`,

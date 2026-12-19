@@ -5,7 +5,7 @@ import { overlapSummary } from './overlap.js'
 import { isPrReview } from './patterns.js'
 import { currentFindings } from './rule-renames.js'
 import { appliedAnalyses, findingsTrend } from './insights-trend.js'
-import { currentRulesRunStatus } from './rules-run.js'
+import { currentRulesRunStatus, prsReviewedSince } from './rules-run.js'
 import { createUnpulledCounter } from './unpulled.js'
 
 /**
@@ -23,7 +23,7 @@ import { createUnpulledCounter } from './unpulled.js'
  * changed over time and when the rules changed, when the rules are next due
  * an update, whether agent reviews of the same commit caught the same
  * blockers, and how many reviews on main aren't pulled yet.
- * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, codingReviews: number, items: ListedFinding[], trend: import('./insights-trend.js').FindingsTrend, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, prs: number, codingReviews: number, items: ListedFinding[], trend: import('./insights-trend.js').FindingsTrend, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
  */
 
 /**
@@ -91,6 +91,8 @@ export function insightsReport({
     options: filterOptions({ findings, reviews }),
     stageCounts: stageCountsOf(bothStages.findings),
     reviews: shown.reviews.filter(isPrReview).length,
+    // Counted as the Improve rules page counts them, so the two agree.
+    prs: prsReviewedSince({ reviews: shown.reviews, lastRun: null }),
     codingReviews: shown.reviews.filter(({ stage }) => stage === 'coding')
       .length,
     ...summariseInsights({ findings: shown.findings, outcomes }),
