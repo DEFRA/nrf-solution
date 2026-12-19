@@ -70,7 +70,7 @@ export function rulesRunStatus({ lastRun, prsSince, prsPerRun }) {
     lastRunDate: lastRun?.date ?? null,
     prsSince,
     message: due
-      ? `${since}: time to analyse them for rule changes, on the Improve rules page or with \`npm run update-rules\` in \`.ai/pr-review\`.`
+      ? `${since}: time to analyse them for rule changes, on the Improve rules page.`
       : `${since}: analyse after ${prsPerRun - prsSince} more PRs, for a sample big enough to show patterns.`
   }
 }

@@ -3,7 +3,7 @@
 // rule file that covers them, with what authors did about them.
 //
 // With --patterns, prints the findings grouped into patterns instead, as
-// update-rules sees them.
+// the rules analysis sees them.
 //
 // Usage: npm run insights [-- --patterns] (in .ai/pr-review)
 

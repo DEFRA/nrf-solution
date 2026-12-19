@@ -59,10 +59,7 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
 
 3. Once 30 different PRs have been reviewed since the rules were last updated from an analysis (a PR reviewed again after new commits counts once), analyse the findings for rule changes. That's enough for a pattern in 1 PR in 10 to show in the 2 PRs a new rule needs, about 4 times in 5. The Improve rules page says when it's due.
 
-   ```sh
-   npm run insights      # findings by classification and outcome
-   npm run update-rules  # proposes rule changes, then asks whether to make them (or the Improve rules page)
-   ```
+   Run it from the Improve rules page, then press **Apply recommended changes** once you've read the report. `npm run insights` prints the findings by classification and outcome.
 
    - Pull main first to include teammates' findings.
    - The analysis weighs the findings since the last applied analysis (all of them before the first), leaving out any found against an older wording of a rule edited since. Applying saves its date and a snapshot in `insights/last-rules-run.json`, which starts the next window. Older findings are only counted per pattern, to spot ones that keep coming back. It aims for rules that make the coding agent leave fewer problems, and proposes cuts too.
@@ -70,7 +67,6 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
    - Applying needs `.ai/rules/` clean and matching main. It edits the rules, and turns on lint settings in each clean submodule on latest main, fixing the code they flag.
    - Review with `git diff`, then commit `.ai/rules/` and `insights/` together. Raise a PR for each submodule's lint changes.
    - If it fails part way: `git restore .ai/rules` (and `git restore .` in changed submodules), then apply again.
-   - Don't run the scripts while the bridge is reviewing or analysing.
 
 - Slack tags: someone is tagged when the name on their GitHub profile matches their Slack name. Anyone who can't be matched is named by their GitHub login, and the Slack reply asks them to set their GitHub name.
 - Changing the bridge: `npm test`, `npm run lint` and `npm run format`. Lint and format use the frontend's ESLint and Prettier and their configs, so run `npm ci` in `frontend` first. On top of the frontend's lint, it checks two of the team's rules: one object param on named functions, and functions under 40 lines of their own (functions inside them are counted on their own, so a factory passes). They're in `eslint-rules/`.

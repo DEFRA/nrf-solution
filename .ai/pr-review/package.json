@@ -8,7 +8,6 @@
   "scripts": {
     "start": "node --env-file=.env src/index.js",
     "insights": "node scripts/insights.js",
-    "update-rules": "node scripts/update-rules.js",
     "test": "node --test test/*.test.js",
     "lint": "../../frontend/node_modules/.bin/eslint .",
     "format": "../../frontend/node_modules/.bin/prettier --config ../../frontend/.prettierrc.js --write src test web scripts eslint-rules eslint.config.js"
