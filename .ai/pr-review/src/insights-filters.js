@@ -17,7 +17,6 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  * @property {string} [model] - e.g. opus, or UNKNOWN_MODEL for records saved before the model was
  * @property {string} [from] - The first day (YYYY-MM-DD)
  * @property {string} [to] - The last day (YYYY-MM-DD)
- * @property {string} [rulesVersion] - The rules version to measure, rather than the latest
  */
 
 /**
@@ -36,8 +35,7 @@ export function parseFilters(params) {
     ...(text('repo') && { repo: text('repo') }),
     ...(text('model') && { model: text('model') }),
     ...(date('from') && { from: date('from') }),
-    ...(date('to') && { to: date('to') }),
-    ...(text('rulesVersion') && { rulesVersion: text('rulesVersion') })
+    ...(date('to') && { to: date('to') })
   }
 }
 

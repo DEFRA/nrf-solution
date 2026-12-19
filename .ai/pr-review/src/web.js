@@ -498,11 +498,22 @@ const SCRIPT_FILE = join(import.meta.dirname, '..', 'web', 'common.js')
 /** The tab icon: the GitHub mark in white on green. */
 const FAVICON_FILE = join(import.meta.dirname, '..', 'web', 'favicon.svg')
 
-/** The files every page loads, and their types, by path. */
+/** Chart.js, for the Insights page's chart, as installed with the bridge. */
+const CHART_FILE = join(
+  import.meta.dirname,
+  '..',
+  'node_modules',
+  'chart.js',
+  'dist',
+  'chart.umd.min.js'
+)
+
+/** The files pages load, and their types, by path. */
 const ASSETS = new Map([
   ['/favicon.svg', { file: FAVICON_FILE, type: 'image/svg+xml' }],
   ['/common.css', { file: STYLES_FILE, type: 'text/css' }],
-  ['/common.js', { file: SCRIPT_FILE, type: 'text/javascript' }]
+  ['/common.js', { file: SCRIPT_FILE, type: 'text/javascript' }],
+  ['/chart.js', { file: CHART_FILE, type: 'text/javascript' }]
 ])
 
 /**

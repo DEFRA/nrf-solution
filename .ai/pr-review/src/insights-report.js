@@ -4,8 +4,8 @@ import { readRecords, summariseInsights } from './insights.js'
 import { overlapSummary } from './overlap.js'
 import { isPrReview } from './patterns.js'
 import { currentFindings } from './rule-renames.js'
-import { currentRulesRunStatus, readLastRulesRun } from './rules-run.js'
-import { measureRulesVersion } from './rules-versions.js'
+import { findingsTrend, ruleChanges } from './insights-trend.js'
+import { currentRulesRunStatus } from './rules-run.js'
 import { createUnpulledCounter } from './unpulled.js'
 
 /**
@@ -18,11 +18,12 @@ import { createUnpulledCounter } from './unpulled.js'
 
 /**
  * What the Insights page shows, for the filters it asks for: what kinds of
- * problem reviews find and how many reviews that's from, each finding to
- * list, how findings changed with a rules version, when the rules are next
- * due an update, whether agent reviews of the same commit caught the same
+ * problem reviews find and how many reviews that's from, what the page
+ * counts of each finding, how blockers and suggestions per review have
+ * changed over time and when the rules changed, when the rules are next due
+ * an update, whether agent reviews of the same commit caught the same
  * blockers, and how many reviews on main aren't pulled yet.
- * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, codingReviews: number, items: ListedFinding[], versions: import('./rules-versions.js').RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, codingReviews: number, items: ListedFinding[], trend: import('./insights-trend.js').FindingsTrend, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
  */
 
 /**
@@ -66,7 +67,7 @@ const listed = ({
 })
 
 /**
- * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, measured: { timeline: import('./rules-versions.js').RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null }, rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, the rules version measured (from the findings and reviews the filters keep at both stages), when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, ruleChanges: import('./insights-trend.js').RuleChange[], rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each commit to the rules since the first review shown, when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
  * @returns {InsightsReport} The report
  */
 export function insightsReport({
@@ -74,7 +75,7 @@ export function insightsReport({
   reviews,
   outcomes,
   filters,
-  measured,
+  ruleChanges: changes,
   rulesRun,
   overlaps = [],
   unpulled
@@ -94,8 +95,7 @@ export function insightsReport({
       .length,
     ...summariseInsights({ findings: shown.findings, outcomes }),
     items: shown.findings.map(listed),
-    versions: measured.timeline,
-    effect: measured.effect,
+    trend: { ...findingsTrend(shown), ruleChanges: changes },
     rulesRun,
     overlap: overlapSummary(overlaps),
     unpulled
@@ -111,23 +111,15 @@ const countUnpulled = createUnpulledCounter()
 export async function currentInsightsReport(filters) {
   const findings = await currentFindings()
   const reviews = await readRecords(config.reviewsFile)
-  // Both stages, as the comparison shows each; the page hides the other
-  // stage's rows when one is chosen.
-  const bothStages = filterRecords({
-    findings,
-    reviews,
-    filters: { ...filters, stage: 'all' }
-  })
+  const shown = filterRecords({ findings, reviews, filters })
   return insightsReport({
     findings,
     reviews,
     outcomes: await readRecords(config.outcomesFile),
     filters,
-    measured: await measureRulesVersion({
-      ...bothStages,
+    ruleChanges: await ruleChanges({
       cwd: config.solutionDir,
-      requested: filters.rulesVersion,
-      lastRun: await readLastRulesRun(config.lastRulesRunFile)
+      since: shown.reviews.map(({ date }) => date).sort()[0]
     }),
     rulesRun: await currentRulesRunStatus(),
     overlaps: await readRecords(config.overlapsFile),

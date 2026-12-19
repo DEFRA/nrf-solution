@@ -35,14 +35,13 @@ const logs = logsOf([
 ])
 
 describe('parseFilters', () => {
-  it('reads the stage, repo, model, dates and rules version asked for', () => {
+  it('reads the stage, repo, model and dates asked for', () => {
     const params = new URLSearchParams({
       stage: 'coding',
       repo: 'nrf-frontend',
       model: 'opus',
       from: previousDay,
-      to: nextDay,
-      rulesVersion: 'abc'
+      to: nextDay
     })
 
     assert.deepEqual(parseFilters(params), {
@@ -50,8 +49,7 @@ describe('parseFilters', () => {
       repo: 'nrf-frontend',
       model: 'opus',
       from: previousDay,
-      to: nextDay,
-      rulesVersion: 'abc'
+      to: nextDay
     })
   })
 
