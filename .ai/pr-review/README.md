@@ -29,7 +29,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - Notifies you when a PR is approved, and when it's ready to merge: approved, no comments waiting, checks passed.
 - **Missed links:** at startup it rescans the channel (up to a week). Every 15 minutes it also finds your team's open PRs on GitHub.
 - **Insights:** each finding is classified (severity, issue type and category, area, rule broken, preventable by lint, a rule or neither) and logged in `insights/`. Each review also records the model it ran on (and its effort, if set), the commit, the lines it changed, and a hash of the rules it read (`rulesVersion`).
-  - The Insights page filters everything by stage first (while coding, in PR reviews, or both), then by repo and dates. Click a row to list its findings.
+  - The Insights page filters by repo and dates, and shows both stages together. Click a row to list its findings.
   - **Effect of rule changes** compares findings under each rules version with the reviews under earlier ones, per review and per 100 lines changed, at each stage and for each rule the version changed. It works however the rules changed (an applied analysis, by hand, or in a PR): the hash names the version, and git history the commit and the rules that changed. PR reviews of PRs opened before a version are left out. Reviews while coding show most directly whether the coding agent follows the rules.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
   - The `review-nrf-code` skill logs its findings there too. See [How findings are counted](#how-findings-are-counted).

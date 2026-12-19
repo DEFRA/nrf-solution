@@ -77,25 +77,6 @@
       .filters {
         margin-top: 24px;
       }
-      .stage-filter {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        border: 0;
-        padding: 0;
-        margin: 0 0 12px;
-      }
-      .stage-filter legend {
-        float: left;
-        font-weight: 600;
-        margin-right: 8px;
-      }
-      .stage-filter button[aria-pressed='true'] {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #fff;
-      }
       .other-filters {
         display: flex;
         flex-wrap: wrap;
@@ -190,18 +171,6 @@
     </nav>
 
     <section class="filters" aria-label="Filters">
-      <fieldset class="stage-filter">
-        <legend>Findings caught</legend>
-        <button type="button" data-stage="all" aria-pressed="true">
-          At both stages
-        </button>
-        <button type="button" data-stage="coding" aria-pressed="false">
-          While coding
-        </button>
-        <button type="button" data-stage="pr" aria-pressed="false">
-          In PR reviews
-        </button>
-      </fieldset>
       <div class="other-filters">
         <label>
           Repo
@@ -313,27 +282,18 @@
 
       const STAGE_NAMES = { coding: 'While coding', pr: 'In PR reviews' }
 
-      // Each stage button's label, before how many findings it would show.
-      const STAGE_BUTTONS = {
-        all: 'At both stages',
-        coding: 'While coding',
-        pr: 'In PR reviews'
-      }
-
       // The filters, as the page's query holds them, so a link or reload
-      // keeps them. Every review runs on Opus for now, so the page has no
-      // model filter, and ignores one in an old link.
+      // keeps them. The page shows both stages, as only one person's
+      // bridge records reviews while coding for now, and every review runs
+      // on Opus, so it has no stage or model filter and ignores one in an
+      // old link.
       const filters = Object.fromEntries(new URLSearchParams(location.search))
+      delete filters.stage
       delete filters.model
-      filters.stage ??= 'all'
 
-      // The filters as a query, e.g. "?stage=coding", leaving out the default stage.
+      // The filters as a query, e.g. "?repo=nrf-frontend".
       const queryOf = () => {
-        const query = new URLSearchParams(
-          Object.entries(filters).filter(
-            ([key, v]) => !(key === 'stage' && v === 'all')
-          )
-        ).toString()
+        const query = new URLSearchParams(filters).toString()
         return query ? `?${query}` : ''
       }
 
@@ -590,14 +550,6 @@
       // every record allows.
       const showFilters = (report) => {
         const { options } = report
-        document.querySelectorAll('.stage-filter button').forEach((button) => {
-          const { stage } = button.dataset
-          button.textContent = `${STAGE_BUTTONS[stage]} (${report.stageCounts[stage]})`
-          button.setAttribute(
-            'aria-pressed',
-            String(stage === report.filters.stage)
-          )
-        })
         setOptions({
           select: document.getElementById('filter-repo'),
           values: options.repos,
@@ -614,13 +566,8 @@
       const overviewText = (report) => {
         const prReviews = plural({ count: report.reviews, noun: 'PR review' })
         const codingReviews = `${plural({ count: report.codingReviews, noun: 'review' })} while coding`
-        const from = {
-          all: `${prReviews} and ${codingReviews}`,
-          coding: codingReviews,
-          pr: prReviews
-        }[report.filters.stage]
         return [
-          `${plural({ count: report.findings, noun: 'finding' })} from ${from}`,
+          `${plural({ count: report.findings, noun: 'finding' })} from ${prReviews} and ${codingReviews}`,
           `${report.ruleNotFollowed.count} broke an existing rule`
         ].join(' · ')
       }
@@ -629,7 +576,7 @@
         const overview = document.getElementById('overview')
         const breakdowns = document.getElementById('breakdowns')
         if (report.findings === 0) {
-          const filtered = Object.keys(report.filters).length > 1
+          const filtered = Object.keys(filters).length > 0
           overview.textContent = filtered
             ? 'No findings match these filters.'
             : 'No findings recorded yet. They appear here after the next review.'
@@ -664,9 +611,6 @@
         showOverlap(report.overlap)
       }
 
-      document.querySelectorAll('.stage-filter button').forEach((button) => {
-        button.onclick = () => setFilter('stage', button.dataset.stage)
-      })
       for (const name of ['repo', 'from', 'to']) {
         document.getElementById(`filter-${name}`).onchange = (event) =>
           setFilter(name, event.target.value)
@@ -675,7 +619,7 @@
         setFilter('rulesVersion', event.target.value)
       document.getElementById('filter-clear').onclick = () => {
         for (const name of Object.keys(filters)) delete filters[name]
-        setFilter('stage', 'all')
+        setFilter('repo', '')
       }
 
       // A rate, e.g. "1.60", or a dash with nothing to rate.
@@ -835,8 +779,8 @@
       }
 
       // How findings changed with the rules version chosen (the latest by
-      // default), at the stages shown.
-      const showEffect = ({ versions, effect, filters: shown }) => {
+      // default), at each stage.
+      const showEffect = ({ versions, effect }) => {
         showVersions({ versions, effect })
         const about = document.getElementById('effect-about')
         const changed = document.getElementById('effect-changed')
@@ -851,7 +795,6 @@
         about.textContent = effectAbout(effect)
         changed.textContent = effectChanged(effect)
         changed.hidden = !changed.textContent
-        const stages = shown.stage === 'all' ? ['coding', 'pr'] : [shown.stage]
         table.replaceChildren(
           el({
             tag: 'caption',
@@ -878,7 +821,9 @@
           }),
           el({
             tag: 'tbody',
-            children: stages.flatMap((stage) => stageRows({ effect, stage }))
+            children: ['coding', 'pr'].flatMap((stage) =>
+              stageRows({ effect, stage })
+            )
           })
         )
       }
