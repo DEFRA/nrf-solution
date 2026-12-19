@@ -76,7 +76,6 @@
         The new analysis will find themes and recommend lint and rule changes.
       </p>
       <p id="rules-run" class="muted" hidden></p>
-      <p id="window-counts" class="muted" hidden></p>
       <p id="unpulled" class="due" hidden></p>
       <div class="analysis-actions">
         <button id="analyse" class="primary" type="button">Analyse</button>
@@ -329,31 +328,20 @@
       }
 
       // What the analysis would read: the findings since the rules were last
-      // updated, from how many reviews at each stage, across how many PRs.
-      const showWindowCounts = (report) => {
-        const counts = document.getElementById('window-counts')
-        counts.textContent = `${plural({ count: report.findings, noun: 'finding' })} from ${plural({ count: report.reviews, noun: 'PR review' })} and ${plural({ count: report.codingReviews, noun: 'review' })} while coding, across ${plural({ count: report.prs, noun: 'PR' })}.`
-        counts.hidden = false
-      }
-
-      // How many PRs have been reviewed since the rules were last updated,
-      // and whether main has reviews you haven't pulled, which the analysis
-      // would leave out.
+      // updated, from how many PR reviews of how many PRs, plus reviews while
+      // coding, and whether the last update has yet to merge to main.
       const show = (report) => {
         const { rulesRun: status, unpulled: count } = report
         const rulesRun = document.getElementById('rules-run')
-        const prs = plural({ count: status.prsSince, noun: 'PR' })
+        const since = status.lastUpdate
+          ? 'Since the last rules update'
+          : 'With no rules update yet'
         const waiting = status.unmerged
           ? " The last applied analysis's changes haven't merged to main yet: the count restarts once they do."
           : ''
-        rulesRun.textContent = `${
-          status.lastUpdate
-            ? `${prs} reviewed since the rules were last updated.`
-            : `${prs} reviewed, and the rules haven't been updated from them yet.`
-        }${waiting}`
+        rulesRun.textContent = `${since}, ${plural({ count: report.findings, noun: 'finding' })} from ${plural({ count: report.reviews, noun: 'review' })} of ${plural({ count: report.prs, noun: 'PR' })} plus ${plural({ count: report.codingReviews, noun: 'review' })} while coding.${waiting}`
         latestRulesRun = status
         rulesRun.hidden = false
-        showWindowCounts(report)
         const unpulled = document.getElementById('unpulled')
         unpulled.hidden = !count
         unpulled.textContent = count
