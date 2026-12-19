@@ -82,37 +82,19 @@
         border-radius: 6px;
         padding: 3px 6px;
       }
-      .label button.link {
+      .label button.toggle {
         text-align: left;
       }
-      .sub .label {
-        padding-left: 24px;
-      }
-      .expand {
-        width: 1.5em;
-        padding: 0;
-        border: 0;
-        background: transparent;
+      .marker {
+        display: inline-block;
+        width: 1.2em;
         color: var(--muted);
       }
-      .expand-cell {
-        width: 1.5em;
+      .unopened {
+        padding-left: 1.2em;
       }
-      #findings-list table th,
-      #findings-list table td {
-        text-align: left;
-        padding: 3px 12px 3px 0;
-        vertical-align: top;
-      }
-      #findings-list .where {
-        font-family: ui-monospace, monospace;
-        font-size: 12px;
-        overflow-wrap: anywhere;
-      }
-      .findings-heading {
-        display: flex;
-        align-items: baseline;
-        gap: 12px;
+      .sub .label {
+        padding-left: 1.2em;
       }
     </style>
   </head>
@@ -156,25 +138,6 @@
     <h2>Reviews breakdown</h2>
     <p id="overview" class="overview muted">Loading…</p>
     <div id="breakdowns" class="breakdowns"></div>
-    <section id="findings-list" aria-labelledby="findings-heading" hidden>
-      <div class="findings-heading">
-        <h3 id="findings-heading" tabindex="-1"></h3>
-        <button id="findings-close" class="link" type="button">Close</button>
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col">Caught</th>
-            <th scope="col">PR or branch</th>
-            <th scope="col">Where</th>
-            <th scope="col">Severity</th>
-            <th scope="col">Summary</th>
-          </tr>
-        </thead>
-        <tbody id="findings-rows"></tbody>
-      </table>
-    </section>
 
     <section id="effect" aria-labelledby="effect-heading">
       <h2 id="effect-heading">Effect of rule changes</h2>
@@ -202,18 +165,21 @@
       // values. A breakdown with keepOrder lists its values in the order the
       // bridge sends them; the rest list the most common first. Each value no
       // finding has yet comes with a count of 0, so the reader sees what else
-      // it could be. Issue types open to show their categories.
+      // it could be. A breakdown that opens shows, under each value (or those
+      // it lists), the findings' counts of another property: issue types
+      // under blockers and suggestions, and categories under issue types.
       const BREAKDOWNS = [
         {
           key: 'severity',
           title: 'Severity',
           keepOrder: true,
-          labels: { blocker: 'Blocker', suggestion: 'Suggestion', nit: 'Nit' }
+          labels: { blocker: 'Blocker', suggestion: 'Suggestion', nit: 'Nit' },
+          opens: { key: 'concern', only: ['blocker', 'suggestion'] }
         },
         {
           key: 'concern',
           title: 'Issue type',
-          nested: true,
+          opens: { key: 'category' },
           labels: {
             readability: 'Readability',
             maintainability: 'Maintainability',
@@ -258,194 +224,112 @@
       const queryOf = () =>
         rulesVersion ? `?${new URLSearchParams({ rulesVersion })}` : ''
 
-      // A button styled as a link, which runs onClick when pressed.
-      const linkButton = ({ text, onClick, attrs = {} }) => {
-        const button = el({
-          tag: 'button',
-          text,
-          className: 'link',
-          attrs: { type: 'button', ...attrs }
-        })
-        button.onclick = onClick
-        return button
-      }
-
-      // The latest report, which the findings list is drawn from.
-      let latestReport = null
-      // The findings list open, if any, to keep it up to date as the page reloads.
-      let openList = null
-      // The issue types opened to show their categories.
+      // The rows opened to show what's under them, by breakdown and value,
+      // e.g. "concern:correctness", so they stay open as the page reloads.
       const expanded = new Set()
 
-      const prUrl = (ref) => {
-        const match = /^([\w.-]+)#(\d+)$/.exec(ref ?? '')
-        return match
-          ? `https://github.com/DEFRA/${match[1]}/pull/${match[2]}`
-          : null
-      }
-
-      const refCell = (ref) => {
-        const url = prUrl(ref)
-        return el({
-          tag: 'td',
-          children: [
-            url
-              ? el({ tag: 'a', text: ref, attrs: { href: url } })
-              : (ref ?? '–')
-          ]
-        })
-      }
-
-      const findingRow = ({
-        date,
-        stage,
-        ref,
-        file,
-        line,
-        severity,
-        summary
-      }) =>
-        el({
-          tag: 'tr',
-          children: [
-            el({ tag: 'td', text: formatDate(date) }),
-            el({ tag: 'td', text: STAGE_NAMES[stage] ?? stage }),
-            refCell(ref),
-            el({
-              tag: 'td',
-              className: 'where',
-              text: file ? `${file}${line ? `:${line}` : ''}` : '–'
-            }),
-            el({ tag: 'td', text: BREAKDOWNS[0].labels[severity] ?? severity }),
-            el({ tag: 'td', text: summary })
-          ]
-        })
-
-      // Lists the findings a breakdown row counts, newest first.
-      const showFindings = ({ title, matches, focus = true }) => {
-        openList = { title, matches }
-        const items = latestReport.items
-          .filter(matches)
-          .sort((a, b) => b.date.localeCompare(a.date))
-        const heading = document.getElementById('findings-heading')
-        heading.textContent = `${title}: ${plural({ count: items.length, noun: 'finding' })}`
-        document
-          .getElementById('findings-rows')
-          .replaceChildren(...items.map(findingRow))
-        document.getElementById('findings-list').hidden = false
-        if (focus) heading.focus()
-      }
-
-      document.getElementById('findings-close').onclick = () => {
-        openList = null
-        document.getElementById('findings-list').hidden = true
+      // How many findings have each value of a property, e.g. each repo.
+      const countsOf = ({ items, key }) => {
+        const counts = {}
+        for (const item of items) {
+          const value = item[key] ?? 'none'
+          counts[value] = (counts[value] ?? 0) + 1
+        }
+        return counts
       }
 
       // A breakdown's values as [value, count], in the bridge's order or most
       // common first. Sorting is stable, so equal counts keep their order.
-      const rowsOf = ({ keepOrder }, tallies) => {
-        const entries = Object.entries(tallies).map(([value, { count }]) => [
-          value,
-          count
-        ])
+      const rowsOf = ({ keepOrder }, counts) => {
+        const entries = Object.entries(counts)
         return keepOrder ? entries : entries.sort(([, a], [, b]) => b - a)
       }
 
-      const valueRow = ({
-        label,
-        count,
-        max,
-        title,
-        matches,
-        lead,
-        className = ''
-      }) =>
+      const countCells = ({ count, max }) => [
+        el({ tag: 'td', className: 'count', text: String(count) }),
         el({
-          tag: 'tr',
-          className: `${className} ${count ? '' : 'none-found'}`.trim(),
-          children: [
-            el({
-              tag: 'td',
-              className: 'label',
-              children: [
-                ...(lead ? [lead] : []),
-                count
-                  ? linkButton({
-                      text: label,
-                      attrs: { 'aria-label': `${label}: list its findings` },
-                      onClick: () => showFindings({ title, matches })
-                    })
-                  : label
+          tag: 'td',
+          children: count
+            ? [
+                el({
+                  tag: 'div',
+                  className: 'bar',
+                  attrs: {
+                    style: `width: ${(count / max) * 100}%`,
+                    'aria-hidden': 'true'
+                  }
+                })
               ]
-            }),
-            el({ tag: 'td', className: 'count', text: String(count) }),
-            el({
-              tag: 'td',
-              children: count
-                ? [
-                    el({
-                      tag: 'div',
-                      className: 'bar',
-                      attrs: {
-                        style: `width: ${(count / max) * 100}%`,
-                        'aria-hidden': 'true'
-                      }
-                    })
-                  ]
-                : []
-            })
-          ]
+            : []
         })
+      ]
 
-      // An issue type's categories, most common first, shown when it's open.
-      const categoryRows = ({ concern, typeLabel, categories, max }) =>
-        Object.entries(categories)
-          .sort(([, a], [, b]) => b - a)
-          .map(([category, count]) => {
-            const row = valueRow({
-              label: category,
-              count,
-              max,
-              title: `Issue type: ${typeLabel} › ${category}`,
-              matches: (item) =>
-                item.concern === concern && item.category === category,
-              className: 'sub'
-            })
-            row.dataset.concern = concern
-            row.hidden = !expanded.has(concern)
-            return row
-          })
-
-      // The button that opens an issue type to show its categories.
-      const expandButton = ({ concern, typeLabel, table }) => {
+      // A label that opens its row, to show the rows under it.
+      const toggleLabel = ({ label, id, table }) => {
+        const marker = el({
+          tag: 'span',
+          className: 'marker',
+          text: expanded.has(id) ? '▾' : '▸',
+          attrs: { 'aria-hidden': 'true' }
+        })
         const button = el({
           tag: 'button',
-          text: expanded.has(concern) ? '▾' : '▸',
-          className: 'expand',
-          attrs: {
-            type: 'button',
-            'aria-expanded': String(expanded.has(concern)),
-            'aria-label': `${typeLabel} categories`
-          }
+          className: 'link toggle',
+          attrs: { type: 'button', 'aria-expanded': String(expanded.has(id)) },
+          children: [marker, label]
         })
         button.onclick = () => {
-          const open = !expanded.has(concern)
-          if (open) expanded.add(concern)
-          else expanded.delete(concern)
-          button.textContent = open ? '▾' : '▸'
+          const open = !expanded.has(id)
+          if (open) expanded.add(id)
+          else expanded.delete(id)
+          marker.textContent = open ? '▾' : '▸'
           button.setAttribute('aria-expanded', String(open))
-          table
-            .querySelectorAll(`tr[data-concern="${concern}"]`)
-            .forEach((row) => {
-              row.hidden = !open
-            })
+          table.querySelectorAll(`tr[data-parent="${id}"]`).forEach((row) => {
+            row.hidden = !open
+          })
         }
         return button
       }
 
-      const breakdownSection = ({ breakdown, tallies, categories }) => {
-        const rows = rowsOf(breakdown, tallies)
+      const valueRow = ({ label, count, max, toggle, className = '' }) =>
+        el({
+          tag: 'tr',
+          className: `${className} ${count ? '' : 'none-found'}`.trim(),
+          children: [
+            el({ tag: 'td', className: 'label', children: [toggle ?? label] }),
+            ...countCells({ count, max })
+          ]
+        })
+
+      // The rows under an opened row, most common first, hidden until it's open.
+      const subRows = ({ id, counts, labels, max }) =>
+        rowsOf({}, counts).map(([value, count]) => {
+          const row = valueRow({
+            label: labels[value] ?? value,
+            count,
+            max,
+            className: 'sub'
+          })
+          row.dataset.parent = id
+          row.hidden = !expanded.has(id)
+          return row
+        })
+
+      // Whether a value's row opens: it has findings, and its breakdown opens
+      // that value (all of them, unless it lists which).
+      const opens = ({ breakdown, value, count }) =>
+        Boolean(
+          count &&
+          breakdown.opens &&
+          (!breakdown.opens.only || breakdown.opens.only.includes(value))
+        )
+
+      const breakdownSection = ({ breakdown, counts, items }) => {
+        const rows = rowsOf(breakdown, counts)
         const max = Math.max(...rows.map(([, count]) => count))
+        const subLabels =
+          BREAKDOWNS.find(({ key }) => key === breakdown.opens?.key)?.labels ??
+          {}
         const table = el({
           tag: 'table',
           children: [
@@ -458,24 +342,33 @@
         })
         for (const [value, count] of rows) {
           const label = breakdown.labels?.[value] ?? value
-          const nested = breakdown.nested && count > 0
+          const id = `${breakdown.key}:${value}`
+          const opening = opens({ breakdown, value, count })
           table.append(
             valueRow({
               label,
               count,
               max,
-              title: `${breakdown.title}: ${label}`,
-              matches: (item) => (item[breakdown.key] ?? 'none') === value,
-              lead: nested
-                ? expandButton({ concern: value, typeLabel: label, table })
-                : null
+              toggle: opening
+                ? toggleLabel({ label, id, table })
+                : el({
+                    tag: 'span',
+                    // Lined up with the labels that open, in a breakdown that has them.
+                    className: breakdown.opens ? 'unopened' : '',
+                    text: label
+                  })
             }),
-            ...(nested
-              ? categoryRows({
-                  concern: value,
-                  typeLabel: label,
-                  categories: categories[value] ?? {},
-                  max
+            ...(opening
+              ? subRows({
+                  id,
+                  max,
+                  labels: subLabels,
+                  counts: countsOf({
+                    items: items.filter(
+                      (item) => (item[breakdown.key] ?? 'none') === value
+                    ),
+                    key: breakdown.opens.key
+                  })
                 })
               : [])
           )
@@ -484,17 +377,6 @@
           tag: 'section',
           children: [el({ tag: 'h3', text: breakdown.title }), table]
         })
-      }
-
-      // Counts of a breakdown the summary doesn't make, such as repo, from
-      // the findings listed, in the summary's form.
-      const talliesOf = ({ items, key }) => {
-        const tallies = {}
-        for (const item of items) {
-          const value = item[key] ?? 'none'
-          tallies[value] = { count: (tallies[value]?.count ?? 0) + 1 }
-        }
-        return tallies
       }
 
       const overviewText = (report) => {
@@ -519,30 +401,30 @@
         breakdowns.replaceChildren(
           ...BREAKDOWNS.map((breakdown) => ({
             breakdown,
-            tallies:
-              report.by[breakdown.key] ??
-              talliesOf({ items: report.items, key: breakdown.key })
+            // The summary's counts include values no finding has yet; repo
+            // isn't in it, so it's counted from the findings.
+            counts: report.by[breakdown.key]
+              ? Object.fromEntries(
+                  Object.entries(report.by[breakdown.key]).map(
+                    ([value, { count }]) => [value, count]
+                  )
+                )
+              : countsOf({ items: report.items, key: breakdown.key })
           }))
-            .filter(({ tallies }) => Object.keys(tallies).length > 0)
-            .map(({ breakdown, tallies }) =>
-              breakdownSection({
-                breakdown,
-                tallies,
-                categories: report.categoriesByConcern
-              })
+            .filter(({ counts }) => Object.keys(counts).length > 0)
+            .map(({ breakdown, counts }) =>
+              breakdownSection({ breakdown, counts, items: report.items })
             )
         )
       }
 
       const show = (report) => {
-        latestReport = report
         const unpulled = document.getElementById('unpulled')
         unpulled.hidden = !report.unpulled
         unpulled.textContent = report.unpulled
           ? `Main has ${plural({ count: report.unpulled, noun: 'review' })} you haven't pulled. Pull main so these figures include them.`
           : ''
         showBreakdowns(report)
-        if (openList) showFindings({ ...openList, focus: false })
         showEffect(report)
         showOverlap(report.overlap)
       }
