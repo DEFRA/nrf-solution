@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { categoriesByConcern, insightsReport } from '../src/insights-report.js'
+import { insightsReport } from '../src/insights-report.js'
 import {
   blockerFinding,
   branchRef,
@@ -43,7 +43,7 @@ const bothStages = logsOf([
 ])
 
 describe('insightsReport', () => {
-  it('sums up the findings and reviews at both stages, lists each finding, and adds when the rules are next due an update', () => {
+  it('sums up the findings and reviews at both stages, lists what the page counts of each finding, and adds when the rules are next due an update', () => {
     const report = reportOf(bothStages)
 
     assert.equal(report.reviews, 1)
@@ -52,7 +52,7 @@ describe('insightsReport', () => {
     assert.equal(report.by.stage.coding.count, 2)
     assert.equal(report.items.length, 3)
     assert.equal(report.items[0].repo, 'nrf-frontend')
-    assert.equal(report.items[0].summary, blockerFinding.summary)
+    assert.equal(report.items[0].category, blockerFinding.category)
     assert.equal(report.rulesRun, rulesRun)
     assert.deepEqual(report.options.repos, ['nrf-frontend'])
   })
@@ -64,8 +64,8 @@ describe('insightsReport', () => {
     assert.equal(report.codingReviews, 0)
     assert.deepEqual(report.stageCounts, { all: 3, coding: 2, pr: 1 })
     assert.deepEqual(
-      report.items.map(({ ref }) => ref),
-      [prRef]
+      report.items.map(({ stage }) => stage),
+      ['pr']
     )
   })
 
@@ -93,15 +93,6 @@ describe('insightsReport', () => {
       caughtByOne: 2,
       both: 0,
       severityDiffers: 0
-    })
-  })
-})
-
-describe('categoriesByConcern', () => {
-  it("counts each issue type's findings by category", () => {
-    assert.deepEqual(categoriesByConcern(bothStages.findings), {
-      [blockerFinding.concern]: { [blockerFinding.category]: 2 },
-      [nitFinding.concern]: { [nitFinding.category]: 1 }
     })
   })
 })

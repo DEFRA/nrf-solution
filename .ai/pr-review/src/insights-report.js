@@ -9,8 +9,10 @@ import { measureRulesVersion } from './rules-versions.js'
 import { createUnpulledCounter } from './unpulled.js'
 
 /**
- * A finding as the Insights page lists it when you open one of its rows.
- * @typedef {Pick<import('./insights.js').FindingRecord, 'id' | 'date' | 'stage' | 'ref' | 'file' | 'line' | 'severity' | 'concern' | 'category' | 'preventableBy' | 'rule' | 'ruleFile' | 'summary'> & { repo: string | null }} ListedFinding
+ * What the Insights page needs of each finding, to count those the summary
+ * doesn't (by repo) and what's under a row when it's opened (issue types
+ * under a severity, categories under an issue type).
+ * @typedef {Pick<import('./insights.js').FindingRecord, 'stage' | 'severity' | 'concern' | 'category' | 'preventableBy' | 'ruleFile'> & { repo: string | null }} ListedFinding
  */
 
 /**
@@ -19,7 +21,7 @@ import { createUnpulledCounter } from './unpulled.js'
  * list, how findings changed with a rules version, when the rules are next
  * due an update, whether agent reviews of the same commit caught the same
  * blockers, and how many reviews on main aren't pulled yet.
- * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, codingReviews: number, categoriesByConcern: Record<string, Record<string, number>>, items: ListedFinding[], versions: import('./rules-versions.js').RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, codingReviews: number, items: ListedFinding[], versions: import('./rules-versions.js').RulesVersion[], effect: import('./rules-effect.js').RulesEffect | null, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
  */
 
 /**
@@ -39,53 +41,25 @@ const stageCountsOf = (findings) => ({
 })
 
 /**
- * Each issue type's findings by category. A category can come under more
- * than one type, as each finding's type is judged on its own.
- * @param {import('./insights.js').LoggedFinding[]} findings - The findings
- * @returns {Record<string, Record<string, number>>} The counts, by type and then category
- */
-export function categoriesByConcern(findings) {
-  const counts = {}
-  for (const { concern, category } of findings) {
-    counts[concern] ??= {}
-    counts[concern][category] = (counts[concern][category] ?? 0) + 1
-  }
-  return counts
-}
-
-/**
  * @param {import('./insights.js').LoggedFinding} finding - A finding
  * @returns {ListedFinding} What the page lists of it
  */
 const listed = ({
-  id,
-  date,
   stage,
   ref,
-  file,
-  line,
   severity,
   concern,
   category,
   preventableBy,
-  rule,
-  ruleFile,
-  summary
+  ruleFile
 }) => ({
-  id,
-  date,
   stage,
-  ref,
   repo: repoOf(ref),
-  file,
-  line,
   severity,
   concern,
   category,
   preventableBy,
-  rule,
-  ruleFile,
-  summary
+  ruleFile
 })
 
 /**
@@ -116,7 +90,6 @@ export function insightsReport({
     codingReviews: shown.reviews.filter(({ stage }) => stage === 'coding')
       .length,
     ...summariseInsights({ findings: shown.findings, outcomes }),
-    categoriesByConcern: categoriesByConcern(shown.findings),
     items: shown.findings.map(listed),
     versions: measured.timeline,
     effect: measured.effect,
