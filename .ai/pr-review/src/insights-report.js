@@ -67,6 +67,21 @@ const listed = ({
 })
 
 /**
+ * The records the breakdown counts: those shown, or only those since the
+ * rules were last updated from an analysis, if asked for and there's been
+ * one. A review on the day of the update counts as before it.
+ * @param {{ shown: { findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }, filters: import('./insights-filters.js').InsightsFilters, rulesRun: import('./rules-run.js').RulesRunStatus }} records - The records shown, the filters, and when the rules were last updated
+ * @returns {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }} The records to count
+ */
+const sinceUpdate = ({ shown, filters, rulesRun }) =>
+  filters.since === 'update' && rulesRun.lastRunDate
+    ? filterRecords({
+        ...shown,
+        filters: { stage: 'all', after: rulesRun.lastRunDate }
+      })
+    : shown
+
+/**
  * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, appliedAnalyses: import('./insights-trend.js').AppliedAnalysis[], rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each analysis applied since the first review shown, when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
  * @returns {InsightsReport} The report
  */
@@ -81,22 +96,27 @@ export function insightsReport({
   unpulled
 }) {
   const shown = filterRecords({ findings, reviews, filters })
-  const bothStages = filterRecords({
-    findings,
-    reviews,
-    filters: { ...filters, stage: 'all' }
+  const counted = sinceUpdate({ shown, filters, rulesRun })
+  const bothStages = sinceUpdate({
+    shown: filterRecords({
+      findings,
+      reviews,
+      filters: { ...filters, stage: 'all' }
+    }),
+    filters,
+    rulesRun
   })
   return {
     filters,
     options: filterOptions({ findings, reviews }),
     stageCounts: stageCountsOf(bothStages.findings),
-    reviews: shown.reviews.filter(isPrReview).length,
+    reviews: counted.reviews.filter(isPrReview).length,
     // Counted as the Improve rules page counts them, so the two agree.
-    prs: prsReviewedSince({ reviews: shown.reviews, lastRun: null }),
-    codingReviews: shown.reviews.filter(({ stage }) => stage === 'coding')
+    prs: prsReviewedSince({ reviews: counted.reviews, lastRun: null }),
+    codingReviews: counted.reviews.filter(({ stage }) => stage === 'coding')
       .length,
-    ...summariseInsights({ findings: shown.findings, outcomes }),
-    items: shown.findings.map(listed),
+    ...summariseInsights({ findings: counted.findings, outcomes }),
+    items: counted.findings.map(listed),
     trend: { ...findingsTrend(shown), appliedAnalyses: applied },
     rulesRun,
     overlap: overlapSummary(overlaps),

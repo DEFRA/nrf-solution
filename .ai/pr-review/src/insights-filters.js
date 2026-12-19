@@ -17,6 +17,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  * @property {string} [model] - e.g. opus, or UNKNOWN_MODEL for records saved before the model was
  * @property {string} [from] - The first day (YYYY-MM-DD)
  * @property {string} [to] - The last day (YYYY-MM-DD)
+ * @property {'update'} [since] - Only reviews since the rules were last updated from an analysis, for the breakdown; the chart always shows every review
+ * @property {string} [after] - Only records after this day (YYYY-MM-DD), not counting it
  */
 
 /**
@@ -35,7 +37,8 @@ export function parseFilters(params) {
     ...(text('repo') && { repo: text('repo') }),
     ...(text('model') && { model: text('model') }),
     ...(date('from') && { from: date('from') }),
-    ...(date('to') && { to: date('to') })
+    ...(date('to') && { to: date('to') }),
+    ...(params.get('since') === 'update' && { since: 'update' })
   }
 }
 
@@ -54,7 +57,8 @@ const kept = ({ record, filters }) =>
   (!filters.repo || repoOf(record.ref) === filters.repo) &&
   (!filters.model || (record.model ?? UNKNOWN_MODEL) === filters.model) &&
   (!filters.from || record.date >= filters.from) &&
-  (!filters.to || record.date <= filters.to)
+  (!filters.to || record.date <= filters.to) &&
+  (!filters.after || record.date > filters.after)
 
 /**
  * @template {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }} T

@@ -10,6 +10,7 @@ import {
   logsOf,
   nitFinding,
   prRef,
+  previousDay,
   reviewDate
 } from './fixtures.js'
 
@@ -71,6 +72,31 @@ describe('insightsReport', () => {
       report.items.map(({ stage }) => stage),
       ['pr']
     )
+  })
+
+  it('counts only the reviews since the rules were last updated, when asked, but charts every review', () => {
+    const logs = logsOf([
+      loggedReview({ findings: [blockerFinding], date: previousDay }),
+      loggedReview({ findings: [] })
+    ])
+    const updated = { ...rulesRun, lastRunDate: previousDay }
+
+    const since = reportOf({
+      ...logs,
+      filters: { stage: 'all', since: 'update' },
+      rulesRun: updated
+    })
+    const ever = reportOf({ ...logs, rulesRun: updated })
+    const noUpdateYet = reportOf({
+      ...logs,
+      filters: { stage: 'all', since: 'update' }
+    })
+
+    assert.equal(since.reviews, 1)
+    assert.equal(since.findings, 0)
+    assert.equal(since.trend.points.length, 2)
+    assert.equal(ever.reviews, 2)
+    assert.equal(noUpdateYet.reviews, 2)
   })
 
   it('sums up the comparisons of agent reviews of the same commit', () => {

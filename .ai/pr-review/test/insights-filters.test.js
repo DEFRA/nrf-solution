@@ -35,13 +35,14 @@ const logs = logsOf([
 ])
 
 describe('parseFilters', () => {
-  it('reads the stage, repo, model and dates asked for', () => {
+  it('reads the stage, repo, model, dates and whether to count only since the last rules update', () => {
     const params = new URLSearchParams({
       stage: 'coding',
       repo: 'nrf-frontend',
       model: 'opus',
       from: previousDay,
-      to: nextDay
+      to: nextDay,
+      since: 'update'
     })
 
     assert.deepEqual(parseFilters(params), {
@@ -49,7 +50,8 @@ describe('parseFilters', () => {
       repo: 'nrf-frontend',
       model: 'opus',
       from: previousDay,
-      to: nextDay
+      to: nextDay,
+      since: 'update'
     })
   })
 
@@ -57,7 +59,8 @@ describe('parseFilters', () => {
     const params = new URLSearchParams({
       stage: 'merged',
       repo: ' ',
-      from: 'yesterday'
+      from: 'yesterday',
+      since: 'always'
     })
 
     assert.deepEqual(parseFilters(params), { stage: 'all' })
@@ -100,6 +103,18 @@ describe('filterRecords', () => {
     const kept = filterRecords({
       ...logs,
       filters: { stage: 'all', from: reviewDate, to: nextDay }
+    })
+
+    assert.deepEqual(
+      kept.reviews.map(({ ref }) => ref),
+      [branchRef]
+    )
+  })
+
+  it('keeps those after a day, not counting it', () => {
+    const kept = filterRecords({
+      ...logs,
+      filters: { stage: 'all', after: previousDay }
     })
 
     assert.deepEqual(

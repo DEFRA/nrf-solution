@@ -13,6 +13,19 @@
       .overview {
         margin: 0;
       }
+      .since-filter {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        border: 0;
+        padding: 0;
+        margin: 0 0 12px;
+      }
+      .since-filter button[aria-pressed='true'] {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
       .breakdowns h3 {
         font-size: 15px;
         margin: 24px 0 8px;
@@ -180,6 +193,15 @@
 
     <p id="unpulled" class="due" hidden></p>
     <h2>Reviews breakdown</h2>
+    <fieldset class="since-filter">
+      <legend class="visually-hidden">Reviews counted</legend>
+      <button type="button" data-since="ever" aria-pressed="true">
+        All reviews
+      </button>
+      <button type="button" data-since="update" aria-pressed="false">
+        Since the last rules update
+      </button>
+    </fieldset>
     <p id="overview" class="overview muted">Loading…</p>
     <div id="breakdowns" class="breakdowns"></div>
 
@@ -286,8 +308,44 @@
         }
       ]
 
-      // The page has no filters for now: it shows every finding, at both
-      // stages.
+      // Whether the breakdown counts every review or only those since the
+      // rules were last updated from an analysis, as the page's query holds
+      // it, so a link or reload keeps it. The chart always shows every
+      // review. The page has no other filters for now: it shows every
+      // finding, at both stages.
+      let since = new URLSearchParams(location.search).get('since') ?? 'ever'
+
+      // Shows which reviews the breakdown counts, offering only all reviews
+      // until the rules have been updated from an analysis.
+      const showSinceFilter = ({ rulesRun }) => {
+        const updated = rulesRun.lastRunDate
+        document.querySelectorAll('.since-filter button').forEach((button) => {
+          const isUpdate = button.dataset.since === 'update'
+          if (isUpdate) {
+            button.disabled = !updated
+            button.textContent = updated
+              ? `Since the rules were updated on ${formatDate(updated)}`
+              : 'Since the last rules update (none yet)'
+          }
+          const shown = updated && since === 'update' ? 'update' : 'ever'
+          button.setAttribute(
+            'aria-pressed',
+            String(button.dataset.since === shown)
+          )
+        })
+      }
+
+      document.querySelectorAll('.since-filter button').forEach((button) => {
+        button.onclick = () => {
+          since = button.dataset.since
+          history.replaceState(
+            null,
+            '',
+            since === 'update' ? '?since=update' : location.pathname
+          )
+          load()
+        }
+      })
 
       // The rows opened to show what's under them, by breakdown and value,
       // e.g. "concern:correctness", so they stay open as the page reloads.
@@ -543,6 +601,7 @@
         unpulled.textContent = report.unpulled
           ? `Main has ${plural({ count: report.unpulled, noun: 'review' })} you haven't pulled. Pull main so these figures include them.`
           : ''
+        showSinceFilter(report)
         showBreakdowns(report)
         showTrend(report.trend)
         showOverlap(report.overlap)
@@ -839,7 +898,10 @@
         let response
         try {
           response = await api({
-            path: '/api/insights'
+            path:
+              since === 'update'
+                ? '/api/insights?since=update'
+                : '/api/insights'
           })
         } catch (error) {
           console.error('Insights request failed', error)
