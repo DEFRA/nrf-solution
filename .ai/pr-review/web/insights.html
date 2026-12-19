@@ -17,10 +17,13 @@
         font-size: 15px;
         margin: 24px 0 8px;
       }
+      /* Two columns that each stack their own breakdowns, so a short one
+         doesn't leave a gap beside a long one. */
       .breakdowns {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
         column-gap: 32px;
+        align-items: start;
       }
       table {
         width: 100%;
@@ -166,16 +169,18 @@
       // values. A breakdown with keepOrder lists its values in the order the
       // bridge sends them; the rest list the most common first. Each value no
       // finding has yet comes with a count of 0, so the reader sees what else
-      // it could be. A breakdown that opens shows, under each value (or those
-      // it lists), the findings' counts of another property: issue types
-      // under blockers and suggestions (and their categories under those),
-      // categories under issue types, and rule statuses under rule files.
+      // it could be. Each goes in the left or right column. A breakdown that
+      // opens shows, under each value (or those it lists), the findings'
+      // counts of another property: issue types under blockers and
+      // suggestions (and their categories under those), categories under
+      // issue types, and rule statuses under rule files.
       // Each level's labels name its values, or the breakdown's of the same
       // property are used. A breakdown with about explains itself
       // under its title.
       const BREAKDOWNS = [
         {
           key: 'severity',
+          column: 'left',
           title: 'Severity',
           keepOrder: true,
           labels: { blocker: 'Blocker', suggestion: 'Suggestion', nit: 'Nit' },
@@ -187,6 +192,7 @@
         },
         {
           key: 'concern',
+          column: 'right',
           title: 'Issue type',
           opens: { key: 'category' },
           labels: {
@@ -200,6 +206,7 @@
         },
         {
           key: 'preventableBy',
+          column: 'left',
           title: 'What would prevent it',
           keepOrder: true,
           labels: {
@@ -210,6 +217,7 @@
         },
         {
           key: 'ruleFile',
+          column: 'left',
           title: 'Existing rule that covers it',
           about:
             'The rules file with a rule for this kind of problem. Open a file to see whether the code broke its rule, or the rule was too vague to prevent it.',
@@ -226,6 +234,7 @@
         },
         {
           key: 'repo',
+          column: 'right',
           title: 'Repo',
           labels: { none: 'Not recorded' }
         }
@@ -461,23 +470,36 @@
           return
         }
         overview.textContent = overviewText(report)
-        breakdowns.replaceChildren(
-          ...BREAKDOWNS.map((breakdown) => ({
-            breakdown,
-            // The summary's counts include values no finding has yet; repo
-            // isn't in it, so it's counted from the findings.
-            counts: report.by[breakdown.key]
-              ? Object.fromEntries(
-                  Object.entries(report.by[breakdown.key]).map(
-                    ([value, { count }]) => [value, count]
-                  )
+        const sections = BREAKDOWNS.map((breakdown) => ({
+          breakdown,
+          // The summary's counts include values no finding has yet; repo
+          // isn't in it, so it's counted from the findings.
+          counts: report.by[breakdown.key]
+            ? Object.fromEntries(
+                Object.entries(report.by[breakdown.key]).map(
+                  ([value, { count }]) => [value, count]
                 )
-              : countsOf({ items: report.items, key: breakdown.key })
+              )
+            : countsOf({ items: report.items, key: breakdown.key })
+        }))
+          .filter(({ counts }) => Object.keys(counts).length > 0)
+          .map(({ breakdown, counts }) => ({
+            column: breakdown.column,
+            section: breakdownSection({
+              breakdown,
+              counts,
+              items: report.items
+            })
           }))
-            .filter(({ counts }) => Object.keys(counts).length > 0)
-            .map(({ breakdown, counts }) =>
-              breakdownSection({ breakdown, counts, items: report.items })
-            )
+        breakdowns.replaceChildren(
+          ...['left', 'right'].map((column) =>
+            el({
+              tag: 'div',
+              children: sections
+                .filter((entry) => entry.column === column)
+                .map(({ section }) => section)
+            })
+          )
         )
       }
 
