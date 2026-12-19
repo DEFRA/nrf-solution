@@ -76,11 +76,10 @@
         The new analysis will find themes and recommend lint and rule changes.
       </p>
       <p id="rules-run" class="muted" hidden></p>
+      <p id="window-counts" class="muted" hidden></p>
       <p id="unpulled" class="due" hidden></p>
       <div class="analysis-actions">
-        <button id="analyse" class="primary" type="button">
-          Analyse reviews
-        </button>
+        <button id="analyse" class="primary" type="button">Analyse</button>
         <span
           id="analysis-timer"
           class="analysis-timer"
@@ -198,18 +197,6 @@
       let justApplied = false
       // The analysis shown, so "Apply recommended changes" applies that one.
       let shownAnalysisId = null
-      // Whether an analysis is queued or running, so the button says so.
-      let analysing = false
-
-      // The analyse button's label: how many PRs' reviews it would analyse, once
-      // the rules-run status says.
-      const showAnalyseLabel = () => {
-        const count = latestRulesRun?.prsSince
-        document.getElementById('analyse').textContent = analysing
-          ? 'Analysing…'
-          : `Analyse ${count === undefined ? 'PRs' : plural({ count, noun: 'PR' })}`
-      }
-
       // Writes the status only when it changes: screen readers announce
       // every write to it.
       const setAnalysisStatus = (text) => {
@@ -219,7 +206,7 @@
 
       const showAnalysis = (state) => {
         const { status, analysis } = state
-        analysing = status === 'queued' || status === 'running'
+        const analysing = status === 'queued' || status === 'running'
         const busy = analysing || status === 'applying'
         // The snapshot it saves changes the rules-run reminder.
         if (wasApplying && !busy) load()
@@ -229,7 +216,7 @@
         shownAnalysisId = analysis?.id ?? null
         const analyse = document.getElementById('analyse')
         analyse.disabled = busy
-        showAnalyseLabel()
+        analyse.textContent = analysing ? 'Analysing…' : 'Analyse'
         const text = describeAnalysis(state)
         setAnalysisStatus(text)
         document
@@ -341,18 +328,27 @@
         }
       }
 
+      // What the analysis would read: the findings since the rules were last
+      // updated, from how many reviews at each stage, across how many PRs.
+      const showWindowCounts = (report) => {
+        const counts = document.getElementById('window-counts')
+        counts.textContent = `${plural({ count: report.findings, noun: 'finding' })} from ${plural({ count: report.reviews, noun: 'PR review' })} and ${plural({ count: report.codingReviews, noun: 'review' })} while coding, across ${plural({ count: report.prs, noun: 'PR' })}.`
+        counts.hidden = false
+      }
+
       // How many PRs have been reviewed since the rules were last updated,
       // and whether main has reviews you haven't pulled, which the analysis
       // would leave out.
-      const show = ({ rulesRun: status, unpulled: count }) => {
+      const show = (report) => {
+        const { rulesRun: status, unpulled: count } = report
         const rulesRun = document.getElementById('rules-run')
         const prs = plural({ count: status.prsSince, noun: 'PR' })
         rulesRun.textContent = status.lastRunDate
           ? `${prs} reviewed since the rules were last updated.`
           : `${prs} reviewed, and the rules haven't been updated from them yet.`
         latestRulesRun = status
-        showAnalyseLabel()
         rulesRun.hidden = false
+        showWindowCounts(report)
         const unpulled = document.getElementById('unpulled')
         unpulled.hidden = !count
         unpulled.textContent = count
@@ -362,7 +358,7 @@
 
       const load = async () => {
         try {
-          show(await (await api({ path: '/api/insights' })).json())
+          show(await (await api({ path: '/api/insights?since=update' })).json())
         } catch (error) {
           console.error("Couldn't read when the rules are due", error)
           const rulesRun = document.getElementById('rules-run')
