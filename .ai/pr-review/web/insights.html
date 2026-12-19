@@ -90,6 +90,10 @@
         width: 1.2em;
         color: var(--muted);
       }
+      .breakdowns .about {
+        margin: -4px 0 8px;
+        font-size: 13px;
+      }
       .unopened {
         padding-left: 1.2em;
       }
@@ -167,7 +171,10 @@
       // finding has yet comes with a count of 0, so the reader sees what else
       // it could be. A breakdown that opens shows, under each value (or those
       // it lists), the findings' counts of another property: issue types
-      // under blockers and suggestions, and categories under issue types.
+      // under blockers and suggestions, categories under issue types, and
+      // rule statuses under rule files. Its labels name those values, or the
+      // other breakdown's are used. A breakdown with about explains itself
+      // under its title.
       const BREAKDOWNS = [
         {
           key: 'severity',
@@ -201,8 +208,19 @@
         },
         {
           key: 'ruleFile',
-          title: 'Rule file that covers it',
-          labels: { none: 'No rule covers it' }
+          title: 'Existing rule that covers it',
+          about:
+            'The rules file with a rule for this kind of problem. Open a file to see whether the code broke its rule, or the rule was too vague to prevent it.',
+          labels: { none: 'No rule covers it yet' },
+          opens: {
+            key: 'ruleStatus',
+            labels: {
+              covered: 'Rule broken',
+              unclear: 'Rule too vague',
+              missing: 'A rule is needed',
+              'one-off': 'One-off, no rule needed'
+            }
+          }
         },
         {
           key: 'repo',
@@ -328,6 +346,7 @@
         const rows = rowsOf(breakdown, counts)
         const max = Math.max(...rows.map(([, count]) => count))
         const subLabels =
+          breakdown.opens?.labels ??
           BREAKDOWNS.find(({ key }) => key === breakdown.opens?.key)?.labels ??
           {}
         const table = el({
@@ -375,7 +394,19 @@
         }
         return el({
           tag: 'section',
-          children: [el({ tag: 'h3', text: breakdown.title }), table]
+          children: [
+            el({ tag: 'h3', text: breakdown.title }),
+            ...(breakdown.about
+              ? [
+                  el({
+                    tag: 'p',
+                    className: 'about muted',
+                    text: breakdown.about
+                  })
+                ]
+              : []),
+            table
+          ]
         })
       }
 
