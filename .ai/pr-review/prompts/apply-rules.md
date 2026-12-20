@@ -13,7 +13,7 @@ Make every change the report proposes to `.ai/rules/`: new rules, rewordings, me
 
 ## AGENTS.md
 
-Make the changes the report proposes to `AGENTS.md` at the top of this checkout, using its wording where it gives it. Keep the file compact: it loads on every agent run.
+Make the changes its Docs & AGENTS.md changes section proposes to `AGENTS.md` at the top of this checkout, using its wording where it gives it. Leave the `CLAUDE.md`, `README.md` and `docs/` changes it proposes, and its Proposed skill changes, for `notDone`: those are made by hand. Keep the file compact: it loads on every agent run.
 
 ## Lint settings
 
