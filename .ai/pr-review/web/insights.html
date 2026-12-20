@@ -118,34 +118,6 @@
         text-align: left;
         text-decoration: none;
       }
-      /* The dashboard's chevron: points right when closed, down when open. */
-      .marker {
-        display: inline-flex;
-        align-items: center;
-        width: 1.2em;
-        color: var(--muted);
-      }
-      .marker::before {
-        content: '';
-        width: 5px;
-        height: 5px;
-        margin: 0 2px 2px;
-        border-right: 1.5px solid currentColor;
-        border-bottom: 1.5px solid currentColor;
-        transform: rotate(-45deg);
-        transition: transform 0.15s;
-      }
-      .toggle[aria-expanded='true'] .marker::before,
-      details[open] > summary .marker::before {
-        transform: rotate(45deg);
-      }
-      summary {
-        list-style: none;
-        cursor: pointer;
-      }
-      summary::-webkit-details-marker {
-        display: none;
-      }
       .breakdowns .about {
         margin: -4px 0 8px;
         font-size: 13px;

@@ -55,6 +55,28 @@
         font-size: 14px;
         margin: 16px 0 4px;
       }
+      .report h5 {
+        font-size: 13px;
+        margin: 12px 0 4px;
+      }
+      /* A folded section's heading sits beside its chevron. */
+      .report summary {
+        display: flex;
+        align-items: center;
+      }
+      .report summary > h3,
+      .report summary > h4 {
+        margin: 0;
+      }
+      .report details {
+        margin: 12px 0;
+      }
+      .report details > :not(summary) {
+        margin-left: 1.2em;
+      }
+      .report .section-links {
+        margin: 8px 0 16px;
+      }
       .report pre {
         overflow-x: auto;
         padding: 8px;
@@ -250,6 +272,7 @@
           addCodeLine(state, line) ||
             addBlankLine(state, line) ||
             addHeading(state, line) ||
+            addBoldHeading(state, line) ||
             addListItem(state, line) ||
             addContinuation(state, line) ||
             addParagraphLine(state, line)
@@ -283,8 +306,19 @@
         if (!heading) return false
         state.paragraph = null
         state.lists = []
-        const tag = heading[1].length <= 2 ? 'h3' : 'h4'
+        // A report's sections are ## headings, their subsections ###.
+        const tag = ['h3', 'h3', 'h4'][heading[1].length - 1] ?? 'h5'
         state.blocks.push(el({ tag, children: inlineMarkdown(heading[2]) }))
+        return true
+      }
+
+      // A line all in bold, outside a list or paragraph, heads a subsection,
+      // as older reports wrote them, e.g. "**Theme 1: Test data …**".
+      const addBoldHeading = (state, line) => {
+        const bold = /^\*\*([^*]+)\*\*$/.exec(line.trim())
+        if (!bold || state.paragraph || line.startsWith(' ')) return false
+        state.lists = []
+        state.blocks.push(el({ tag: 'h4', children: inlineMarkdown(bold[1]) }))
         return true
       }
 
@@ -435,10 +469,79 @@
         report.replaceChildren(
           ...changesSection(analysis.changes, analysis.id),
           el({ tag: 'h2', text: 'Analysis recommendations' }),
-          ...renderMarkdown(withoutTitle(analysis.report)),
-          ...renamesSection(analysis.renames)
+          ...foldSections([
+            ...renderMarkdown(withoutTitle(analysis.report)),
+            ...renamesSection(analysis.renames)
+          ])
         )
       }
+
+      // A section that opens and closes, collapsed at first, with the
+      // dashboard's chevron left of its heading.
+      const foldable = (heading) =>
+        el({
+          tag: 'details',
+          children: [
+            el({
+              tag: 'summary',
+              children: [
+                el({
+                  tag: 'span',
+                  className: 'marker',
+                  attrs: { 'aria-hidden': 'true' }
+                }),
+                heading
+              ]
+            })
+          ]
+        })
+
+      // The report's blocks with each section (h3) and subsection (h4)
+      // folded under its heading, after links to the sections. Following a
+      // link opens its section. Anything before the first section stays as
+      // it is.
+      const foldSections = (blocks) => {
+        const top = []
+        const sections = []
+        let section = null
+        let subsection = null
+        for (const block of blocks) {
+          if (block.tagName === 'H3') {
+            section = foldable(block)
+            section.id = `section-${sections.length + 1}`
+            sections.push(section)
+            top.push(section)
+            subsection = null
+          } else if (block.tagName === 'H4' && section) {
+            subsection = foldable(block)
+            section.append(subsection)
+          } else if (section) {
+            const into = subsection ?? section
+            into.append(block)
+          } else {
+            top.push(block)
+          }
+        }
+        return sections.length ? [sectionLinks(sections), ...top] : top
+      }
+
+      // Links to the report's sections, each opening its section.
+      const sectionLinks = (sections) =>
+        el({
+          tag: 'ul',
+          className: 'section-links',
+          children: sections.map((section) => {
+            const link = el({
+              tag: 'a',
+              text: section.querySelector('summary').textContent,
+              attrs: { href: `#${section.id}` }
+            })
+            link.onclick = () => {
+              section.open = true
+            }
+            return el({ tag: 'li', children: [link] })
+          })
+        })
 
       // The report without a title of its own, which older reports have, e.g.
       // "# Coding-rule insights: first run (24 PR reviews, …)": the page heads
