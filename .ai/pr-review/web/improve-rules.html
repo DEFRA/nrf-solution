@@ -43,6 +43,10 @@
       .report * {
         color: var(--muted);
       }
+      .report h2 {
+        font-size: 17px;
+        margin: 20px 0 4px;
+      }
       .report h3 {
         font-size: 15px;
         margin: 20px 0 4px;
@@ -430,10 +434,16 @@
         report.dataset.shown = shownVersion(analysis)
         report.replaceChildren(
           ...changesSection(analysis.changes, analysis.id),
-          ...renderMarkdown(analysis.report),
+          el({ tag: 'h2', text: 'Analysis recommendations' }),
+          ...renderMarkdown(withoutTitle(analysis.report)),
           ...renamesSection(analysis.renames)
         )
       }
+
+      // The report without a title of its own, which older reports have, e.g.
+      // "# Coding-rule insights: first run (24 PR reviews, …)": the page heads
+      // it. Its sections are ## headings.
+      const withoutTitle = (report) => report.replace(/^\s*# [^\n]*\n/, '')
 
       // Which analysis the report shows, and whether applied, so polling
       // doesn't redraw it unchanged.

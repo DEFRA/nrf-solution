@@ -331,7 +331,7 @@ describe('appliedReport', () => {
         '',
         `- \`${blockerFinding.rule}\` → \`${renamedRule}\``,
         '',
-        '## Report',
+        '## Analysis recommendations',
         '',
         '### Themes',
         '',

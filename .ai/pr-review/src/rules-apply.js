@@ -324,7 +324,7 @@ export function appliedReport(analysis) {
     '',
     ...(changes?.notDone ? ['## Not done', '', changes.notDone, ''] : []),
     ...(renames.length ? ['## Rule renames', '', ...renames, ''] : []),
-    '## Report',
+    '## Analysis recommendations',
     '',
     underHeading(analysis.report),
     ''
