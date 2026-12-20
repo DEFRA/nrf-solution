@@ -32,7 +32,7 @@ describe('rulesRunStatus', () => {
     assert.equal(status.prsSince, 30)
     assert.match(
       status.message,
-      /time to analyse them for rule changes, on the Improve rules page\./
+      /time to analyse them for rule changes, on the Improve rules & skills page\./
     )
   })
 

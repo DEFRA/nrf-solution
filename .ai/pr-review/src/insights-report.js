@@ -112,7 +112,7 @@ export function insightsReport({
     options: filterOptions({ findings, reviews }),
     stageCounts: stageCountsOf(bothStages.findings),
     reviews: counted.reviews.filter(isPrReview).length,
-    // Counted as the Improve rules page counts them, so the two agree.
+    // Counted as the Improve rules & skills page counts them, so the two agree.
     prs: prsReviewedSince({ reviews: counted.reviews, update: null }),
     codingReviews: counted.reviews.filter(({ stage }) => stage === 'coding')
       .length,

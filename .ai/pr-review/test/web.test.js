@@ -188,13 +188,13 @@ describe('startWebServer', () => {
     assert.match(chart.headers.get('content-type'), /text\/javascript/)
   })
 
-  it('serves the Improve rules page with the same token', async () => {
+  it('serves the Improve rules & skills page with the same token', async () => {
     const improvePage = await (await fetch(`${base}/improve-rules`)).text()
 
     assert.ok(improvePage.includes(`const TOKEN = '${pageToken}'`))
   })
 
-  it('links every page to the dashboard, the Insights page and the Improve rules page', async () => {
+  it('links every page to the dashboard, the Insights page and the Improve rules & skills page', async () => {
     const pages = await Promise.all(
       ['/', '/insights', '/improve-rules'].map(async (path) =>
         (await fetch(`${base}${path}`)).text()

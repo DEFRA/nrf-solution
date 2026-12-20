@@ -81,7 +81,7 @@ export function rulesRunStatus({ updates, prsSince, prsPerRun }) {
     prsPerRun,
     message: `${
       due
-        ? `${since}: time to analyse them for rule changes, on the Improve rules page.`
+        ? `${since}: time to analyse them for rule changes, on the Improve rules & skills page.`
         : `${since}: analyse after ${prsPerRun - prsSince} more PRs, for a sample big enough to show patterns.`
     }${waiting}`
   }

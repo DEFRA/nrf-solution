@@ -160,7 +160,7 @@
     <nav>
       <a href="/">Reviews dashboard</a>
       <a href="/insights" aria-current="page">Insights</a>
-      <a href="/improve-rules">Improve rules</a>
+      <a href="/improve-rules">Improve rules &amp; skills</a>
     </nav>
 
     <p id="unpulled" class="due" hidden></p>
@@ -810,7 +810,7 @@
           about.textContent = 'No reviews recorded yet.'
           return
         }
-        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. ${trend.appliedAnalyses.length ? "Each dashed line is when an applied analysis's rule changes merged to main, numbered as listed under the chart." : "No analysis's rule changes have merged to main yet: each one applied from the Improve rules page adds a dashed line once it merges."} Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
+        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. ${trend.appliedAnalyses.length ? "Each dashed line is when an applied analysis's rule changes merged to main, numbered as listed under the chart." : "No analysis's rule changes have merged to main yet: each one applied from the Improve rules & skills page adds a dashed line once it merges."} Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
         showLegendAndChanges(trend)
         document
           .getElementById('trend-table')

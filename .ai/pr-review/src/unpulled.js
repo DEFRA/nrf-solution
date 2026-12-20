@@ -35,7 +35,7 @@ export function unpulledCount({ main, local }) {
 
 /**
  * Counts the reviews merged to main that this checkout hasn't pulled, so the
- * Improve rules page can say to pull before analysing. It reads origin's main
+ * Improve rules & skills page can say to pull before analysing. It reads origin's main
  * in this checkout as it is, and fetches it in the background at most every
  * FETCH_MAX_AGE_MS, so a page never waits on the network: the next count
  * includes what was fetched.

@@ -502,7 +502,7 @@ export const INSIGHTS_PAGE_FILE = join(
   'insights.html'
 )
 
-/** The Improve rules page: analysing the findings for rule changes, reading the report and applying it. */
+/** The Improve rules & skills page: analysing the findings for rule changes, reading the report and applying it. */
 const IMPROVE_RULES_PAGE_FILE = join(
   import.meta.dirname,
   '..',
