@@ -1475,7 +1475,7 @@ Approved, with no comments waiting for you and checks passed`,
           )
         )
 
-      // "4 linked PRs, merged together: 2 of 4 ready to merge", counting
+      // "4 linked PRs: 2 of 4 ready to merge", counting
       // every open PR in the feature, whichever section it's listed in.
       const linkedHeading = (feature) => {
         const linked = groupByPr(allJobs.filter(isOpenJob)).filter(
@@ -1490,7 +1490,7 @@ Approved, with no comments waiting for you and checks passed`,
             el({
               tag: 'div',
               className: 'main muted',
-              text: `${linked.length} linked PRs, merged together: ${ready} of ${linked.length} ready to merge`
+              text: `${linked.length} linked PRs: ${ready} of ${linked.length} ready to merge`
             })
           ]
         })
