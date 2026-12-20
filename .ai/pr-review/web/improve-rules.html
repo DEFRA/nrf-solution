@@ -74,9 +74,6 @@
       .report details > :not(summary) {
         margin-left: 1.2em;
       }
-      .report .section-links {
-        margin: 8px 0 16px;
-      }
       .report pre {
         overflow-x: auto;
         padding: 8px;
@@ -192,8 +189,16 @@
       // The latest rules-run reminder, to warn before analysing too early.
       let latestRulesRun = null
 
-      // Read out only, as the report below shows it's done.
+      // Read out only, as the report below shows it's done, for an analysis
+      // that wasn't timed.
       const FINISHED = 'Finished.'
+
+      // How long something took, e.g. "7 min 42 s", or "42 s" under a minute.
+      const formatDuration = (ms) => {
+        const seconds = Math.round(ms / 1000)
+        const minutes = Math.floor(seconds / 60)
+        return minutes ? `${minutes} min ${seconds % 60} s` : `${seconds} s`
+      }
 
       // While work runs, the latest step it's taken, replacing the one before.
       const describeAnalysis = ({ status, error, step, analysis }) => {
@@ -205,7 +210,10 @@
         }
         if (status === 'failed') return error
         if (justApplied) return 'Rule changes made: what to do next is below.'
-        return analysis ? FINISHED : ''
+        if (!analysis) return ''
+        return analysis.durationMs
+          ? `Finished in ${formatDuration(analysis.durationMs)}.`
+          : FINISHED
       }
 
       // How long since a time, as minutes and seconds, e.g. "2:05".
@@ -473,6 +481,7 @@
         report.dataset.shown = shownVersion(analysis)
         report.replaceChildren(
           ...changesSection(analysis.changes, analysis.id),
+          ...aboutSection(analysis),
           el({ tag: 'h2', text: 'Analysis recommendations' }),
           ...foldSections(
             withRenames({
@@ -504,19 +513,15 @@
         })
 
       // The report's blocks with each section (h3) and subsection (h4)
-      // folded under its heading, after links to the sections. Following a
-      // link opens its section. Anything before the first section stays as
+      // folded under its heading. Anything before the first section stays as
       // it is.
       const foldSections = (blocks) => {
         const top = []
-        const sections = []
         let section = null
         let subsection = null
         for (const block of blocks) {
           if (block.tagName === 'H3') {
             section = foldable(block)
-            section.id = `section-${sections.length + 1}`
-            sections.push(section)
             top.push(section)
             subsection = null
           } else if (block.tagName === 'H4' && section) {
@@ -529,26 +534,29 @@
             top.push(block)
           }
         }
-        return sections.length ? [sectionLinks(sections), ...top] : top
+        return top
       }
 
-      // Links to the report's sections, each opening its section.
-      const sectionLinks = (sections) =>
-        el({
-          tag: 'ul',
-          className: 'section-links',
-          children: sections.map((section) => {
-            const link = el({
-              tag: 'a',
-              text: section.querySelector('summary').textContent,
-              attrs: { href: `#${section.id}` }
-            })
-            link.onclick = () => {
-              section.open = true
-            }
-            return el({ tag: 'li', children: [link] })
-          })
-        })
+      // What got in the analysis's own way, before its recommendations: tool
+      // calls refused or failed and other problems it worked around, and
+      // what the model said could be better. Nothing if all went well.
+      const aboutSection = ({ issues = [], notes = '' }) =>
+        issues.length || notes.trim()
+          ? [
+              el({ tag: 'h2', text: 'About this analysis' }),
+              ...(issues.length
+                ? [
+                    el({
+                      tag: 'ul',
+                      children: issues.map((issue) =>
+                        el({ tag: 'li', text: issue })
+                      )
+                    })
+                  ]
+                : []),
+              ...renderMarkdown(notes)
+            ]
+          : []
 
       // The report's blocks with the rule renames just before its "Not enough
       // evidence yet" section ("Watch list" in older reports), so that one

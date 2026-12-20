@@ -1,4 +1,8 @@
-import { STREAMED_OUTPUT, progressReader } from './analysis-progress.js'
+import {
+  STREAMED_OUTPUT,
+  describeTool,
+  progressReader
+} from './analysis-progress.js'
 import { resultOf, runClaudeCode } from './claude.js'
 import { config } from './config.js'
 import { ALWAYS_DISALLOWED } from './review.js'
@@ -52,7 +56,7 @@ const modelArgs = ({ schema, tools, effort }) => [
 
 /**
  * Says which tool calls the model was refused, to see what to allow.
- * @param {{ refused?: Array<{ tool_name?: string, tool_input?: Record<string, unknown> }>, logger: Pick<import('./types.js').Logger, 'warn'> }} run - The tool calls refused, from the result event, and where to say so
+ * @param {{ refused?: Array<{ tool_use_id?: string, tool_name?: string, tool_input?: Record<string, unknown> }>, logger: Pick<import('./types.js').Logger, 'warn'> }} run - The tool calls refused, from the result event, and where to say so
  */
 function warnOfRefusals({ refused = [], logger }) {
   for (const { tool_name: tool, tool_input: input = {} } of refused) {
@@ -60,6 +64,47 @@ function warnOfRefusals({ refused = [], logger }) {
     logger.warn(
       `The model wasn't allowed to use ${tool}${detail ? `: ${detail}` : ''}`
     )
+  }
+}
+
+/**
+ * @param {unknown} content - A tool result's content: text, or text blocks
+ * @returns {string} Its first line, cut short
+ */
+const firstLineOf = (content) => {
+  const text = Array.isArray(content)
+    ? content.map((block) => block?.text ?? '').join('\n')
+    : String(content ?? '')
+  return text.trim().split('\n')[0].slice(0, 200)
+}
+
+/**
+ * Says which tool calls ran but failed, such as a git command given a commit
+ * that doesn't exist, to see what got in the model's way. Refused calls are
+ * said already.
+ * @param {{ stdout: string, refused?: Array<{ tool_use_id?: string }>, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'> }} run - What the run streamed, the calls refused, the folder it ran in, and where to say so
+ */
+function warnOfFailedTools({ stdout, refused = [], cwd, logger }) {
+  const skipped = new Set(refused.map(({ tool_use_id: id }) => id))
+  const called = new Map()
+  for (const line of stdout.split('\n')) {
+    let event
+    try {
+      event = JSON.parse(line)
+    } catch {
+      continue
+    }
+    for (const block of event?.message?.content ?? []) {
+      if (block?.type === 'tool_use') called.set(block.id, block)
+      const failed =
+        block?.type === 'tool_result' &&
+        block.is_error &&
+        !skipped.has(block.tool_use_id)
+      if (!failed) continue
+      const tool = called.get(block.tool_use_id)
+      const what = tool ? describeTool({ tool, cwd }) : 'A tool call'
+      logger.warn(`${what} failed: ${firstLineOf(block.content)}`)
+    }
   }
 }
 
@@ -92,6 +137,12 @@ export async function askModel({
   })
   const output = resultOf(stdout)
   warnOfRefusals({ refused: output.permission_denials, logger })
+  warnOfFailedTools({
+    stdout,
+    refused: output.permission_denials,
+    cwd,
+    logger
+  })
   const said = String(output.result ?? '').slice(0, 500)
   if (output.is_error) {
     throw new Error(`The model failed (${output.subtype}): ${said}`)

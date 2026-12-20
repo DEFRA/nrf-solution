@@ -96,4 +96,6 @@ Put a markdown report in `report`, using headings, lists, bold and inline code o
 
 If there's too little to show a theme yet, say so in one line and skip to Rule reductions and the sections after it, which don't need findings.
 
+In `notes`, say briefly anything about this analysis itself that got in your way or could be better: a tool you needed but weren't allowed, input that was missing or confusing, or instructions here that were unclear or conflicting. Leave it empty if nothing did.
+
 In `renames`, list every rule your proposals would move, rename, merge into another or drop, and every missing rule above you can place, as `{ "from": "<file> > <heading>", "to": "<file> > <heading>" }`, with `to` null for a rule that's dropped. Write each heading exactly as it reads, or would read, in the file. Saved findings cite rules by these names, so once the proposals are applied the renames keep each rule's findings together. Leave `renames` empty if nothing moves.

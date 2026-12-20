@@ -13,13 +13,18 @@ import {
 
 const logger = silentLogger
 const { snapshot, ...shownAnalysis } = savedAnalysis
+const minuteAndAHalf = 90_000
 const uses = { model: config.reviewModel, effort: config.rulesAnalysisEffort }
 
 describe('createRulesAnalyser', () => {
   it('queues one analysis at a time, and shows the latest without its snapshot, keeping it only in memory', async () => {
     const { tasks, enqueue } = heldQueue()
     const analyse = mock.fn(async () => savedAnalysis)
-    const analyser = createRulesAnalyser({ enqueue, logger, analyse })
+    // A clock that moves on a minute and a half each time it's read.
+    let ticks = 0
+    const now = () =>
+      new Date(Date.UTC(2026, 11, 16) + ticks++ * minuteAndAHalf)
+    const analyser = createRulesAnalyser({ enqueue, logger, analyse, now })
 
     assert.equal(analyser.start(), true)
     assert.equal(analyser.start(), false)
@@ -31,7 +36,7 @@ describe('createRulesAnalyser', () => {
       error: null,
       since: null,
       step: null,
-      analysis: shownAnalysis,
+      analysis: { ...shownAnalysis, durationMs: minuteAndAHalf },
       uses
     })
     assert.equal(tasks.length, 1)

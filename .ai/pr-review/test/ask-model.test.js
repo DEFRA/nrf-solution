@@ -135,4 +135,57 @@ describe('askModel', () => {
     assert.equal(answer, 'Findings')
     assert.ok(!run.mock.calls[0].arguments[0].args.includes('--json-schema'))
   })
+
+  it('says which tool calls ran but failed, leaving out those refused', async () => {
+    const toolCall = ({ id, command }) => ({
+      type: 'assistant',
+      message: {
+        content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }]
+      }
+    })
+    const toolResult = ({ id, content }) => ({
+      type: 'user',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: id, is_error: true, content }
+        ]
+      }
+    })
+    const events = [
+      toolCall({ id: 'toolu_1', command: 'git show abc123' }),
+      toolResult({ id: 'toolu_1', content: 'fatal: bad object abc123\nmore' }),
+      toolCall({ id: 'toolu_2', command: 'npm ls' }),
+      toolResult({
+        id: 'toolu_2',
+        content: 'Permission to use Bash has been denied.'
+      }),
+      {
+        type: 'result',
+        subtype: 'success',
+        structured_output: { report: '' },
+        permission_denials: [
+          { tool_use_id: 'toolu_2', tool_name: 'Bash', tool_input: {} }
+        ]
+      }
+    ]
+    const logger = { warn: mock.fn() }
+
+    await askModel({
+      prompt: 'Analyse',
+      cwd: '.',
+      schema: {},
+      tools: [],
+      onStep: () => {},
+      logger,
+      run: async () => events.map((event) => JSON.stringify(event)).join('\n')
+    })
+
+    assert.deepEqual(
+      logger.warn.mock.calls.map(({ arguments: [message] }) => message),
+      [
+        "The model wasn't allowed to use Bash",
+        'Running git show abc123 failed: fatal: bad object abc123'
+      ]
+    )
+  })
 })

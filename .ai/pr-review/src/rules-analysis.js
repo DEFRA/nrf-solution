@@ -14,12 +14,13 @@ import { run } from './run.js'
 
 export const RULES_PATH = join('.ai', 'rules')
 
-/** What the analysis answers in: its report, and the renames its proposals make. */
+/** What the analysis answers in: its report, the renames its proposals make, and what got in its way. */
 const ANALYSIS_SCHEMA = {
   type: 'object',
-  required: ['report', 'renames'],
+  required: ['report', 'renames', 'notes'],
   properties: {
     report: { type: 'string' },
+    notes: { type: 'string' },
     renames: {
       type: 'array',
       items: {
@@ -46,6 +47,9 @@ const ANALYSIS_SCHEMA = {
  * @property {import('./rules-run.js').RulesRunSnapshot} snapshot - The insights it was made from, saved as the last rules run once it's applied
  * @property {string | null} appliedOn - When its proposals were applied (YYYY-MM-DD), or null if not yet
  * @property {RuleChanges | null} [changes] - What applying it changed, and what it left; null or missing until it's applied
+ * @property {string[]} [issues] - What went wrong while it ran, such as tool calls refused or failed, to improve the analysis by; missing from analyses made before it was noted
+ * @property {string} [notes] - What the model said got in its way or could be better about the analysis itself, in markdown; empty if nothing
+ * @property {number} [durationMs] - How long it took to run, once it started (not counting the wait in the queue)
  */
 
 /**
@@ -303,22 +307,23 @@ export async function analyseRules({
   onStep = () => {}
 } = {}) {
   const cwd = config.workspaceDir
+  const { logger: noted, issues } = notingLogger(logger)
   onStep('Checking out the latest rules on main')
   const mainSha = await checkOutLatestMain({ cwd })
-  const insights = await readInsights({ cwd, logger, onStep })
+  const insights = await readInsights({ cwd, logger: noted, onStep })
   const { patterns, outcomes, update } = insights
   refuseEmptyWindow({ patterns, update })
-  const audit = await promptAudit({ cwd, logger, onStep })
+  const audit = await promptAudit({ cwd, logger: noted, onStep })
   const prompt = await analysisPrompt({ insights, cwd, audit })
   onStep('Starting the analysis')
-  /** @type {Pick<RulesAnalysis, 'report' | 'renames'>} */
-  const { report, renames } = await askModel({
+  /** @type {Pick<RulesAnalysis, 'report' | 'renames' | 'notes'>} */
+  const { report, renames, notes } = await askModel({
     cwd,
     schema: ANALYSIS_SCHEMA,
     tools: ANALYSIS_TOOLS,
     onStep,
     effort: config.rulesAnalysisEffort,
-    logger,
+    logger: noted,
     prompt
   })
   const generatedAt = now.toISOString()
@@ -331,7 +336,29 @@ export async function analyseRules({
     renames,
     snapshot: rulesRunSnapshot({ patterns, outcomes, date: localDateOf(now) }),
     appliedOn: null,
-    changes: null
+    changes: null,
+    issues,
+    notes: notes ?? ''
+  }
+}
+
+/**
+ * A logger that also keeps what it warns of, for the analysis to show what
+ * got in its way.
+ * @param {Pick<import('./types.js').Logger, 'warn'>} logger - Where warnings go as well
+ * @returns {{ logger: Pick<import('./types.js').Logger, 'warn'>, issues: string[] }} The logger, and what it has warned of so far
+ */
+function notingLogger(logger) {
+  /** @type {string[]} */
+  const issues = []
+  return {
+    issues,
+    logger: {
+      warn: (message) => {
+        issues.push(message)
+        logger.warn(message)
+      }
+    }
   }
 }
 

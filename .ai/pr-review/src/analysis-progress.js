@@ -72,7 +72,7 @@ export function lineSplitter(onLine) {
  * @param {{ tool: ContentBlock, cwd: string }} call - A tool call the model made, and the folder it runs in
  * @returns {string} What the call does, in a few words
  */
-function describeTool({ tool: { name, input = {} }, cwd }) {
+export function describeTool({ tool: { name, input = {} }, cwd }) {
   const pathOf = (file) =>
     (file && isAbsolute(file) ? relative(cwd, file) : file) || '.'
   switch (name) {

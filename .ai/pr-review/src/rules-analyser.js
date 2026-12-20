@@ -80,7 +80,9 @@ export function createRulesAnalyser({
       status = 'running'
       await runWork({
         work: async () => {
-          latest = await analyse({ logger, onStep })
+          const started = now()
+          const analysis = await analyse({ logger, onStep })
+          latest = { ...analysis, durationMs: now() - started }
         },
         done: 'Analysed the findings for rule changes',
         failed: "Couldn't analyse the findings for rule changes"
