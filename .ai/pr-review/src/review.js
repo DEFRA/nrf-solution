@@ -151,7 +151,7 @@ export async function reviewPullRequests({ targets, categories }) {
  * files, where a planted hook or remote would run or be used when the bridge
  * pushes.
  */
-const ALWAYS_DISALLOWED = [
+export const ALWAYS_DISALLOWED = [
   'NotebookEdit',
   'WebFetch',
   'WebSearch',

@@ -148,4 +148,27 @@ describe('progressReader', () => {
 
     assert.deepEqual(steps, ['Listing *'])
   })
+
+  it('names the tool call refused', () => {
+    const steps = []
+    const read = progressReader({ cwd, onStep: (step) => steps.push(step) })
+    const refused = {
+      id: 'toolu_1',
+      ...toolCall({ name: 'Bash', input: { command: 'git blame x.md' } })
+    }
+
+    read(
+      [
+        said(refused),
+        { type: 'system', subtype: 'permission_denied', tool_use_id: 'toolu_1' }
+      ]
+        .map((event) => `${JSON.stringify(event)}\n`)
+        .join('')
+    )
+
+    assert.deepEqual(steps, [
+      'Running git blame x.md',
+      "Running git blame x.md isn't allowed: trying another way"
+    ])
+  })
 })

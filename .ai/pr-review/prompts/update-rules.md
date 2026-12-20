@@ -17,7 +17,7 @@ Below are the findings from reviews of the team's code {{window}}, grouped into 
 - `unclear`: a rule exists but is too vague to have prevented it.
 - `missing`: no rule covers it.
 
-The rules are in `.ai/rules/` (start at `.ai/rules/index.md`). Read them before deciding anything. Read files with the Read, Grep and Glob tools; the only shell commands you can run are `git show` and `git log`.
+The rules are in `.ai/rules/` (start at `.ai/rules/index.md`). Read them before deciding anything. Read files with the Read, Grep and Glob tools; the only shell commands you can run are `git show`, `git log`, `git diff` and `git blame`.
 
 ```json
 {{patterns}}

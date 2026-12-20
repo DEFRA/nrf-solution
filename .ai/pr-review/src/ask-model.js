@@ -1,6 +1,7 @@
 import { STREAMED_OUTPUT, progressReader } from './analysis-progress.js'
 import { resultOf, runClaudeCode } from './claude.js'
 import { config } from './config.js'
+import { ALWAYS_DISALLOWED } from './review.js'
 
 /**
  * Why a run of the model failed, short enough for the page. Its streamed
@@ -27,9 +28,46 @@ export function modelFailure(failure) {
 }
 
 /**
+ * Headless Claude Code's arguments: streamed, answering in a schema's shape,
+ * using only the tools given, less those no run may use (such as git's
+ * --output, which writes a file), without asking.
+ * @param {{ schema: Record<string, unknown>, tools: string[], effort?: string }} run - The answer's schema, the tools it may use, and how hard to think
+ * @returns {string[]} The arguments
+ */
+const modelArgs = ({ schema, tools, effort }) => [
+  '--print',
+  ...STREAMED_OUTPUT,
+  '--json-schema',
+  JSON.stringify(schema),
+  '--no-session-persistence',
+  '--model',
+  config.reviewModel,
+  ...(effort ? ['--effort', effort] : []),
+  '--permission-mode',
+  'dontAsk',
+  '--disallowedTools',
+  ...ALWAYS_DISALLOWED,
+  '--allowedTools',
+  ...tools
+]
+
+/**
+ * Says which tool calls the model was refused, to see what to allow.
+ * @param {{ refused?: Array<{ tool_name?: string, tool_input?: Record<string, unknown> }>, logger: Pick<import('./types.js').Logger, 'warn'> }} run - The tool calls refused, from the result event, and where to say so
+ */
+function warnOfRefusals({ refused = [], logger }) {
+  for (const { tool_name: tool, tool_input: input = {} } of refused) {
+    const detail = input.command ?? input.file_path ?? input.pattern
+    logger.warn(
+      `The model wasn't allowed to use ${tool}${detail ? `: ${detail}` : ''}`
+    )
+  }
+}
+
+/**
  * Runs the model unattended on a prompt, saying each step it takes, and
  * returns its answer in the shape a JSON schema gives.
- * @param {{ prompt: string, cwd: string, schema: Record<string, unknown>, tools: string[], onStep: import('./analysis-progress.js').OnStep, effort?: string, run?: typeof import('./run.js').run }} ask - The prompt, the folder to run in, the answer's schema, the tools it may use (as --allowedTools takes them), what to call with each step it takes, how hard to think (as --effort takes it; Claude Code's default if not given), and how to run commands
+ * @param {{ prompt: string, cwd: string, schema: Record<string, unknown>, tools: string[], onStep: import('./analysis-progress.js').OnStep, effort?: string, logger?: Pick<import('./types.js').Logger, 'warn'>, run?: typeof import('./run.js').run }} ask - The prompt, the folder to run in, the answer's schema, the tools it may use (as --allowedTools takes them), what to call with each step it takes, how hard to think (as --effort takes it; Claude Code's default if not given), where to say which tool calls were refused, and how to run commands
  * @returns {Promise<any>} Its answer
  */
 export async function askModel({
@@ -39,23 +77,11 @@ export async function askModel({
   tools,
   onStep,
   effort,
+  logger = console,
   run
 }) {
   const stdout = await runClaudeCode({
-    args: [
-      '--print',
-      ...STREAMED_OUTPUT,
-      '--json-schema',
-      JSON.stringify(schema),
-      '--no-session-persistence',
-      '--model',
-      config.reviewModel,
-      ...(effort ? ['--effort', effort] : []),
-      '--permission-mode',
-      'dontAsk',
-      '--allowedTools',
-      ...tools
-    ],
+    args: modelArgs({ schema, tools, effort }),
     cwd,
     input: prompt,
     timeoutMs: config.reviewTimeoutMs,
@@ -65,6 +91,7 @@ export async function askModel({
     throw modelFailure(failure)
   })
   const output = resultOf(stdout)
+  warnOfRefusals({ refused: output.permission_denials, logger })
   const said = String(output.result ?? '').slice(0, 500)
   if (output.is_error) {
     throw new Error(`The model failed (${output.subtype}): ${said}`)

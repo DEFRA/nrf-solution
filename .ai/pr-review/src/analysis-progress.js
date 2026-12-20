@@ -4,6 +4,7 @@ import { isAbsolute, relative } from 'node:path'
  * A block of what the model sent: a tool call, or text.
  * @typedef {object} ContentBlock
  * @property {string} type - 'tool_use', 'text', or another kind
+ * @property {string} [id] - The tool call's ID, which a refusal of it names
  * @property {string} [name] - The tool called
  * @property {Record<string, string>} [input] - What the tool was called with
  * @property {string} [text] - What the model said
@@ -17,6 +18,7 @@ import { isAbsolute, relative } from 'node:path'
  * @property {string} [subtype] - The kind of system event, e.g. 'permission_denied'
  * @property {{ content?: ContentBlock[] }} [message] - The message, for the model's
  * @property {{ type?: string, content_block?: ContentBlock }} [event] - The part, for a stream event: 'content_block_start' when a block begins
+ * @property {string} [tool_use_id] - The tool call refused, for a 'permission_denied' event
  */
 
 /**
@@ -113,24 +115,27 @@ function stepsBegun(block) {
 /**
  * The steps an event from claude --output-format stream-json shows: each
  * tool call the model makes, the first line of anything it says, when it
- * starts thinking or writing its answer, and when a tool is refused, so the
- * page never shows a step that's over.
- * @param {{ event: StreamEvent, cwd: string }} streamed - The event, and the folder the run is in
+ * starts thinking or writing its answer, and when a tool call is refused,
+ * naming it, so the page never shows a step that's over.
+ * @param {{ event: StreamEvent, cwd: string, called?: Map<string, string> }} streamed - The event, the folder the run is in, and what each tool call so far did by its ID, which this adds to, to name one refused
  * @returns {string[]} The steps
  */
-export function stepsOf({ event, cwd }) {
+export function stepsOf({ event, cwd, called = new Map() }) {
   if (event?.type === 'stream_event') {
     return event.event?.type === 'content_block_start'
       ? stepsBegun(event.event.content_block)
       : []
   }
   if (event?.type === 'system' && event.subtype === 'permission_denied') {
-    return ["That tool isn't allowed: trying another way"]
+    const refused = called.get(event.tool_use_id ?? '')
+    return [clip(`${refused ?? 'That tool'} isn't allowed: trying another way`)]
   }
   if (event?.type !== 'assistant') return []
   return (event.message?.content ?? []).flatMap((block) => {
     if (block.type === 'tool_use') {
-      return [clip(describeTool({ tool: block, cwd }))]
+      const step = describeTool({ tool: block, cwd })
+      if (block.id) called.set(block.id, step)
+      return [clip(step)]
     }
     const said = block.type === 'text' ? (block.text ?? '').trim() : ''
     return said ? [clip(said.split('\n')[0])] : []
@@ -143,11 +148,12 @@ export function stepsOf({ event, cwd }) {
  * @param {{ cwd: string, onStep: OnStep }} reader - The folder the run is in, and what to call with each step
  * @returns {(chunk: string) => void} What to call with each chunk of stdout
  */
-export const progressReader = ({ cwd, onStep }) =>
-  lineSplitter((line) => {
+export const progressReader = ({ cwd, onStep }) => {
+  const called = new Map()
+  return lineSplitter((line) => {
     let steps
     try {
-      steps = stepsOf({ event: JSON.parse(line), cwd })
+      steps = stepsOf({ event: JSON.parse(line), cwd, called })
     } catch {
       // Not an event, or not one shaped as expected: only its step goes
       // unshown. Throwing here would be uncaught, stopping the bridge.
@@ -155,3 +161,4 @@ export const progressReader = ({ cwd, onStep }) =>
     }
     for (const step of steps) onStep(step)
   })
+}

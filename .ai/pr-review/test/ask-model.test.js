@@ -86,5 +86,37 @@ describe('askModel', () => {
     )
     assert.match(high, / --effort high /)
     assert.doesNotMatch(unset, /--effort/)
+    assert.match(unset, / --disallowedTools .*Bash\(git \* --out\*\)/)
+  })
+
+  it('says which tool calls the model was refused, to see what to allow', async () => {
+    const result = {
+      type: 'result',
+      subtype: 'success',
+      structured_output: { report: '' },
+      permission_denials: [
+        { tool_name: 'Bash', tool_input: { command: 'npm ls' } },
+        { tool_name: 'WebFetch', tool_input: {} }
+      ]
+    }
+    const logger = { warn: mock.fn() }
+
+    await askModel({
+      prompt: 'Analyse',
+      cwd: '.',
+      schema: {},
+      tools: [],
+      onStep: () => {},
+      logger,
+      run: async () => `${JSON.stringify(result)}\n`
+    })
+
+    assert.deepEqual(
+      logger.warn.mock.calls.map(({ arguments: [message] }) => message),
+      [
+        "The model wasn't allowed to use Bash: npm ls",
+        "The model wasn't allowed to use WebFetch"
+      ]
+    )
   })
 })

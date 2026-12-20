@@ -268,10 +268,12 @@ const ANALYSIS_TOOLS = [
   'Read(./**)',
   'Grep(./**)',
   'Glob(./**)',
-  // Read-only, to see what a rule commit changed or what a rule said when a
-  // finding cited it.
+  // Read-only, to see what a rule commit changed, what a rule said when a
+  // finding cited it, and when each line of it last changed.
   'Bash(git show:*)',
-  'Bash(git log:*)'
+  'Bash(git log:*)',
+  'Bash(git diff:*)',
+  'Bash(git blame:*)'
 ]
 
 /**
@@ -308,11 +310,11 @@ export async function analyseRules({
     tools: ANALYSIS_TOOLS,
     onStep,
     effort: config.rulesAnalysisEffort,
+    logger,
     prompt
   })
   const generatedAt = now.toISOString()
-  /** @type {RulesAnalysis} */
-  const analysis = {
+  return {
     id: generatedAt.replaceAll(':', '-'),
     generatedAt,
     reviews: patterns.reviews,
@@ -323,7 +325,6 @@ export async function analyseRules({
     appliedOn: null,
     changes: null
   }
-  return analysis
 }
 
 /**
