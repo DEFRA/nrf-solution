@@ -66,7 +66,8 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
    - The analysis weighs the findings since the last rules update (all of them before the first), leaving out any found against an older wording of a rule edited since. Applying also saves a snapshot in `insights/last-rules-run.json` for the next analysis to compare with. Older findings are only counted per pattern, to spot ones that keep coming back. It aims for rules that make the coding agent leave fewer problems, and proposes cuts too.
    - An analysis isn't saved until it's applied: the page shows the latest one until the bridge restarts, and it's easy to run again. Applying saves its report in `insights/applied-analyses/`.
    - Applying needs `.ai/rules/` and `AGENTS.md` clean and matching main. It edits them, and turns on lint settings in each clean submodule on latest main, fixing the code they flag. Proposals for skills, agents and docs are listed under Not done, to make by hand.
-   - Review with `git diff`, then commit `.ai/rules/`, `AGENTS.md` and `insights/` together. Raise a PR for each submodule's lint changes.
+   - Review with `git diff`, then commit `.ai/rules/`, `AGENTS.md` and `insights/` together. Raise a PR for each submodule's lint changes; a setting that needed code fixes may be easier to review in a PR of its own.
+   - It won't propose copying Sonar's rules into lint (for example `eslint-plugin-sonarjs`): SonarCloud's rules are set centrally, and lint mustn't drift from them.
    - If it fails part way: `git restore .ai/rules AGENTS.md` (and `git restore .` in changed submodules), then apply again.
 
 - Slack tags: someone is tagged when the name on their GitHub profile matches their Slack name. Anyone who can't be matched is named by their GitHub login, and the Slack reply asks them to set their GitHub name.

@@ -36,7 +36,7 @@ If a proposal conflicts with the rules or config as they are now, or can't be ma
 
 ## Answer
 
-- `made`: the changes you made, as a markdown list, one line each: the rules file and heading, `AGENTS.md` and what changed, or the repo, the setting and how many violations you fixed.
+- `made`: the changes you made, as a markdown list, one line each: the rules file and heading, `AGENTS.md` and what changed, or the repo, the setting and how many violations you fixed (say "no code changes" when lint already passed).
 - `notDone`: the proposals you didn't make and why, as a markdown list; an empty string if you made them all.
 - `targets`: what your changes are meant to reduce, so the next analysis can check whether they worked:
   - `rules`: each rule you added or changed, as `file > heading` the way it now reads (for example `tests.md > Fixtures`);
