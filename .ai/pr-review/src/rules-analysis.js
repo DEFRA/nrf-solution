@@ -277,6 +277,19 @@ const ANALYSIS_TOOLS = [
 ]
 
 /**
+ * Refuses an analysis with no PR reviews to read.
+ * @param {Pick<Insights, 'patterns' | 'update'>} window - The patterns in the window, and the update it starts from
+ */
+function refuseEmptyWindow({ patterns, update }) {
+  if (patterns.reviews > 0) return
+  throw new Error(
+    update
+      ? 'No PR reviews since the rules were last updated from the insights.'
+      : 'No reviews collated yet.'
+  )
+}
+
+/**
  * Analyses the findings in this checkout since the last applied analysis
  * for rule changes, in the workspace's checkout of main (latest rules), for
  * someone to read and apply. Nothing is saved until it's applied. Uses the
@@ -294,15 +307,10 @@ export async function analyseRules({
   const mainSha = await checkOutLatestMain({ cwd })
   const insights = await readInsights({ cwd, logger, onStep })
   const { patterns, outcomes, update } = insights
-  if (patterns.reviews === 0) {
-    throw new Error(
-      update
-        ? 'No PR reviews since the rules were last updated from the insights.'
-        : 'No reviews collated yet.'
-    )
-  }
-  const prompt = await analysisPrompt({ insights, cwd })
-  onStep('Starting the model')
+  refuseEmptyWindow({ patterns, update })
+  const audit = await promptAudit({ cwd, logger, onStep })
+  const prompt = await analysisPrompt({ insights, cwd, audit })
+  onStep('Starting the analysis')
   /** @type {Pick<RulesAnalysis, 'report' | 'renames'>} */
   const { report, renames } = await askModel({
     cwd,
@@ -354,12 +362,38 @@ async function checkOutLatestMain({ cwd }) {
 }
 
 /**
+ * Claude Code's own audit of the instructions in the workspace's checkout
+ * (CLAUDE.md, AGENTS.md, skills and agents) for what current models no
+ * longer need, run on the team's model, for the analysis to weigh. Read-only,
+ * like the analysis. The analysis goes ahead without it if it fails.
+ * @param {{ cwd: string, logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} audit - The workspace's checkout of main, where to say if it fails, and what to call with each step
+ * @returns {Promise<string | null>} What it found, or null if it couldn't run
+ */
+async function promptAudit({ cwd, logger, onStep }) {
+  onStep('Auditing the instructions with /doctor prompt-audit')
+  try {
+    return await askModel({
+      prompt: '/doctor prompt-audit',
+      cwd,
+      tools: ANALYSIS_TOOLS,
+      onStep,
+      logger
+    })
+  } catch (failure) {
+    logger.warn(
+      `Couldn't run /doctor prompt-audit, so the analysis goes without it: ${failure.message}`
+    )
+    return null
+  }
+}
+
+/**
  * The analysis prompt: the patterns since the last applied analysis, with
- * their counts before it, and what's changed since.
- * @param {{ insights: Insights, cwd: string }} analysis - What it reads from the insights, and the workspace's checkout of main
+ * their counts before it, what's changed since, and the prompt audit.
+ * @param {{ insights: Insights, cwd: string, audit: string | null }} analysis - What it reads from the insights, the workspace's checkout of main, and what the prompt audit found
  * @returns {Promise<string>} The prompt
  */
-async function analysisPrompt({ insights, cwd }) {
+async function analysisPrompt({ insights, cwd, audit }) {
   const { findings, lastRun, update, sections, patterns, earlier, outcomes } =
     insights
   const toJson = (value) => JSON.stringify(value, null, 2)
@@ -374,7 +408,8 @@ async function analysisPrompt({ insights, cwd }) {
       outcomes: toJson(outcomes),
       lastRun: lastRun ? toJson(lastRun) : 'null (this is the first run)',
       rulesChanges: (await rulesChangesSince({ lastRun, cwd })) || 'none',
-      missingRules: toJson(missingRules({ findings, sections }))
+      missingRules: toJson(missingRules({ findings, sections })),
+      promptAudit: audit || "none: it couldn't be run this time"
     }
   })
 }

@@ -28,17 +28,16 @@ export function modelFailure(failure) {
 }
 
 /**
- * Headless Claude Code's arguments: streamed, answering in a schema's shape,
- * using only the tools given, less those no run may use (such as git's
- * --output, which writes a file), without asking.
- * @param {{ schema: Record<string, unknown>, tools: string[], effort?: string }} run - The answer's schema, the tools it may use, and how hard to think
+ * Headless Claude Code's arguments: streamed, answering in a schema's shape
+ * if given, using only the tools given, less those no run may use (such as
+ * git's --output, which writes a file), without asking.
+ * @param {{ schema?: Record<string, unknown>, tools: string[], effort?: string }} run - The answer's schema (none for a plain answer), the tools it may use, and how hard to think
  * @returns {string[]} The arguments
  */
 const modelArgs = ({ schema, tools, effort }) => [
   '--print',
   ...STREAMED_OUTPUT,
-  '--json-schema',
-  JSON.stringify(schema),
+  ...(schema ? ['--json-schema', JSON.stringify(schema)] : []),
   '--no-session-persistence',
   '--model',
   config.reviewModel,
@@ -66,8 +65,9 @@ function warnOfRefusals({ refused = [], logger }) {
 
 /**
  * Runs the model unattended on a prompt, saying each step it takes, and
- * returns its answer in the shape a JSON schema gives.
- * @param {{ prompt: string, cwd: string, schema: Record<string, unknown>, tools: string[], onStep: import('./analysis-progress.js').OnStep, effort?: string, logger?: Pick<import('./types.js').Logger, 'warn'>, run?: typeof import('./run.js').run }} ask - The prompt, the folder to run in, the answer's schema, the tools it may use (as --allowedTools takes them), what to call with each step it takes, how hard to think (as --effort takes it; Claude Code's default if not given), where to say which tool calls were refused, and how to run commands
+ * returns its answer: in the shape a JSON schema gives, or as text without
+ * one.
+ * @param {{ prompt: string, cwd: string, schema?: Record<string, unknown>, tools: string[], onStep: import('./analysis-progress.js').OnStep, effort?: string, logger?: Pick<import('./types.js').Logger, 'warn'>, run?: typeof import('./run.js').run }} ask - The prompt, the folder to run in, the answer's schema (none for a text answer), the tools it may use (as --allowedTools takes them), what to call with each step it takes, how hard to think (as --effort takes it; Claude Code's default if not given), where to say which tool calls were refused, and how to run commands
  * @returns {Promise<any>} Its answer
  */
 export async function askModel({
@@ -96,6 +96,7 @@ export async function askModel({
   if (output.is_error) {
     throw new Error(`The model failed (${output.subtype}): ${said}`)
   }
+  if (!schema) return String(output.result ?? '')
   if (!output.structured_output) {
     throw new Error(`The model gave no answer in the shape asked for: ${said}`)
   }

@@ -119,4 +119,20 @@ describe('askModel', () => {
       ]
     )
   })
+
+  it('answers in text, without asking for a shape, when given no schema', async () => {
+    const result = { type: 'result', subtype: 'success', result: 'Findings' }
+    const run = mock.fn(async () => `${JSON.stringify(result)}\n`)
+
+    const answer = await askModel({
+      prompt: '/doctor prompt-audit',
+      cwd: '.',
+      tools: [],
+      onStep: () => {},
+      run
+    })
+
+    assert.equal(answer, 'Findings')
+    assert.ok(!run.mock.calls[0].arguments[0].args.includes('--json-schema'))
+  })
 })

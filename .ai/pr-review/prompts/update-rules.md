@@ -55,6 +55,14 @@ Rules findings cite that no heading in `.ai/rules/` matches any more: probably r
 {{missingRules}}
 ```
 
+Claude Code's prompt audit (`/doctor prompt-audit`) of the instructions in this checkout, run just now on the team's model:
+
+<prompt-audit>
+{{promptAudit}}
+</prompt-audit>
+
+Weigh its findings in Rule reductions, Proposed skill changes and Docs & AGENTS.md changes: include those you agree with, in the form those sections ask for, and say briefly where you disagree. It could only read this checkout, so ignore what it says it couldn't audit.
+
 Judge the rules as they are now, on the findings in this window. Look for improvements to every rule they touch, not only the biggest themes. Before proposing a rule for a `missing` pattern, check whether a rule in `.ai/rules/` now covers it; if one does, say so and treat the pattern as `covered`. Before proposing a lint setting, read the repo's current lint config: if the setting is already on, don't propose it.
 
 Your job is to find the bigger themes, not to patch the rules one finding at a time. Rules written from single findings pile up as edge cases. Prefer one change that addresses a theme over several narrow ones, and prefer lint over rules: lint is deterministic, runs in seconds and catches every case, while a rule depends on the agent remembering it and the reviewer spotting it. Reach for a written rule only when no lint setting can catch the problem. A smaller, clearer rule set is a good outcome.
