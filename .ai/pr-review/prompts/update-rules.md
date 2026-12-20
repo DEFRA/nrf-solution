@@ -19,7 +19,7 @@ Below are the findings from reviews of the team's code {{window}}, grouped into 
 - `unclear`: a rule exists but is too vague to have prevented it.
 - `missing`: no rule covers it.
 
-The rules are in `.ai/rules/` (start at `.ai/rules/index.md`). Read them before deciding anything. Read files with the Read, Grep and Glob tools; the only shell commands you can run are `git show`, `git log`, `git diff` and `git blame`.
+The rules are in `.ai/rules/` (start at `.ai/rules/index.md`). Read them before deciding anything. The submodules (the team's repos) are checked out at their latest main, so their lint config and docs are current. Read files with the Read, Grep and Glob tools; the only shell commands you can run are `git show`, `git log`, `git diff` and `git blame`.
 
 ```json
 {{patterns}}
@@ -77,6 +77,8 @@ Put a markdown report in `report`, using headings, lists, bold and inline code o
    - fixed rules that would be better as a judgement, and procedures that could be a goal and its reason.
 
    Then read the agents in `.ai/agents/` and the `SKILL.md` of each skill in `.ai/skills/` that writes or reviews code, and propose cuts to what current models no longer need: emphatic wording, verification rituals, review steps partway through, instructions to write out reasoning, mandatory delegation to sub-agents, and step lists where only the goal and the checks on finished work matter. These are made by hand, not by applying, so keep them to the ones that matter most.
+
+   Then read what else loads into the agent's context or is kept for it: `AGENTS.md` and `.claude/CLAUDE.md` here, and any `AGENTS.md` or `CLAUDE.md` in the submodules, which load on every task. Propose cuts to what duplicates the rules or a skill, what the agent can find by reading the code, what's out of date, and the patterns above. Say which `AGENTS.md` changes to make: applying makes those. Then skim each repo's `README.md` and `docs/`: flag what's out of date against the code, what duplicates a rule, skill or other doc, and what no one would miss. Those are made by hand.
 
    For each, say exactly what to do. Don't propose dropping a rule just because no finding cites it: it may be working. Do propose trimming its wording if it's longer than it needs to be.
 

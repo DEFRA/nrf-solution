@@ -134,6 +134,8 @@
         Analyse review issues since rules were last updated from an analysis.<br />
         The new analysis will find themes and recommend lint and rule
         changes.<br />
+        It assesses all rules, skills and docs in nrf-solution and its
+        submodules, on their latest main.<br />
         <span id="analysis-uses">It uses Opus with high effort.</span>
       </p>
       <p id="rules-run" class="muted" hidden></p>
@@ -398,7 +400,7 @@
                 : []),
               el({
                 tag: 'p',
-                text: `Review them with git diff, then commit .ai/rules with .ai/pr-review/insights, which holds this report as applied-analyses/${id}.md.`
+                text: `Review them with git diff, then commit .ai/rules and AGENTS.md with .ai/pr-review/insights, which holds this report as applied-analyses/${id}.md.`
               }),
               ...(changes.repos?.length
                 ? [
@@ -673,7 +675,7 @@
       document.getElementById('apply').onclick = async () => {
         if (
           !confirm(
-            "Have the model make this report's changes? It edits the rules in .ai/rules/. It switches each submodule with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. Review the changes with git diff, commit .ai/rules with .ai/pr-review/insights, and raise a PR for each repo it changed."
+            "Have the model make this report's changes? It edits the rules in .ai/rules/ and AGENTS.md. It switches each submodule with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. Review the changes with git diff, commit .ai/rules and AGENTS.md with .ai/pr-review/insights, and raise a PR for each repo it changed."
           )
         ) {
           return

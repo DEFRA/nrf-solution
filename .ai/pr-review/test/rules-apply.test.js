@@ -93,7 +93,7 @@ describe('checkRulesCheckout', () => {
         cwd: '.',
         git: gitAnswering({ diff: new Error('git diff exited 1') })
       }),
-      refusedWith(/differs from the rules the analysis read/)
+      refusedWith(/differ from what the analysis read/)
     )
   })
 })
@@ -158,6 +158,7 @@ describe('editRules', () => {
       'Glob(./**)',
       'Edit(./.ai/rules/**)',
       'Write(./.ai/rules/**)',
+      'Edit(./AGENTS.md)',
       'Edit(./frontend/**)',
       'Write(./frontend/**)',
       'Bash(npm --prefix frontend run lint*)'

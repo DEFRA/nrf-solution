@@ -328,7 +328,8 @@ export async function analyseRules({
 }
 
 /**
- * Checks out the latest main in the workspace, for the latest rules.
+ * Checks out the latest main in the workspace, for the latest rules, with
+ * each submodule at its own latest main.
  * @param {{ cwd: string }} workspace - The workspace's checkout
  * @returns {Promise<string>} The commit checked out
  */
@@ -337,6 +338,14 @@ async function checkOutLatestMain({ cwd }) {
   await run({
     command: 'git',
     args: ['checkout', '--force', '--detach', 'origin/main'],
+    cwd
+  })
+  // Each submodule's own latest main (the branch .gitmodules names), not the
+  // commit nrf-solution points to, which lags: their lint config and docs
+  // as they are now. Reviews check out what they need again.
+  await run({
+    command: 'git',
+    args: ['submodule', 'update', '--init', '--force', '--remote'],
     cwd
   })
   return (

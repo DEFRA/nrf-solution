@@ -39,13 +39,19 @@ const APPLY_SCHEMA = {
   }
 }
 
-/** The tools applying may use anywhere: reading anything, and editing the rules. Submodules add their own. */
+/** What applying edits in this checkout: the rules, and AGENTS.md. */
+const EDITED_PATHS = [RULES_PATH, 'AGENTS.md']
+/** As a person reads them, e.g. in what to restore. */
+const EDITED = EDITED_PATHS.join(' and ')
+
+/** The tools applying may use anywhere: reading anything, and editing the rules and AGENTS.md. Submodules add their own. */
 const APPLY_TOOLS = [
   'Read(./**)',
   'Grep(./**)',
   'Glob(./**)',
   `Edit(./${RULES_PATH}/**)`,
-  `Write(./${RULES_PATH}/**)`
+  `Write(./${RULES_PATH}/**)`,
+  'Edit(./AGENTS.md)'
 ]
 
 /**
@@ -70,7 +76,7 @@ function applicableAnalysis({ analysis, id }) {
 }
 
 /**
- * Checks the rules in this checkout can take the proposals: nothing in them
+ * Checks the rules and AGENTS.md in this checkout can take the proposals: nothing in them
  * is uncommitted, so the edits can be reviewed on their own, and they're the
  * rules the analysis read.
  * @param {{ readSha?: string, cwd?: string, git?: typeof run }} [checkout] - The commit of main the analysis read (latest main if not known), the checkout, and how to run git
@@ -82,12 +88,12 @@ export async function checkRulesCheckout({
 } = {}) {
   const uncommitted = await git({
     command: 'git',
-    args: ['status', '--porcelain', '--', RULES_PATH],
+    args: ['status', '--porcelain', '--', ...EDITED_PATHS],
     cwd
   })
   if (uncommitted.trim()) {
     throw new AnalysisRefused(
-      `${RULES_PATH} in your checkout has uncommitted changes: commit or stash them first, or if a failed apply left them, discard them with git restore ${RULES_PATH}.`
+      `${EDITED} in your checkout have uncommitted changes: commit or stash them first, or if a failed apply left them, discard them with git restore ${EDITED_PATHS.join(' ')}.`
     )
   }
   // Fetched so the commit the analysis read is here to compare with.
@@ -101,7 +107,7 @@ export async function checkRulesCheckout({
   // Exits 1 when they differ.
   const matchesRead = await git({
     command: 'git',
-    args: ['diff', '--quiet', readSha ?? 'origin/main', '--', RULES_PATH],
+    args: ['diff', '--quiet', readSha ?? 'origin/main', '--', ...EDITED_PATHS],
     cwd
   }).then(
     () => true,
@@ -109,7 +115,7 @@ export async function checkRulesCheckout({
   )
   if (!matchesRead) {
     throw new AnalysisRefused(
-      `${RULES_PATH} in your checkout differs from the rules the analysis read: bring your branch up to date with main, and analyse again if main's rules have changed since.`
+      `${EDITED} in your checkout differ from what the analysis read: bring your branch up to date with main, and analyse again if main's have changed since.`
     )
   }
 }
@@ -130,7 +136,7 @@ export async function prepareToApply({
 }
 
 /**
- * Everything uncommitted in the checkout but the rules and the insights
+ * Everything uncommitted in the checkout but the rules, AGENTS.md and the insights
  * logs, to see whether the model changed anything else.
  * @param {{ cwd?: string, git?: typeof run }} [checkout] - The checkout, and how to run git
  * @returns {Promise<string>} The changes, as git shows them
@@ -142,7 +148,7 @@ export async function changesOutsideRules({
   const outside = [
     '--',
     '.',
-    `:(exclude)${RULES_PATH}`,
+    ...EDITED_PATHS.map((path) => `:(exclude)${path}`),
     `:(exclude)${INSIGHTS_PATH}`
   ]
   const [changed, untracked] = await Promise.all([
@@ -199,7 +205,7 @@ const applyPrompt = ({ analysis, clean, skipped, categories }) =>
  * and lint settings, with the code they flag fixed, in each submodule once
  * it's on the latest main. Makes sure it changed nothing else, including
  * submodules it couldn't switch to main.
- * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, ask?: typeof askModel, repos?: typeof applyRepos, outside?: typeof changesOutsideRules, inRepos?: typeof changesIn, changed?: typeof changedRepos, categories?: () => Promise<string[]> }} edit - The analysis, what to call with each step the model takes, how to ask the model, switch the submodules to the latest main, see changes outside them and the rules, see changes in submodules, see which submodules changed, and list the findings' categories
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, ask?: typeof askModel, repos?: typeof applyRepos, outside?: typeof changesOutsideRules, inRepos?: typeof changesIn, changed?: typeof changedRepos, categories?: () => Promise<string[]> }} edit - The analysis, what to call with each step the model takes, how to ask the model, switch the submodules to the latest main, see changes outside them, the rules and AGENTS.md, see changes in submodules, see which submodules changed, and list the findings' categories
  * @returns {Promise<import('./rules-analysis.js').RuleChanges>} What it changed, where, and what it left
  */
 export async function editRules({
@@ -235,7 +241,7 @@ export async function editRules({
   // Tools allowed in Claude Code's own settings could let it edit more.
   if ((await untouchable()) !== before) {
     throw new Error(
-      `Files it may not change changed while the model ran, so the analysis isn't recorded as applied. Check git status in the checkout and in ${busy.length ? busy.join(', ') : 'the submodules'}: discard anything the model shouldn't have changed, then apply again. If you changed them yourself, discard its edits with git restore ${RULES_PATH} (and in each submodule it changed) and apply again.`
+      `Files it may not change changed while the model ran, so the analysis isn't recorded as applied. Check git status in the checkout and in ${busy.length ? busy.join(', ') : 'the submodules'}: discard anything the model shouldn't have changed, then apply again. If you changed them yourself, discard its edits with git restore ${EDITED_PATHS.join(' ')} (and in each submodule it changed) and apply again.`
     )
   }
   return {
