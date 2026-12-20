@@ -75,7 +75,7 @@ Put a markdown report in `report`, using headings, lists, bold and inline code o
 
    For each, say exactly what to do. Don't propose dropping a rule just because no finding cites it: it may be working. Do propose trimming its wording if it's longer than it needs to be.
 
-8. **Watch list**: patterns seen in only one or two PRs so far that look likely to recur.
+8. **Not enough evidence yet**: patterns that look likely to recur but are seen in too few PRs or branches so far to meet the bar in Proposed rule changes. Leave out anything more evidence wouldn't change, such as a problem CI already catches.
 
 If there's too little to show a theme yet, say so in one line and skip to Reductions, which don't need findings.
 
