@@ -398,6 +398,7 @@ describe('summariseInsights', () => {
 
     assert.deepEqual(summary.by.concern.security, noFindings)
     assert.deepEqual(summary.by.stage.coding, noFindings)
+    assert.deepEqual(summary.by.ruleStatus.unclear, noFindings)
   })
 })
 

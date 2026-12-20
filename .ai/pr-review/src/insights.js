@@ -60,19 +60,18 @@ export const BREAKDOWN_KEYS = [
 /** Where a finding can be caught: while the code was being written, or in a PR. */
 const STAGES = /** @type {const} */ (['coding', 'pr'])
 
-/** Every value each breakdown can take, so the summary can show those no finding has yet. */
+/** Every value each breakdown (and the rule status) can take, so the summary can show those no finding has yet. */
 const BREAKDOWN_VALUES = {
   ...Object.fromEntries(
-    BREAKDOWN_KEYS.filter((key) => key in FINDING_PROPERTIES).map((key) => [
-      key,
-      FINDING_PROPERTIES[key].enum
-    ])
+    [...BREAKDOWN_KEYS, 'ruleStatus']
+      .filter((key) => key in FINDING_PROPERTIES)
+      .map((key) => [key, FINDING_PROPERTIES[key].enum])
   ),
   stage: STAGES
 }
 
-/** What the summary breaks findings down by: the breakdown, the category and the rule file. */
-const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleFile']
+/** What the summary breaks findings down by: the breakdown, the category, the rule status and the rule file. */
+const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
 
 /**
  * @typedef {'fixed' | 'disputed' | 'ignored'} Outcome

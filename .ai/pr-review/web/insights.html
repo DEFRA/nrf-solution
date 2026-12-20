@@ -213,7 +213,7 @@
       // opens shows, under each value (or those it lists), the findings'
       // counts of another property: issue types under blockers and
       // suggestions (and their categories under those), categories under
-      // issue types, and rule statuses under rule files.
+      // issue types, and rules files under rule coverage.
       // Each level's labels name its values, or the breakdown's of the same
       // property are used. A breakdown with about explains itself
       // under its title.
@@ -256,21 +256,19 @@
           }
         },
         {
-          key: 'ruleFile',
+          key: 'ruleStatus',
           column: 'left',
-          title: 'Existing rule that covers it',
+          title: 'Rule coverage',
           about:
-            'The rules file with a rule for this kind of problem. Open a file to see whether the code broke its rule, or the rule was too vague to prevent it.',
-          labels: { none: 'No rule covers it yet' },
-          opens: {
-            key: 'ruleStatus',
-            labels: {
-              covered: 'Rule broken',
-              unclear: 'Rule too vague',
-              missing: 'A rule is needed',
-              'one-off': 'One-off, no rule needed'
-            }
-          }
+            'Whether a rule covers this kind of problem: the code broke it, it was too vague to prevent it, one is needed, or none would help. Open one to see which rules files.',
+          keepOrder: true,
+          labels: {
+            covered: 'Rule broken',
+            unclear: 'Rule too vague',
+            missing: 'A rule is needed',
+            'one-off': 'One-off, no rule needed'
+          },
+          opens: { key: 'ruleFile', labels: { none: 'No rule cited' } }
         },
         {
           key: 'repo',
