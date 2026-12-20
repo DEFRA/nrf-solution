@@ -469,10 +469,12 @@
         report.replaceChildren(
           ...changesSection(analysis.changes, analysis.id),
           el({ tag: 'h2', text: 'Analysis recommendations' }),
-          ...foldSections([
-            ...renderMarkdown(withoutTitle(analysis.report)),
-            ...renamesSection(analysis.renames)
-          ])
+          ...foldSections(
+            withRenames({
+              blocks: renderMarkdown(withoutTitle(analysis.report)),
+              renames: renamesSection(analysis.renames)
+            })
+          )
         )
       }
 
@@ -542,6 +544,20 @@
             return el({ tag: 'li', children: [link] })
           })
         })
+
+      // The report's blocks with the rule renames just before its "Not enough
+      // evidence yet" section ("Watch list" in older reports), so that one
+      // stays last; at the end if the report has no such section.
+      const withRenames = ({ blocks, renames }) => {
+        const last = blocks.findIndex(
+          (block) =>
+            block.tagName === 'H3' &&
+            /not enough evidence yet|watch list/i.test(block.textContent)
+        )
+        return last === -1
+          ? [...blocks, ...renames]
+          : [...blocks.slice(0, last), ...renames, ...blocks.slice(last)]
+      }
 
       // The report without a title of its own, which older reports have, e.g.
       // "# Coding-rule insights: first run (24 PR reviews, …)": the page heads
