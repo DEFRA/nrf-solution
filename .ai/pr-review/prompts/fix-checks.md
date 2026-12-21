@@ -36,7 +36,7 @@ Don't silence a problem instead of fixing it: no disabling lint rules, skipping 
 
 When you change code:
 
-1. Only edit files under `{{path}}/`.
+1. Only edit files under `{{path}}/`. To delete or rename a file, use `git -C {{path}} rm` or `git -C {{path}} mv`.
 2. Before committing, run the repo's checks from its `package.json` scripts: `npm --prefix {{path}} run format`, `npm --prefix {{path}} run lint` and `npm --prefix {{path}} test`. The bridge has already installed its packages and built any client assets; run `npm --prefix {{path}} ci` only if you change `package-lock.json`. Fix anything your changes break. If a check can't run, say so in `summary` and carry on.
 3. Commit with `git -C {{path}} add` and `git -C {{path}} commit`, in one commit, with a message in the style of the branch's existing commits. Don't push; the bridge pushes your commit. The repo's git hooks run on each commit: never use an option that skips them, such as `--no-verify` or `-n`, and don't change `package.json`'s scripts. The bridge runs the repo's pre-commit checks again before pushing. If a hook fails, fix what it reports. If tests fail because there's no client build (such as a missing webpack manifest), run the repo's build script (for example `npm --prefix {{path}} run build:frontend`) and try again. If you still can't commit, leave the changes uncommitted and say why in `summary`.
 

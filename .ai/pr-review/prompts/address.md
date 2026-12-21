@@ -25,7 +25,7 @@ For each thread, and each point of feedback, decide what to do:
 
 When you change code:
 
-1. Only edit files under `{{path}}/`.
+1. Only edit files under `{{path}}/`. To delete or rename a file, use `git -C {{path}} rm` or `git -C {{path}} mv`.
 2. Run the repo's checks for what you changed, from the repo's `package.json` scripts: `npm --prefix {{path}} run format`, `npm --prefix {{path}} run lint` and `npm --prefix {{path}} test` (or `npm --prefix {{path}} run test` with a path, for one file's tests). The bridge has already installed its packages and built any client assets; run `npm --prefix {{path}} ci` only if you change `package-lock.json`. Fix anything your changes break. If a check can't run, say so in `summary` and carry on.
 3. Commit with `git -C {{path}} add` and `git -C {{path}} commit`, in one commit or one per comment. Write the message in the style of the branch's existing commits. Don't push; the bridge pushes your commits and posts your replies. The repo's git hooks run on each commit: never use an option that skips them, such as `--no-verify` or `-n`, and don't change `package.json`'s scripts. The bridge runs the repo's pre-commit checks again before pushing. If a hook fails, fix what it reports. If tests fail because there's no client build (such as a missing webpack manifest), run the repo's build script (for example `npm --prefix {{path}} run build:frontend`) and try again. If you still can't commit, leave the changes uncommitted and say why in `summary`.
 

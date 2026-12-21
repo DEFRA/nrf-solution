@@ -183,6 +183,9 @@ export const ALWAYS_DISALLOWED = [
  */
 export const disallowedFor = (path) => [
   ...ALWAYS_DISALLOWED,
+  // Its hook files can't be deleted or moved with git either, though the
+  // check before pushing refuses that too.
+  ...['rm', 'mv'].map((command) => `Bash(git -C ${path} ${command} *.husky*)`),
   ...(isAbsolute(path)
     ? ['Edit', 'Write'].flatMap((tool) => [
         `${tool}(/${path}/.git)`,
@@ -332,7 +335,10 @@ export function addressTools({ path, url }) {
       : []),
     `Edit(${filesIn(path)})`,
     `Write(${filesIn(path)})`,
-    ...['add', 'commit', 'status'].map(
+    // rm and mv, to delete or rename files: git only touches files the repo
+    // tracks, so never outside it or its .git. Its hook files (.husky) are
+    // refused in disallowedFor, as Edit and Write of them are.
+    ...['add', 'commit', 'status', 'rm', 'mv'].map(
       (command) => `Bash(git -C ${path} ${command}:*)`
     ),
     `Bash(npm --prefix ${path} ci:*)`,

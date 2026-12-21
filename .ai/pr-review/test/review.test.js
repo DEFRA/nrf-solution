@@ -76,6 +76,15 @@ describe('addressTools', () => {
     assert.ok(!tools.some((tool) => /[ /]frontend\b/.test(tool)))
   })
 
+  it("lets the run delete and rename files the PR's repo tracks", () => {
+    assert.ok(tools.includes('Bash(git -C backend rm:*)'))
+    assert.ok(tools.includes('Bash(git -C backend mv:*)'))
+    assert.ok(!tools.some((tool) => /^Bash\(rm\b/.test(tool)))
+    assert.ok(
+      disallowedFor(backendPath).includes('Bash(git -C backend rm *.husky*)')
+    )
+  })
+
   it('never lets the run push', () => {
     assert.ok(!tools.some((tool) => tool.includes('push')))
   })
