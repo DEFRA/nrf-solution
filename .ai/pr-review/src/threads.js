@@ -255,36 +255,52 @@ export function followUpReason({
 }
 
 /**
+ * @param {string} output - What gh printed for a comment it posted
+ * @returns {string | undefined} The comment's link on GitHub, if it gave one
+ */
+const postedUrl = (output) => output.trim() || undefined
+
+/**
  * Replies in one of your threads.
  * @param {{ pr: import('./types.js').PullRequest, thread: AgentThread, body: string, run?: typeof runCommand }} reply - The PR, the thread, what to say, and how to run gh
+ * @returns {Promise<string | undefined>} The reply's link on GitHub
  */
 export async function replyToThread({ pr, thread, body, run = runCommand }) {
   const [first] = thread.comments
-  await run({
-    command: 'gh',
-    args: [
-      'api',
-      `repos/${pr.owner}/${pr.repo}/pulls/${pr.number}/comments/${first.databaseId}/replies`,
-      '-f',
-      `body=${body}`
-    ]
-  })
+  return postedUrl(
+    await run({
+      command: 'gh',
+      args: [
+        'api',
+        `repos/${pr.owner}/${pr.repo}/pulls/${pr.number}/comments/${first.databaseId}/replies`,
+        '-f',
+        `body=${body}`,
+        '--jq',
+        '.html_url'
+      ]
+    })
+  )
 }
 
 /**
  * Comments in a PR's conversation, such as answering a review's findings.
  * @param {{ pr: import('./types.js').PullRequest, body: string, run?: typeof runCommand }} comment - The PR, what to say, and how to run gh
+ * @returns {Promise<string | undefined>} The comment's link on GitHub
  */
 export async function commentOnPullRequest({ pr, body, run = runCommand }) {
-  await run({
-    command: 'gh',
-    args: [
-      'api',
-      `repos/${pr.owner}/${pr.repo}/issues/${pr.number}/comments`,
-      '-f',
-      `body=${body}`
-    ]
-  })
+  return postedUrl(
+    await run({
+      command: 'gh',
+      args: [
+        'api',
+        `repos/${pr.owner}/${pr.repo}/issues/${pr.number}/comments`,
+        '-f',
+        `body=${body}`,
+        '--jq',
+        '.html_url'
+      ]
+    })
+  )
 }
 
 /**

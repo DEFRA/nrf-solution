@@ -8,10 +8,12 @@ import {
   followUpReason,
   canPush,
   incomingComments,
-  isFromTeam
+  isFromTeam,
+  replyToThread
 } from '../src/threads.js'
 import {
   botLogin,
+  commentUrl,
   commentedAt,
   headSha,
   myLogin,
@@ -314,19 +316,50 @@ describe('canPush', () => {
   })
 })
 
+describe('replyToThread', () => {
+  it("replies to the thread's first comment, giving the reply's link", async () => {
+    const run = mock.fn(async () => `${commentUrl}\n`)
+    const thread = reviewThread({ id: 'T1', authors: [reviewerLogin] })
+
+    const url = await replyToThread({
+      pr: pullRequest,
+      thread,
+      body: 'Done',
+      run
+    })
+
+    assert.equal(url, commentUrl)
+    assert.deepEqual(run.mock.calls[0].arguments[0].args, [
+      'api',
+      `repos/${pullRequest.owner}/${pullRequest.repo}/pulls/${pullRequest.number}/comments/${thread.comments[0].databaseId}/replies`,
+      '-f',
+      'body=Done',
+      '--jq',
+      '.html_url'
+    ])
+  })
+})
+
 describe('commentOnPullRequest', () => {
-  it("comments in the PR's conversation", async () => {
-    const run = mock.fn(async () => '')
+  it("comments in the PR's conversation, giving the comment's link", async () => {
+    const run = mock.fn(async () => `${commentUrl}\n`)
 
-    await commentOnPullRequest({ pr: pullRequest, body: 'Hello', run })
+    const url = await commentOnPullRequest({
+      pr: pullRequest,
+      body: 'Hello',
+      run
+    })
 
+    assert.equal(url, commentUrl)
     assert.deepEqual(run.mock.calls[0].arguments[0], {
       command: 'gh',
       args: [
         'api',
         `repos/${pullRequest.owner}/${pullRequest.repo}/issues/${pullRequest.number}/comments`,
         '-f',
-        'body=Hello'
+        'body=Hello',
+        '--jq',
+        '.html_url'
       ]
     })
   })

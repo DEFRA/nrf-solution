@@ -70,6 +70,7 @@ const UNDELIVERABLE = /HTTP (404|422)/
  * @property {string} body - The reply to post
  * @property {boolean} fixed - Whether the code was changed for it
  * @property {AddressOutcome[]} outcomes - What was done: one for a thread, one per point for feedback
+ * @property {string[]} [flagged] - Where each comment it leaves for you is, as NeedsYou names it
  * @property {boolean} [replied] - Set once the reply is posted
  */
 
@@ -490,7 +491,8 @@ export function addressActions({ decisions, threads, headSha, myLogin }) {
       thread,
       body: `🤖 ${text}`,
       fixed: outcome === 'fixed',
-      outcomes: [outcome]
+      outcomes: [outcome],
+      ...(outcome === 'flagged' && { flagged: [threadWhere(thread)] })
     })
   }
   return { actions, needsYou }
@@ -554,14 +556,14 @@ export function feedbackActions({ decisions, feedback, headSha, myLogin }) {
   const actions = []
   const needsYou = []
   for (const item of feedback) {
+    const flagged = []
     const lines = (item.decided ?? item.findings).map((number) => {
       const decision = first.get(`${item.id}#${number}`) ?? NO_DECISION
       const reply = replyText({ decision, headSha, myLogin })
       if (reply.outcome === 'flagged') {
-        needsYou.push({
-          where: pointWhere({ item, number }),
-          reply: decision.reply
-        })
+        const where = pointWhere({ item, number })
+        flagged.push(where)
+        needsYou.push({ where, reply: decision.reply })
       }
       return { number, ...reply }
     })
@@ -578,7 +580,8 @@ export function feedbackActions({ decisions, feedback, headSha, myLogin }) {
         feedbackMarker(item.id)
       ].join('\n'),
       fixed: outcomes.includes('fixed'),
-      outcomes
+      outcomes,
+      ...(flagged.length > 0 && { flagged })
     })
   }
   return { actions, needsYou }
@@ -620,8 +623,35 @@ export function addressedMessage({ pr, mentions, done, headSha, pushed }) {
 }
 
 /**
+ * Gives the comments a reply leaves for you its link, so Slack links to it.
+ * Two comments can be in the same place (two threads on one line), so each
+ * place links one comment not yet linked.
+ * @param {{ pending: PendingAddress, action: AddressAction, url?: string }} posted - What's being posted, the reply, and its link on GitHub
+ */
+function linkDecisions({ pending, action, url }) {
+  if (!url) {
+    return
+  }
+  for (const where of action.flagged ?? []) {
+    const item = pending.needsYou.find(
+      (decision) => decision.where === where && !decision.url
+    )
+    if (item) {
+      item.url = url
+    }
+  }
+}
+
+/**
+ * @param {string} text - Text for Slack
+ * @returns {string} It with the characters Slack's markup uses escaped
+ */
+const escapeSlack = (text) =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+/**
  * The reply in the PR's Slack thread tagging you with the comments left for
- * you to decide.
+ * you to decide, each linked to the reply tagging you if it's known.
  * @param {{ pr: import('./types.js').PullRequest, owner?: import('./people.js').Mention, needsYou: NeedsYou[] }} decisions - The PR, you, and the comments
  * @returns {string} The message, in Slack's markup
  */
@@ -632,7 +662,10 @@ export function decisionsMessage({ pr, owner, needsYou }) {
       : `${needsYou.length} comments need`
   return [
     `${owner?.text ?? 'You'}: ${what} your decision on ${linkTo(pr)}:`,
-    ...needsYou.map(({ where, reply }) => `• ${where}: ${reply}`)
+    ...needsYou.map(
+      ({ where, reply, url }) =>
+        `• ${url ? `<${url}|${escapeSlack(where)}>` : where}: ${reply}`
+    )
   ].join('\n')
 }
 
@@ -1669,7 +1702,11 @@ export function createOwnPullRequests({
       let outcomes = action.outcomes
       if (!action.replied) {
         try {
-          await postReply({ pr, action })
+          linkDecisions({
+            pending,
+            action,
+            url: await postReply({ pr, action })
+          })
         } catch (error) {
           if (!UNDELIVERABLE.test(error.message)) {
             throw error
@@ -1692,17 +1729,17 @@ export function createOwnPullRequests({
    * Posts one reply: in its thread, or as a comment on the PR answering a
    * review's findings.
    * @param {{ pr: import('./types.js').PullRequest, action: AddressAction }} post - The PR, and the reply
+   * @returns {Promise<string | undefined>} The reply's link on GitHub
    */
   async function postReply({ pr, action }) {
     if (action.review) {
-      await github.commentOnPullRequest({ pr, body: action.body })
-    } else {
-      await github.replyToThread({
-        pr,
-        thread: action.thread,
-        body: action.body
-      })
+      return github.commentOnPullRequest({ pr, body: action.body })
     }
+    return github.replyToThread({
+      pr,
+      thread: action.thread,
+      body: action.body
+    })
   }
 
   /**

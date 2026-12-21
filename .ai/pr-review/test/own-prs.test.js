@@ -326,7 +326,8 @@ describe('feedbackActions', () => {
           feedbackMarker(reviewId)
         ].join('\n'),
         fixed: true,
-        outcomes: ['fixed', 'answered', 'flagged']
+        outcomes: ['fixed', 'answered', 'flagged'],
+        flagged: [`${reviewerLogin}'s point 3`]
       }
     ])
     assert.deepEqual(needsYou, [
@@ -531,6 +532,19 @@ describe('decisionsMessage', () => {
         '• src/a.js:3: Rename it?',
         `• ${reviewerLogin}'s point 2: ${designReply}`
       ].join('\n')
+    )
+  })
+
+  it('links each comment to the reply tagging you', () => {
+    const text = decisionsMessage({
+      pr: pullRequest,
+      owner: { text: '<@ME>' },
+      needsYou: [{ where: 'src/a.js:3', reply: 'Rename it?', url: commentUrl }]
+    })
+
+    assert.match(
+      text,
+      new RegExp(`• <${commentUrl}\\|src/a.js:3>: Rename it\\?$`)
     )
   })
 })
@@ -902,6 +916,52 @@ describe('createOwnPullRequests', () => {
     const { text } = replyInThread.mock.calls[0].arguments[0]
     assert.doesNotMatch(text, /ready for another look/)
     assert.ok(text.includes(`@${myLogin}: 1 comment needs your decision`))
+  })
+
+  it('links each of two comments left for you on one line to its own reply', async () => {
+    const replyInThread = mock.fn(async () => {})
+    const { job, own, github, runQueued } = setUp({
+      autoAddress: true,
+      replyInThread,
+      threads: [
+        reviewThread({ id: 'T1', authors: [reviewerLogin] }),
+        reviewThread({ id: 'T2', authors: [reviewerLogin] })
+      ],
+      decisions: [
+        { id: 'T1', status: 'needs-you', reply: 'First' },
+        { id: 'T2', status: 'needs-you', reply: 'Second' }
+      ],
+      pushed: headSha
+    })
+    github.replyToThread.mock.mockImplementation(
+      async ({ thread }) => `${pullRequest.url}#reply-${thread.id}`
+    )
+
+    await own.refresh({ job, view })
+    await runQueued()
+
+    const { text } = replyInThread.mock.calls[0].arguments[0]
+    const where = `${blockerFinding.file}:${blockerFinding.line}`
+    assert.ok(text.includes(`<${pullRequest.url}#reply-T1|${where}>: First`))
+    assert.ok(text.includes(`<${pullRequest.url}#reply-T2|${where}>: Second`))
+  })
+
+  it('links you in Slack to the reply on each comment left for you', async () => {
+    const replyInThread = mock.fn(async () => {})
+    const { job, own, github, runQueued } = setUp({
+      autoAddress: true,
+      replyInThread,
+      decisions: [{ id: 'T1', status: 'needs-you', reply: 'Your call' }],
+      pushed: headSha
+    })
+    github.replyToThread.mock.mockImplementation(async () => commentUrl)
+
+    await own.refresh({ job, view })
+    await runQueued()
+
+    assert.ok(
+      replyInThread.mock.calls[0].arguments[0].text.includes(`<${commentUrl}|`)
+    )
   })
 
   it("doesn't flag a PR ready to merge while a review's findings aren't settled", async () => {
