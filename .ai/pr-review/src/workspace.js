@@ -262,6 +262,16 @@ async function checkOutSolution(solutionPr) {
 }
 
 /**
+ * Checks out main in the workspace, where Claude runs, so work on your PRs
+ * uses main's rules and skills. Done once before a batch of that work, since
+ * doing it again would reset the workspace under work already running.
+ * @returns {Promise<void>}
+ */
+export async function checkOutMain() {
+  await checkOutSolution(undefined)
+}
+
+/**
  * Checks out a group of PRs together: nrf-solution first (see
  * checkOutSolution), then each other PR's head in its submodule, with
  * origin/main fetched so the review can diff against it. A PR whose repo
@@ -776,8 +786,7 @@ async function installPackages(dir) {
  * Checks out one of your PRs in its worktree in your nrf-solution checkout
  * (added the first time), and brings it up to date with GitHub: on its real
  * branch, or detached at it if you had the branch checked out when it was
- * added. The
- * workspace moves to main, for the rules and skills Claude runs with. Your
+ * added. Your
  * commits not on GitHub are rebased onto it, to go out with the next push, or
  * set aside under a ref if they clash with it (see rebaseOntoGitHub); a
  * worktree with uncommitted changes or an operation in progress is left
@@ -788,8 +797,6 @@ async function installPackages(dir) {
  * @returns {Promise<{ path: string, headSha: string, githubSha: string } & CaughtUp>} Where it's checked out, the commit checked out, GitHub's head of the branch (headSha, unless you have commits not on GitHub), how many of those you have, and any set aside as they clashed with it
  */
 export async function checkOutBranch({ pr, repoPath, branch }) {
-  // Claude runs in the workspace, so it uses main's rules and skills.
-  await checkOutSolution(undefined)
   if (repoPath.startsWith(OTHER_REPOS_DIR)) {
     const headSha = await checkOutInWorkspace({ path: repoPath, branch })
     return { path: repoPath, headSha, githubSha: headSha, localCommits: 0 }

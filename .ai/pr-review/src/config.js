@@ -72,6 +72,10 @@ export const config = {
   fullRefreshMs: 2 * 60 * 1000,
   refreshPointsPerHour: 1200,
   refreshPointsReserve: 1000,
+  // Work on your PRs (addressing comments, fixing checks, merging main in)
+  // in different repos runs at once, up to this many, each with its own
+  // Claude run.
+  ownWorkAtOnce: 5,
   // Reviews, follow-up checks and rule proposals need the most judgement, so
   // they use the most capable model. "opus" always means the latest Opus.
   reviewModel: process.env.REVIEW_MODEL || 'opus',

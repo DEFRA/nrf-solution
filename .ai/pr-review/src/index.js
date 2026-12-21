@@ -70,11 +70,13 @@ import { createRulesAnalyser } from './rules-analyser.js'
 import { INSIGHTS_PAGE_FILE, PAGE_FILE, startWebServer } from './web.js'
 import { readLastSeen, scanStart, writeLastSeen } from './last-seen.js'
 import {
+  checkOutMain,
   checkOutPullRequests,
   createRepoLocator,
   ensureWorkspace,
   removeOwnWorktree
 } from './workspace.js'
+import { createWorkQueue } from './work-queue.js'
 
 const { App, LogLevel } = bolt
 
@@ -142,7 +144,6 @@ const jobs = createJobStore({ reports: await readReports(config.reportsDir) })
 await pruneTokens({ file: config.usageFile }).catch((error) =>
   app.logger.warn(`Couldn't tidy the token log: ${error.message}`)
 )
-let queue = Promise.resolve()
 // Until startup has scanned Slack, searched GitHub and refreshed every PR
 // once, the review page says it's still loading rather than show a part list.
 let loading = true
@@ -157,17 +158,14 @@ app.logger.info(
     .join(', ')}`
 )
 
-/**
- * Queues work that uses the workspace: one run at a time, since each checks
- * out code into the same folders. The catch keeps one failure from stopping
- * every later run.
- * @param {() => Promise<void>} task - The work
- */
-function enqueue(task) {
-  queue = queue
-    .then(task)
-    .catch((error) => app.logger.error('Queued work failed', error))
-}
+// Work that uses the workspace. Reviews check out code into its shared
+// folders, so run on their own; work on your PRs runs in each PR's worktree,
+// so several run at once.
+const enqueue = createWorkQueue({
+  atOnce: config.ownWorkAtOnce,
+  prepare: checkOutMain,
+  onError: (error) => app.logger.error('Queued work failed', error)
+})
 
 const ownPullRequests = createOwnPullRequests({
   jobs,
@@ -872,7 +870,7 @@ async function refreshPullRequest({ snapshot, group }) {
       await ownPullRequests.refresh({ job: own, view, threads })
     }
   } else if (group.some((job) => job.status === 'yours')) {
-    enqueue(() => removeWorktree(group[0].pr))
+    enqueue(() => removeWorktree(group[0].pr), { repo: group[0].pr.repo })
   }
 }
 

@@ -84,8 +84,9 @@
  */
 
 /**
- * Queues work that uses the workspace, to run one at a time.
- * @typedef {(task: () => Promise<void>) => void} Enqueue
+ * Queues work that uses the workspace. Given the repo it works in, it runs
+ * alongside work in other repos; otherwise it runs on its own.
+ * @typedef {(task: () => Promise<void>, options?: { repo?: string }) => void} Enqueue
  */
 
 export {}

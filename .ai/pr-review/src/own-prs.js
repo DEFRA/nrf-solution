@@ -1136,9 +1136,9 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Queues bringing one of your PRs up to date with its base branch, one at a
-   * time with reviews, since resolving conflicts uses the workspace. Tried
-   * once per head commit.
+   * Queues bringing one of your PRs up to date with its base branch:
+   * alongside work on PRs in other repos, but not reviews, which share the
+   * workspace. Tried once per head commit.
    * @param {{ id: string, headSha: string, conflicts: boolean }} request - Which job, its head commit, and whether GitHub says it conflicts with its base branch
    */
   function queueBranchUpdate({ id, headSha, conflicts }) {
@@ -1149,7 +1149,7 @@ export function createOwnPullRequests({
       branchUpdateHead: headSha,
       branchUpdateError: undefined
     })
-    enqueue(() => runBranchUpdate({ job, headSha }))
+    enqueue(() => runBranchUpdate({ job, headSha }), { repo: job.pr.repo })
   }
 
   /**
@@ -1299,8 +1299,8 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Queues fixing the failed checks on one of your PRs, one at a time with
-   * reviews, since it uses the same workspace.
+   * Queues fixing the failed checks on one of your PRs: alongside work on
+   * PRs in other repos, but not reviews, which share the workspace.
    * @param {{ id: string, headSha: string, found: import('./checks.js').Checks }} request - Which job, the commit the checks ran on, and the checks
    */
   function queueChecksFix({ id, headSha, found }) {
@@ -1310,7 +1310,7 @@ export function createOwnPullRequests({
       checksFixHead: headSha,
       checksFixError: undefined
     })
-    enqueue(() => runChecksFix({ job, headSha, found }))
+    enqueue(() => runChecksFix({ job, headSha, found }), { repo: job.pr.repo })
   }
 
   /**
@@ -1573,8 +1573,8 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Queues addressing the comments on one of your PRs, one at a time with
-   * reviews, since it uses the same workspace.
+   * Queues addressing the comments on one of your PRs: alongside work on
+   * PRs in other repos, but not reviews, which share the workspace.
    * @param {{ id: string, headSha?: string }} request - Which job, and the PR's head commit (the last refresh's, if not given)
    */
   function queueAddress({ id, headSha }) {
@@ -1584,7 +1584,7 @@ export function createOwnPullRequests({
       addressError: undefined
     })
     jobs.update({ id, addressHead: headSha ?? job.own?.headSha })
-    enqueue(() => runAddress(job))
+    enqueue(() => runAddress(job), { repo: job.pr.repo })
   }
 
   /**
