@@ -11,7 +11,7 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 | The access page | `signup/` | The POST validates the address, then asks the backend `POST /private-beta-users/check` (`isInvitedToPrivateBeta` in `common/services/nrf-backend.js`). The address goes in the request body, so it stays out of access logs, and is matched whatever its case. |
 | Invited | `signup/controller-post.js`, `helpers/private-beta-access/access-grant/` | The address is stored under a new random id in Redis (cache segment `private-beta-access`) and the id becomes the cookie `private-beta-access` (HttpOnly, SameSite=Lax). The user is sent to the page they were sent to the access page from, or to the start page. |
 | Not invited | `signup/controller-post.js` | The page shows the "not in beta" error with the address as typed, and a warning is logged with the address masked to its first character and its domain, as in `j***@example.com`. |
-| The limit on refused attempts | `helpers/private-beta-rate-limit/` | Before the invite list is read, the submit is counted in Redis against the caller's IP address. Over the limit, it is answered with a 429 and the error page. See [Refused attempt limit](#refused-attempt-limit). |
+| The limit on refused attempts | `helpers/private-beta-rate-limit/` | Before the invite list is read, the submit is counted in Redis against the caller's IP address, and an invited address is given its point back. Over the limit, the submit is answered with a 429 and the error page. See [Refused attempt limit](#refused-attempt-limit). |
 | The gate | `helpers/private-beta-access/` | A server-level `onPreHandler` registered first in `server.js`, so that it runs ahead of the redirect to Defra ID sign-in and of the journey session guards. |
 | Reading the list | `backend/src/services/db/private-beta-users/has-private-beta-user.js`, called by the check endpoint's controller | `SELECT 1 FROM private_beta_users WHERE email = $1 LIMIT 1`. It is read on every page request. |
 
@@ -47,15 +47,15 @@ Signing out of Defra ID does not end the access: it has its own three hours.
 
 ## Refused attempt limit
 
-The access page counts refused attempts against the caller's IP address, so that nobody can keep entering email addresses to find out who is on the invite list. The count is kept in Redis, on the session cache's connection, so every instance of the service shares one limit.
+The access page limits how fast one IP address can have email addresses refused: three a second. That slows down anyone who enters addresses one after another to find out who is on the invite list. It does not stop them, because one address can still make about 259,000 attempts a day. The count is kept in Redis, on the session cache's connection, so every instance of the service shares one limit.
 
 | | Value | Config |
 | --- | --- | --- |
 | Refused attempts allowed per address | 3 | `privateBeta.rateLimit.points` in `frontend/src/config/config.js`. No environment variable sets it. |
 | How long the count lasts | 1 second | Not a setting. The limiter keeps one second as a constant, in `frontend/src/server/private-beta/helpers/private-beta-rate-limit/index.js` |
 
-- **What counts:** a submit that is refused, because the address is not on the list or the backend cannot answer. An invited address is let in and takes nothing from the count, so the journey tests, which enter an invited address only, never meet the limit. A submit that fails validation is turned back before it is counted.
-- **Over the limit:** the window starts with the first attempt that counts. Once an address has three, its next submits are answered with a 429 and the generic error page ("Something went wrong", "Try again later") until the second has passed. The response carries a `Retry-After` header.
+- **What counts:** a submit that is refused, because the address is not on the list or the backend cannot answer. Every submit takes a point while the invite list is read, and an invited address is given its point back, so only refused attempts add up. The journey tests, which enter an invited address only, never meet the limit. A submit that fails validation is turned back before it is counted.
+- **Over the limit:** the window starts with the first attempt that counts. Once an address has three, its next submits are answered with a 429 and the generic error page ("Something went wrong", "Try again later") until the second has passed, invited addresses from it included. On a shared network, three wrong addresses typed within a second hold everyone on that network for that second. The response carries a `Retry-After` header.
 - **The address:** the last entry of the `X-Forwarded-For` header, which the platform's load balancer adds and a caller cannot choose. Without the header it is the address the request came from. The session is never used, because dropping the cookie would reset the count.
 - **Logs:** a limited attempt writes the warning `Private beta access attempt turned away by the rate limit`. It names neither the address nor the email address.
 - **If Redis cannot be reached:** the submit fails with the error page. Nobody is let in because the count could not be kept.
