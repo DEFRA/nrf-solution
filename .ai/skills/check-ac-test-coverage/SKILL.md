@@ -29,8 +29,9 @@ Use `util-read-jira-ticket` for the reference. If its issue type is `Epic`:
 
 1. Run `node .ai/skills/tools/jira/get-epic-issues.mjs <epic>` to list the child issues. If it fails, stop and report the error.
 2. Skip children that are sub-tasks or epics. Run `util-read-jira-ticket` on each remaining story.
-3. Run Steps 2–5 (including 4b) once per story. Share implementation searches between stories where they overlap, but keep each story's ACs, evidence and table separate.
+3. Run Steps 2–4b once per story. Share implementation searches between stories where they overlap, but keep each story's ACs, evidence and table separate.
 4. A story with no `Acceptance criteria` section is not a reason to stop: list it in the final summary as "no ACs" and move on.
+5. Run Step 5 once, after every story has been assessed, to write one report for the whole epic. Do not save or delete any report file before then.
 
 Otherwise it is a single ticket. If there is no `Acceptance criteria` section, stop and tell the user.
 
