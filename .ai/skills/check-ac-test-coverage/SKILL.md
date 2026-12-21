@@ -14,7 +14,7 @@ Decide which it is in Step 1.
 
 The skill runs the tests it cites, not only reads them (Step 4b). A test that reads as covering an AC but is failing, skipped or broken must not count as covered. Running needs Docker or a database for some suites and can take minutes; where the environment cannot run a file, record it as not run and carry on. Journey tests are deliberately never run (they need the full compose stack and a browser, and a run would not show whether an AC is asserted), so judge them by reading only and do not present that as a problem.
 
-This skill never edits tests, code or the ticket. It writes no files: the report in Step 5 goes to the chat only. It also runs tests (Step 4b), with commands set to write no coverage or pytest cache files.
+This skill never edits tests, code or the ticket. It writes only the report file in Step 5 (to a gitignored folder, replacing earlier reports for the same key), and also prints the report in the chat. It also runs tests (Step 4b), with commands set to write no coverage or pytest cache files.
 
 **Scope:** by default, assess only what is on disk now: the currently checked-out branch and working files (including uncommitted changes) in every submodule. Do not fetch, and do not read other branches or remote refs (`git show`, `origin/...`). Only do so if the user names a branch or ref in the args, and then say which ref you used. If the implementation for an AC is missing from the checkout, report its tests as Not covered and note that the work may be on an unchecked-out branch; do not go looking for it.
 
@@ -29,8 +29,9 @@ Use `util-read-jira-ticket` for the reference. If its issue type is `Epic`:
 
 1. Run `node .ai/skills/tools/jira/get-epic-issues.mjs <epic>` to list the child issues. If it fails, stop and report the error.
 2. Skip children that are sub-tasks or epics. Run `util-read-jira-ticket` on each remaining story.
-3. Run Steps 2–5 (including 4b) once per story. Share implementation searches between stories where they overlap, but keep each story's ACs, evidence and table separate.
+3. Run Steps 2–4b once per story. Share implementation searches between stories where they overlap, but keep each story's ACs, evidence and table separate.
 4. A story with no `Acceptance criteria` section is not a reason to stop: list it in the final summary as "no ACs" and move on.
+5. Run Step 5 once, after every story has been assessed, to write one report for the whole epic. Do not save or delete any report file before then.
 
 Otherwise it is a single ticket. If there is no `Acceptance criteria` section, stop and tell the user.
 
@@ -72,4 +73,4 @@ Once the Step 4 outline has shortlisted files, read [run-tests.md](references/ru
 
 ### Step 5 — Report
 
-Before assigning any status, or recommending any new test, read [test-pyramid.md](references/test-pyramid.md): it says when a missing layer or a mocked backend makes an AC Partial, and to prefer the lowest layer that can genuinely assert the AC. Then read [report-format.md](references/report-format.md) for the exact layout and the status values, and print the full report as your reply in the chat (no file).
+Before assigning any status, or recommending any new test, read [test-pyramid.md](references/test-pyramid.md): it says when a missing layer or a mocked backend makes an AC Partial, and to prefer the lowest layer that can genuinely assert the AC. Then read [report-format.md](references/report-format.md) for the exact layout and the status values, and print the full report as your reply in the chat and save it to the file named there.

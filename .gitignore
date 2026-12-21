@@ -17,3 +17,6 @@ docs/browser-compatibility-results/**/*.png
 
 # Throwaway keys for the local sscl-sftp container
 compose/sscl-sftp/keys/
+
+# AC test coverage reports are local-only (written by the check-ac-test-coverage skill)
+docs/ac-test-coverage-results/

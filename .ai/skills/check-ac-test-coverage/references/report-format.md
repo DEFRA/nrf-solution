@@ -1,6 +1,6 @@
 # Step 5: report
 
-Print the full report as your reply in the chat. Do not write it, or any copy of it, to a file. Whoever reads it is a developer deciding what test to write next, so put the actions first and keep the matrix scannable.
+Print the full report as your reply in the chat, and write the same report to `docs/ac-test-coverage-results/YYYY-MM-DD-<key>.md` (today's date; the ticket or epic key) at the nrf-solution root, not inside a submodule, even if the tests were run from one, creating the folder if missing and overwriting a file of the same name. Then delete any earlier report for the same key in that folder (`*-<key>.md` with an older date), so only the latest run is kept. The folder is gitignored, so the file does not dirty the working tree. Give the file's absolute path on the last line of the reply, so the user can open it in a Markdown preview, where the wide matrix is easier to read than in the terminal. Whoever reads it is a developer deciding what test to write next, so put the actions first and keep the matrix scannable.
 
 Use exactly this layout, so reports from different runs compare:
 
@@ -34,7 +34,7 @@ Scope: <branch checked out, or the ref the user named>. No other branches or rem
 <Matching is a judgement from reading assertions, not measured coverage; tests not reachable via the searches may be missed. Name every AC with Low confidence, and the Medium ones.>
 ```
 
-For an epic: one report for the whole epic, with the epic key in the title. Under `## Matrix`, give each story its own `### <story key> — <story summary>` heading, table and count line. Put a one-line-per-story summary (story key, counts, or "no ACs") at the top of `## Summary`, then the numbered gaps grouped by story. Keep the other sections once per report.
+For an epic: one report for the whole epic, with the epic key in the title and the file name. Under `## Matrix`, give each story its own `### <story key> — <story summary>` heading, table and count line. Put a one-line-per-story summary (story key, counts, or "no ACs") at the top of `## Summary`, then the numbered gaps grouped by story. Keep the other sections once per report.
 
 The matrix has one row per test that asserts an AC, so a reader can see each test next to what it proves:
 
