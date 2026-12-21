@@ -14,7 +14,11 @@ import {
   searchTrackedPullRequests,
   withOpenThreads
 } from './github-reviews.js'
-import { fetchPullRequests, nextCheckDelay } from './github-batch.js'
+import {
+  fetchChangeMarks,
+  fetchPullRequests,
+  nextCheckDelay
+} from './github-batch.js'
 import {
   appendRecords,
   findingRecords,
@@ -49,6 +53,7 @@ import { readReports, saveReport, setReportFields } from './reports.js'
 import { pruneTokens, tokensInWindow } from './claude.js'
 import { followedJob } from './ready.js'
 import { currentInsightsReport } from './insights-report.js'
+import { createPullRequestTimings } from './pr-timings.js'
 import { readSettings, writeSettings } from './saved-settings.js'
 import { withoutRepeats } from './repeats.js'
 import {
@@ -889,12 +894,23 @@ async function removeWorktree(pr) {
   }
 }
 
+// Each tracked PR's change mark when it was last read in full, by URL, and
+// when every PR was last read in full.
+const changeMarks = new Map()
+let lastFullRefresh = 0
+// What each check cost and when, over the last hour, oldest first, to pace
+// checks; and what GitHub last said of its points, for the PR timings page.
+const refreshSpend = []
+let latestRateLimit
+
 /**
- * Refreshes every tracked PR from GitHub in one query: its reviews, its
- * follow-up state and, for your own PRs, their comments. Drops PRs waiting
- * for you that have been merged or closed since they were linked. A reviewed
- * PR that's been merged keeps its last reviews and isn't looked up again.
- * @returns {Promise<import('./github-batch.js').QueryCost | undefined>} What the query cost, if one ran
+ * Refreshes tracked PRs from GitHub: their reviews, their follow-up state
+ * and, for your own PRs, their comments. A cheap check first finds which
+ * have changed since they were last read, and only those are read in full,
+ * except every config.fullRefreshMs, when all are. Drops PRs waiting for
+ * you that have been merged or closed since they were linked. A reviewed PR
+ * that's been merged keeps its last reviews and isn't looked up again.
+ * @returns {Promise<import('./github-batch.js').QueryCost | undefined>} What the queries cost, if any ran
  */
 async function refreshPullRequests() {
   const tracked = Map.groupBy(
@@ -906,9 +922,38 @@ async function refreshPullRequests() {
   if (tracked.size === 0) {
     return undefined
   }
-  // One query for every PR, rather than several calls each.
+  const prs = [...tracked.values()].map(([job]) => job.pr)
+  const checked = await fetchChangeMarks({ prs })
+  const isFullDue = Date.now() - lastFullRefresh >= config.fullRefreshMs
+  const finished = finishedLocalWork(prs)
+  const changed = prs.filter(
+    ({ url }) =>
+      isFullDue ||
+      finished.has(url) ||
+      !checked.marks.has(url) ||
+      checked.marks.get(url) !== changeMarks.get(url)
+  )
+  if (changed.length === 0) {
+    return checked.rateLimit
+  }
+  const rateLimit = await readInFull({ prs: changed, tracked, checked })
+  if (isFullDue) lastFullRefresh = Date.now()
+  return rateLimit
+    ? { ...rateLimit, cost: rateLimit.cost + (checked.rateLimit?.cost ?? 0) }
+    : checked.rateLimit
+}
+
+/**
+ * Reads PRs in full and acts on what's changed. Each PR's change mark is
+ * kept once it's been acted on, so a failure is retried next check. PRs
+ * that depend on one read are read next check too, as their failed journey
+ * tests may need re-running now it's moved.
+ * @param {{ prs: import('./types.js').PullRequest[], tracked: Map<string, import('./jobs.js').Job[]>, checked: { marks: Map<string, string> } }} read - The PRs to read, every tracked PR's jobs by URL, and the marks the change check read
+ * @returns {Promise<import('./github-batch.js').QueryCost | undefined>} What the queries cost
+ */
+async function readInFull({ prs, tracked, checked }) {
   const { snapshots, errors, rateLimit } = await fetchPullRequests({
-    prs: [...tracked.values()].map(([job]) => job.pr),
+    prs,
     myLogin
   })
   for (const [url, error] of errors) {
@@ -918,12 +963,62 @@ async function refreshPullRequests() {
     throw new Error('No PR could be read from GitHub')
   }
   for (const [url, snapshot] of snapshots) {
-    await refreshPullRequest({ snapshot, group: tracked.get(url) }).catch(
+    await refreshPullRequest({ snapshot, group: tracked.get(url) }).then(
+      () => changeMarks.set(url, checked.marks.get(url)),
       (error) => app.logger.warn(`Couldn't refresh ${url}: ${error.message}`)
     )
+    for (const [dependent, group] of tracked) {
+      if (group.some((job) => job.dependsOn?.includes(url))) {
+        changeMarks.delete(dependent)
+      }
+    }
   }
   await markApprovedMessages()
   return rateLimit
+}
+
+// PRs the bridge was working on at the last check: reviewing, checking,
+// posting, addressing comments, fixing checks or merging main in.
+let busyLastCheck = new Set()
+
+/**
+ * @param {import('./jobs.js').Job} job - A job
+ * @returns {boolean} Whether the bridge is working on its PR, so a refresh holds back what it would do
+ */
+const isBusy = (job) =>
+  ['queued', 'running'].includes(job.status) ||
+  Boolean(
+    job.rechecking ||
+    job.pendingFollowUp ||
+    job.posting ||
+    job.addressing ||
+    job.pendingAddress ||
+    job.checksFixing ||
+    job.branchUpdating
+  )
+
+/**
+ * The PRs the bridge has finished working on since the last check. Work
+ * that changes nothing on GitHub, such as a check that posts nothing, leaves
+ * a PR's change mark as it was, but what a refresh held back while it ran,
+ * such as a follow-up check or auto-fix, may be due now.
+ * @param {import('./types.js').PullRequest[]} prs - The tracked PRs
+ * @returns {Set<string>} Their URLs
+ */
+function finishedLocalWork(prs) {
+  const busy = new Set(
+    jobs
+      .list()
+      .filter(isBusy)
+      .map((job) => job.pr.url)
+  )
+  const finished = new Set(
+    prs
+      .map(({ url }) => url)
+      .filter((url) => busyLastCheck.has(url) && !busy.has(url))
+  )
+  busyLastCheck = busy
+  return finished
 }
 
 // Messages already marked ✅, or had it taken off, since the bridge started.
@@ -1461,8 +1556,12 @@ await startWebServer({
   onSkipFollowUp: skipFollowUp,
   onAddress: ({ id }) => ownPullRequests.queueAddress({ id }),
   settings,
-  onSettingsChange: (changed) =>
-    writeSettings({ file: config.settingsFile, settings: changed }),
+  onSettingsChange: (changed) => {
+    // A setting such as auto-fix changes what a refresh does with PRs that
+    // haven't changed, so the next check reads them all.
+    lastFullRefresh = 0
+    return writeSettings({ file: config.settingsFile, settings: changed })
+  },
   recentTokens: () =>
     tokensInWindow({
       file: config.usageFile,
@@ -1471,6 +1570,14 @@ await startWebServer({
   tokenWindowHours: config.usageWindowMs / (60 * 60 * 1000),
   insightsPageFile: INSIGHTS_PAGE_FILE,
   insightsReport: currentInsightsReport,
+  pullRequestTimings: createPullRequestTimings({
+    owner: config.githubOwner,
+    // Waits while the bridge's checks would soon have to.
+    pointsLow: () =>
+      latestRateLimit && latestRateLimit.remaining < config.refreshPointsReserve
+        ? latestRateLimit.resetAt
+        : undefined
+  }),
   rulesAnalysis: createRulesAnalyser({ enqueue, logger: app.logger }),
   isLoading: () => loading,
   logger: app.logger
@@ -1535,18 +1642,28 @@ const refresh = () =>
  * Checks GitHub again and again, each check starting once the last has
  * finished, paced to stay within the share of GitHub's hourly query points
  * set aside for it.
+ * @param {number} [lastDelay] - How long it waited before this check
  */
 async function keepRefreshing(lastDelay) {
   const { rateLimit, failed } = await refresh()
+  const now = Date.now()
+  if (rateLimit) {
+    latestRateLimit = rateLimit
+    refreshSpend.push({ at: now, cost: rateLimit.cost })
+  }
+  while (refreshSpend.length && now - refreshSpend[0].at >= 60 * 60 * 1000) {
+    refreshSpend.shift()
+  }
   const delay = nextCheckDelay({
     rateLimit,
+    spent: refreshSpend,
     failed,
     lastDelay,
     minMs: config.refreshMinMs,
     maxMs: config.refreshMaxMs,
     budgetPerHour: config.refreshPointsPerHour,
     reserve: config.refreshPointsReserve,
-    now: Date.now()
+    now
   })
   setTimeout(() => keepRefreshing(delay), delay).unref()
 }

@@ -68,15 +68,138 @@ function failureOf({
   })
 }
 
+/** gh calls running at once, at most: GitHub's abuse limits trip on bursts. */
+const GITHUB_CALLS_AT_ONCE = 3
+
+/** How long gh calls pause after GitHub says a rate limit is exceeded, doubling each time it says so again, up to MAX_PAUSE_MS. */
+const FIRST_PAUSE_MS = 60 * 1000
+const MAX_PAUSE_MS = 10 * 60 * 1000
+
+/** How long a gh call may run unless it says otherwise, so a stalled one doesn't hold a place for long. */
+const GITHUB_CALL_TIMEOUT_MS = 2 * 60 * 1000
+
+/** What gh prints when GitHub refuses a call for a rate limit, hourly or abuse. */
+const RATE_LIMITED = /rate limit/i
+
+/** The longest a pause until GitHub's hourly reset can be, in case its reset time is wrong. */
+const MAX_RESET_WAIT_MS = 60 * 60 * 1000
+
+/**
+ * When GitHub's hourly GraphQL allowance resets, if it's used up: read from
+ * the headers of one small query, which GitHub sends even when it refuses
+ * it. GitHub's rate_limit endpoint doesn't always match what it enforces.
+ * @returns {Promise<number | undefined>} When it resets (ms since 1970), or undefined if it isn't used up or can't be read
+ */
+async function readGraphqlReset() {
+  const output = await runProcess({
+    command: 'gh',
+    args: ['api', 'graphql', '-i', '-f', 'query={ viewer { login } }'],
+    timeoutMs: 30 * 1000
+  }).catch((error) => error.stdout ?? '')
+  const header = (name) =>
+    new RegExp(`^${name}: *(\\d+)`, 'im').exec(output)?.[1]
+  return header('X-Ratelimit-Remaining') === '0' && header('X-Ratelimit-Reset')
+    ? Number(header('X-Ratelimit-Reset')) * 1000
+    : undefined
+}
+
+/**
+ * Keeps the bridge's gh calls within GitHub's limits: at most
+ * GITHUB_CALLS_AT_ONCE at a time, the rest waiting their turn, so a burst
+ * such as the startup scan never trips GitHub's abuse limits. Once GitHub
+ * refuses a call for a rate limit, every call fails straight away, without
+ * asking GitHub, until a pause has passed, as calls made while GitHub is
+ * limiting extend its block: until the hourly allowance resets if it's used
+ * up, otherwise a minute, doubling each time GitHub refuses again.
+ * @param {{ now?: () => number, atOnce?: number, readReset?: () => Promise<number | undefined> }} [options] - The clock, how many calls may run at once, and how to read when the hourly allowance resets if it's used up
+ * @returns {{ through: <T>(call: () => Promise<T>) => Promise<T>, pausedUntil: () => number | undefined }} How to make a call through the gate, and until when calls are paused, if they are
+ */
+export function createGitHubGate({
+  now = Date.now,
+  atOnce = GITHUB_CALLS_AT_ONCE,
+  readReset = readGraphqlReset
+} = {}) {
+  const waiting = []
+  let running = 0
+  let pause = 0
+  let until = 0
+
+  const next = () => {
+    if (running < atOnce && waiting.length) {
+      running += 1
+      waiting.shift()()
+    }
+  }
+
+  const refused = async () => {
+    // Calls refused together count once: one longer pause, one look at the
+    // reset.
+    if (until > now()) return
+    pause = Math.min(MAX_PAUSE_MS, pause ? pause * 2 : FIRST_PAUSE_MS)
+    until = now() + pause
+    const resetAt = await readReset()
+    if (resetAt) {
+      until = Math.max(until, Math.min(resetAt, now() + MAX_RESET_WAIT_MS))
+    }
+  }
+
+  const through = async (call) => {
+    await new Promise((resolve) => {
+      waiting.push(resolve)
+      next()
+    })
+    try {
+      if (until > now()) {
+        throw Object.assign(
+          new Error(
+            `GitHub rate limit: gh calls are paused for ${Math.ceil((until - now()) / 1000)} s, as GitHub said a limit was exceeded`
+          ),
+          { stdout: '', stderr: '', reason: 'rate limited' }
+        )
+      }
+      const result = await call()
+      // Only a call made after the pause shows GitHub has lifted its block:
+      // one already under way when it began may still get through.
+      if (now() >= until) pause = 0
+      return result
+    } catch (error) {
+      if (error.reason !== 'rate limited' && RATE_LIMITED.test(error.message)) {
+        await refused()
+      }
+      throw error
+    } finally {
+      running -= 1
+      next()
+    }
+  }
+
+  return { through, pausedUntil: () => (until > now() ? until : undefined) }
+}
+
+const gitHubGate = createGitHubGate()
+
 /**
  * Runs a command without a shell and resolves with its stdout. Rejects with
  * the output's tail in the message if it exits non-zero or times out, the
  * whole of stdout and stderr on the error's stdout and stderr properties,
- * and why it failed on its reason property.
+ * and why it failed on its reason property. gh calls go through the GitHub
+ * gate (see createGitHubGate).
  * @param {RunOptions} command - What to run, and how
  * @returns {Promise<string>} stdout
  */
-export function run({
+export const run = (command) =>
+  command.command === 'gh'
+    ? gitHubGate.through(() =>
+        runProcess({ timeoutMs: GITHUB_CALL_TIMEOUT_MS, ...command })
+      )
+    : runProcess(command)
+
+/**
+ * Runs a command without a shell (see run).
+ * @param {RunOptions} command - What to run, and how
+ * @returns {Promise<string>} stdout
+ */
+function runProcess({
   command,
   args,
   cwd,

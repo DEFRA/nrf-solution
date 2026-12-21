@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { after, afterEach, before, describe, it, mock } from 'node:test'
 
 import { createJobStore } from '../src/jobs.js'
+import { PointsLow } from '../src/pr-timings.js'
 import { AnalysisRefused } from '../src/rules-apply.js'
 import {
   INSIGHTS_PAGE_FILE,
@@ -69,6 +70,8 @@ describe('startWebServer', () => {
   const onSettingsChange = mock.fn(async () => {})
   const report = { findings: 0, reviews: 0, codingReviews: 0 }
   const insightsReport = mock.fn(async () => report)
+  const timings = { from: '2026-06-23', points: [] }
+  const pullRequestTimings = mock.fn(async () => timings)
   const idleAnalysis = {
     status: 'idle',
     error: null,
@@ -123,6 +126,7 @@ describe('startWebServer', () => {
       onSettingsChange,
       insightsPageFile: INSIGHTS_PAGE_FILE,
       insightsReport,
+      pullRequestTimings,
       rulesAnalysis,
       recentTokens: async () => tokensUsedRecently,
       tokenWindowHours: tokenWindow,
@@ -218,6 +222,36 @@ describe('startWebServer', () => {
     const response = await authed({ path: '/api/insights' })
 
     assert.deepEqual(await response.json(), report)
+  })
+
+  it('sends how long PRs took', async () => {
+    const response = await authed({ path: '/api/pr-timings' })
+
+    assert.deepEqual(await response.json(), timings)
+  })
+
+  it("says when GitHub's query points are too low to read the PRs", async () => {
+    pullRequestTimings.mock.mockImplementationOnce(async () => {
+      throw new PointsLow('Try again after 12:48.')
+    })
+
+    const response = await authed({ path: '/api/pr-timings' })
+
+    assert.equal(response.status, 503)
+    assert.deepEqual(await response.json(), { error: 'Try again after 12:48.' })
+  })
+
+  it('says it could not read the PRs when GitHub fails', async () => {
+    pullRequestTimings.mock.mockImplementationOnce(async () => {
+      throw new Error('gh: rate limited')
+    })
+
+    const response = await authed({ path: '/api/pr-timings' })
+
+    assert.equal(response.status, 500)
+    assert.deepEqual(await response.json(), {
+      error: "Couldn't read the PRs from GitHub."
+    })
   })
 
   it('starts an analysis of the findings for rule changes, and sends where it stands', async () => {

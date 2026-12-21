@@ -159,7 +159,9 @@ export async function fetchServiceErrors({ pr, jobId, gh = run }) {
         SERVICE_LOGS_ARTIFACT,
         '-D',
         dir
-      ]
+      ],
+      // An artifact can take longer than a gh call usually may.
+      timeoutMs: 5 * 60 * 1000
     })
     return serviceErrorsOf(await readFile(join(dir, 'logs.txt'), 'utf8'))
   } catch {

@@ -58,15 +58,19 @@ export const config = {
   usageFile: join(cacheDir, 'usage.jsonl'),
   usageWindowMs: 5 * 60 * 60 * 1000,
   settingsFile: join(cacheDir, 'settings.json'),
-  // Open PRs' reviews, comments and state are read from GitHub in one query
-  // every 5 seconds, or less often if that would use more than
-  // refreshPointsPerHour of GitHub's 5,000 query points an hour (a query for
-  // 6 PRs costs about 3). If fewer than refreshPointsReserve are left, checks
-  // wait for the hour to reset, leaving the rest for reviews and your own gh.
+  // Every 5 seconds, a cheap check (1 point for up to 30 PRs) asks GitHub
+  // which tracked PRs have changed, and only those are read in full: their
+  // reviews, comments, threads and checks. Every fullRefreshMs, every PR is
+  // read in full anyway, in case the check misses a change. Checks slow
+  // down only if they've spent refreshPointsPerHour of GitHub's 5,000 query
+  // points in the last hour (5-second checks alone spend 720). If fewer than
+  // refreshPointsReserve are left, checks wait for the hour to reset, leaving
+  // the rest for reviews, the PR timings page and your own gh.
   refreshMinMs: 5 * 1000,
   // After failed checks, the wait doubles each time, up to this.
   refreshMaxMs: 5 * 60 * 1000,
-  refreshPointsPerHour: 2500,
+  fullRefreshMs: 2 * 60 * 1000,
+  refreshPointsPerHour: 1200,
   refreshPointsReserve: 1000,
   // Reviews, follow-up checks and rule proposals need the most judgement, so
   // they use the most capable model. "opus" always means the latest Opus.

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 
 import {
+  buildChangeQuery,
   buildQuery,
+  fetchChangeMarks,
   fetchPullRequests,
   nextCheckDelay,
   toSnapshot
@@ -225,6 +227,64 @@ describe('fetchPullRequests', () => {
   })
 })
 
+describe('fetchChangeMarks', () => {
+  const answer = ({ updatedAt, conclusion }) =>
+    JSON.stringify({
+      data: {
+        pr0: {
+          pullRequest: {
+            updatedAt,
+            state: 'OPEN',
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    statusCheckRollup: {
+                      contexts: { nodes: [{ status: 'COMPLETED', conclusion }] }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        rateLimit: { cost: 1, remaining: 4000, resetAt: '2026-12-16T13:00:00Z' }
+      }
+    })
+
+  it('reads a cheap mark for each PR, which changes when a check finishes without the PR changing', async () => {
+    const markOf = async (conclusion) => {
+      const run = mock.fn(async () =>
+        answer({ updatedAt: refreshedAt, conclusion })
+      )
+      const { marks, rateLimit } = await fetchChangeMarks({
+        prs: [pullRequest],
+        run
+      })
+      assert.equal(rateLimit.cost, 1)
+      return marks.get(pullRequest.url)
+    }
+
+    assert.notEqual(await markOf('SUCCESS'), await markOf('FAILURE'))
+  })
+
+  it('gives no mark for a PR GitHub can no longer find', async () => {
+    const run = mock.fn(async () =>
+      JSON.stringify({ data: { pr0: { pullRequest: null } } })
+    )
+
+    const { marks } = await fetchChangeMarks({ prs: [pullRequest], run })
+
+    assert.equal(marks.size, 0)
+  })
+
+  it('asks only for fields with no review comments or bodies in them, to stay cheap', () => {
+    const query = buildChangeQuery([pullRequest])
+
+    assert.doesNotMatch(query, /comments|body|reviews\(/)
+  })
+})
+
 describe('nextCheckDelay', () => {
   const now = Date.parse(refreshedAt)
   const pacing = {
@@ -240,23 +300,35 @@ describe('nextCheckDelay', () => {
     resetAt: '2026-12-16T12:20:00Z'
   })
 
-  it('checks every 5 seconds when that fits the budget', () => {
+  const minutesAgo = (minutes) => now - minutes * 60 * 1000
+
+  it('checks every 5 seconds while the last hour fits the budget, even after a costly check', () => {
     assert.equal(
       nextCheckDelay({
         ...pacing,
-        rateLimit: rateLimit({ cost: 3, remaining: 4000 })
+        rateLimit: rateLimit({ cost: 25, remaining: 4000 }),
+        spent: [
+          { at: minutesAgo(30), cost: 2000 },
+          { at: now, cost: 25 }
+        ]
       }),
       5000
     )
   })
 
-  it('slows down when checks cost more', () => {
+  it('waits until enough of the last hour is an hour old once it has spent the budget', () => {
     assert.equal(
       nextCheckDelay({
         ...pacing,
-        rateLimit: rateLimit({ cost: 25, remaining: 4000 })
+        rateLimit: rateLimit({ cost: 3, remaining: 4000 }),
+        spent: [
+          { at: minutesAgo(70), cost: 1000 },
+          { at: minutesAgo(50), cost: 1500 },
+          { at: minutesAgo(40), cost: 1000 },
+          { at: now, cost: 3 }
+        ]
       }),
-      36_000
+      10 * 60 * 1000
     )
   })
 

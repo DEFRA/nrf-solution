@@ -65,7 +65,7 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  */
 
 /** Starts every inline comment and reply the agent posts. */
-const AGENT_MARK = '🤖'
+export const AGENT_MARK = '🤖'
 
 /**
  * Each reviewer's latest review of a PR, leaving out the PR's author, bots and
