@@ -67,6 +67,7 @@ describe('startWebServer', () => {
   const onRecheck = mock.fn(() => {})
   const onSkipFollowUp = mock.fn(async () => {})
   const onAddress = mock.fn(() => {})
+  const onStartAgain = mock.fn(() => {})
   const onSettingsChange = mock.fn(async () => {})
   const report = { findings: 0, reviews: 0, codingReviews: 0 }
   const insightsReport = mock.fn(async () => report)
@@ -122,6 +123,7 @@ describe('startWebServer', () => {
       onRecheck,
       onSkipFollowUp,
       onAddress,
+      onStartAgain,
       settings,
       onSettingsChange,
       insightsPageFile: INSIGHTS_PAGE_FILE,
@@ -620,6 +622,78 @@ describe('startWebServer', () => {
 
     assert.equal(response.status, 200)
     assert.deepEqual(onAddress.mock.calls[0].arguments[0], { id: job.id })
+  })
+
+  describe("once the bridge's own run stopped part way", () => {
+    const stoppedPartWay = (interrupted) =>
+      store.update({
+        id: job.id,
+        status: 'yours',
+        addressing: undefined,
+        pendingAddress: undefined,
+        stuckWorktree: {
+          name: 'w',
+          reason: 'r',
+          task: interrupted,
+          interrupted,
+          canResume: interrupted === 'address comments'
+        }
+      })
+
+    afterEach(() => {
+      store.update({ id: job.id, stuckWorktree: undefined })
+    })
+
+    it('passes Carry on to addressing comments, to carry on from its changes', async () => {
+      stoppedPartWay('address comments')
+
+      const response = await authed({
+        path: `/api/jobs/${job.id}/carry-on`,
+        method: 'POST'
+      })
+
+      assert.equal(response.status, 200)
+      assert.deepEqual(onAddress.mock.calls.at(-1).arguments[0], {
+        id: job.id,
+        resume: true
+      })
+    })
+
+    it('passes Start again on', async () => {
+      stoppedPartWay('fix failed checks')
+
+      const response = await authed({
+        path: `/api/jobs/${job.id}/start-again`,
+        method: 'POST'
+      })
+
+      assert.equal(response.status, 200)
+      assert.deepEqual(onStartAgain.mock.calls.at(-1).arguments[0], {
+        id: job.id
+      })
+    })
+
+    it('refuses Carry on for a run that was fixing checks', async () => {
+      stoppedPartWay('fix failed checks')
+
+      const response = await authed({
+        path: `/api/jobs/${job.id}/carry-on`,
+        method: 'POST'
+      })
+
+      assert.equal(response.status, 409)
+    })
+
+    it('refuses Start again with no run that stopped part way', async () => {
+      store.update({ id: job.id, status: 'yours', addressing: undefined })
+
+      const response = await authed({
+        path: `/api/jobs/${job.id}/start-again`,
+        method: 'POST'
+      })
+
+      assert.equal(response.status, 409)
+    })
   })
 
   it("refuses Address comments on someone else's PR", async () => {

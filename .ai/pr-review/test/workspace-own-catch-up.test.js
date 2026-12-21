@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { config } from '../src/config.js'
-import { pushBranch, removeOwnWorktree } from '../src/workspace.js'
+import { finishRun, pushBranch, removeOwnWorktree } from '../src/workspace.js'
 import { conflictFile, frontendPath } from './fixtures.js'
 import { git } from './git.js'
 import {
@@ -37,6 +37,7 @@ describe('checkOutBranch on your own PRs: catching up with GitHub, and removeOwn
 
   it('leaves a worktree with uncommitted changes for you', async () => {
     const { path } = await checkOutOwn()
+    await finishRun({ pr: ownPr, repoPath: frontendPath })
     writeFileSync(join(path, conflictFile), 'unfinished\n')
 
     await assert.rejects(checkOutOwn(), needsYou(/uncommitted/))

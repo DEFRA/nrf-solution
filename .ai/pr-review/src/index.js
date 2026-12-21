@@ -72,6 +72,7 @@ import { readLastSeen, scanStart, writeLastSeen } from './last-seen.js'
 import {
   checkOutMain,
   checkOutPullRequests,
+  clearIdleRunMarks,
   createRepoLocator,
   ensureWorkspace,
   removeOwnWorktree
@@ -133,6 +134,7 @@ app.use(onlyAllowedChannel(app.logger))
 
 const slack = createChannelClient({ client: app.client, logger: app.logger })
 const repoPaths = await ensureWorkspace()
+await clearIdleRunMarks()
 /** How often to look on GitHub for PRs to track that Slack didn't show. */
 const TRACK_FROM_GITHUB_MS = 15 * 60 * 1000
 // Where each PR's repo lives in the workspace, cloning any repo that isn't an
@@ -1568,7 +1570,8 @@ await startWebServer({
   },
   onRecheck: queueRecheck,
   onSkipFollowUp: skipFollowUp,
-  onAddress: ({ id }) => ownPullRequests.queueAddress({ id }),
+  onAddress: ({ id, resume }) => ownPullRequests.queueAddress({ id, resume }),
+  onStartAgain: ({ id }) => ownPullRequests.startAgain({ id }),
   settings,
   onSettingsChange: (changed) => {
     // A setting such as auto-fix changes what a refresh does with PRs that

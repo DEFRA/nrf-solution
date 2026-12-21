@@ -16,9 +16,18 @@ export const ownPr = { ...pullRequest, number: 675 }
 export const ownBranch = 'feature'
 export const ownWorktree = `.worktrees/${frontendPath}-${ownPr.number}`
 
-/** @returns {ReturnType<typeof checkOutBranch>} The PR checked out in its worktree */
-export const checkOutOwn = () =>
-  checkOutBranch({ pr: ownPr, repoPath: frontendPath, branch: ownBranch })
+/**
+ * @param {{ resume?: boolean }} [options] - Whether to carry on from a cut-off run's changes
+ * @returns {ReturnType<typeof checkOutBranch>} The PR checked out in its worktree, to address comments
+ */
+export const checkOutOwn = ({ resume } = {}) =>
+  checkOutBranch({
+    pr: ownPr,
+    repoPath: frontendPath,
+    branch: ownBranch,
+    task: 'address comments',
+    resume
+  })
 
 /**
  * @param {RegExp} reason - What the error should say is wrong

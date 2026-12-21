@@ -372,10 +372,17 @@ export function addressTools({ path, url }) {
  */
 
 /**
+ * @param {string} path - Where the PR is checked out
+ * @returns {string} Added to the address prompt when an earlier run stopped part way, leaving its changes
+ */
+const resumedNote = (path) => `
+An earlier run addressing these comments stopped part way, before committing. Its changes are still uncommitted in the checkout: see them with \`git -C ${path} status\` and \`git -C ${path} diff\`. Carry on from them: keep what's right, finish what's missing, undo anything that doesn't belong, then run the checks and commit as below.`
+
+/**
  * Addresses the unanswered comments on one of your PRs, checked out on its
  * branch: changes and commits the code (but doesn't push), and drafts a reply
  * for each thread and each point of feedback outside threads.
- * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, threads: import('./threads.js').AgentThread[], reviews?: import('./github-reviews.js').Feedback[], onStep?: import('./analysis-progress.js').OnStep }} address - The PR, where it's checked out, its branch and commit, the threads and feedback (review summaries and conversation comments) to address, and what to call with each step it takes
+ * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, threads: import('./threads.js').AgentThread[], reviews?: import('./github-reviews.js').Feedback[], resumed?: boolean, onStep?: import('./analysis-progress.js').OnStep }} address - The PR, where it's checked out, its branch and commit, the threads and feedback (review summaries and conversation comments) to address, whether an earlier run's uncommitted changes are there to carry on from, and what to call with each step it takes
  * @returns {Promise<AddressResult>} What was done
  */
 export async function addressComments({
@@ -385,6 +392,7 @@ export async function addressComments({
   headSha,
   threads,
   reviews = [],
+  resumed = false,
   onStep
 }) {
   const prompt = await loadPrompt({
@@ -395,6 +403,7 @@ export async function addressComments({
       path,
       branch,
       sha: headSha,
+      resumed: resumed ? resumedNote(path) : '',
       threads: describeThreads(threads),
       reviews: describeReviews(reviews)
     }

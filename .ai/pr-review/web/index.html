@@ -1178,16 +1178,27 @@
           ])
         }
         // Names the worktree, so you (or a coding agent) can switch to it.
-        if (job.stuckWorktree) {
+        // A run of the bridge's own that stopped part way (restarted, say)
+        // offers Carry on or Start again instead.
+        if (job.stuckWorktree?.interrupted) {
+          const { canResume, reason, name } = job.stuckWorktree
+          const choice = canResume
+            ? 'Carry on from them, or start again'
+            : 'Start again'
+          lines.push([
+            'blocker',
+            `${reason[0].toUpperCase()}${reason.slice(1)}, in worktree ${name}. ${choice}, setting them aside in a git stash.`
+          ])
+        } else if (job.stuckWorktree) {
           const { task, reason, name } = job.stuckWorktree
           lines.push([
             'blocker',
             `Couldn't ${task}: ${reason}. Needs you in worktree ${name}`
           ])
-          // Often the only record of why Claude didn't commit.
-          if (job.stuckWorktree.summary) {
-            lines.push(['muted', `Claude said: ${job.stuckWorktree.summary}`])
-          }
+        }
+        // Often the only record of why Claude didn't commit.
+        if (job.stuckWorktree?.summary) {
+          lines.push(['muted', `Claude said: ${job.stuckWorktree.summary}`])
         }
         lines.push(...dependsOnClashLines(job))
         if (job.setAside) {
@@ -1303,7 +1314,34 @@
       }
 
       // Address comments, or Post replies if posting them failed part-way.
+      // Once the bridge's own run stopped part way leaving changes, carry on
+      // from them (addressing comments only) or start again.
       const ownButtons = (job) => {
+        const isBusy =
+          job.addressing ||
+          job.pendingAddress ||
+          job.checksFixing ||
+          job.branchUpdating
+        if (job.stuckWorktree?.interrupted && !isBusy) {
+          return [
+            ...(job.stuckWorktree.canResume
+              ? [
+                  agentButton({
+                    job,
+                    text: 'Carry on',
+                    busyText: 'Addressing…',
+                    path: 'carry-on'
+                  })
+                ]
+              : []),
+            agentButton({
+              job,
+              text: 'Start again',
+              busyText: 'Starting again…',
+              path: 'start-again'
+            })
+          ]
+        }
         if (job.pendingAddress) {
           return [
             agentButton({
