@@ -1,6 +1,11 @@
 import { AGENT_MARK } from './github-reviews.js'
 import { localDateOf } from './insights.js'
 import { run as runCommand } from './run.js'
+import {
+  readBankHolidays,
+  WORKING_DAY,
+  workingHoursOf
+} from './working-hours.js'
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
@@ -10,6 +15,7 @@ const DAY_MS = 24 * HOUR_MS
  * are worked out from one read of the longest.
  */
 export const TIMING_PERIODS = {
+  sixMonths: { days: 182, bucket: 'week' },
   threeMonths: { days: 91, bucket: 'week' },
   month: { days: 30, bucket: 'day' }
 }
@@ -21,8 +27,8 @@ const READ_DAYS = Math.max(
 
 /**
  * How long the timings are kept before they're read from GitHub again.
- * Reading 3 months takes about 20 searches of a point or so each, which
- * share GitHub's hourly query points with the bridge's checks.
+ * Reading 6 months takes about a minute and 20 or so query points, which
+ * share GitHub's hourly points with the bridge's checks.
  */
 export const TIMINGS_FRESH_MS = 60 * 60 * 1000
 
@@ -51,7 +57,7 @@ const PULL_REQUESTS_QUERY = `query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        createdAt mergedAt isDraft
+        createdAt mergedAt isDraft additions deletions
         author { login __typename }
         timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], first: 1) { nodes { ... on ReadyForReviewEvent { createdAt } } }
         reviews(first: 100) { nodes { author { login __typename } state submittedAt body } }
@@ -70,6 +76,8 @@ const PULL_REQUESTS_QUERY = `query($q: String!, $after: String) {
  * @property {string} createdAt - When it was opened (ISO)
  * @property {string | null} mergedAt - When it was merged (ISO)
  * @property {boolean} isDraft - Whether it's a draft now
+ * @property {number} additions - Lines it adds
+ * @property {number} deletions - Lines it removes
  * @property {import('./github-batch.js').GraphqlAuthor} author - Who opened it
  * @property {{ nodes: Array<{ createdAt?: string }> }} timelineItems - When it was first marked ready for review
  * @property {{ nodes: Array<{ author: import('./github-batch.js').GraphqlAuthor, state: string, submittedAt: string | null, body: string }> }} reviews - Its first 100 reviews: AI reviewers' replies in threads count as reviews, so a busy PR can have dozens
@@ -80,21 +88,26 @@ const PULL_REQUESTS_QUERY = `query($q: String!, $after: String) {
  * person other than its author, and was merged. Bots' and AI reviewers'
  * reviews don't count.
  * @typedef {object} PullRequestTiming
- * @property {string} openedAt - When it was opened (ISO)
  * @property {string | null} readyAt - When it was first ready for review: when it was opened unless it started as a draft, or null if it's still one
  * @property {string | null} firstReviewAt - Its first review by a person (ISO)
  * @property {string | null} approvedAt - Its first approval by a person (ISO)
  * @property {string | null} mergedAt - When it was merged (ISO)
+ * @property {number} linesChanged - Lines it adds and removes
  */
 
 /**
- * @typedef {'firstReview' | 'approval' | 'open'} TimingMetric - Ready for review to first review, ready for review to approval, or opened to merged
+ * @typedef {'firstReview' | 'approval' | 'merge'} TimingMetric - Ready for review to first review, to approval, or to merged: all from the same start, so a PR's steps never cross
+ */
+
+/**
+ * @typedef {{ count: number, linesChanged: number }} MergedWork - How many PRs merged, and the lines they added and removed between them
  */
 
 /**
  * @typedef {object} TimingPoint
  * @property {string} date - The day, or the Monday of the week (YYYY-MM-DD)
  * @property {Record<TimingMetric, MedianTime>} metrics - Each step's median
+ * @property {MergedWork} merged - The PRs merged that day or week
  */
 
 /**
@@ -103,12 +116,18 @@ const PULL_REQUESTS_QUERY = `query($q: String!, $after: String) {
  * @property {string} from - The first day counted (YYYY-MM-DD)
  * @property {TimingPoint[]} points - One per day or week in the period, oldest first, including ones with nothing measured
  * @property {Record<TimingMetric, MedianTime & { slowestHours: number | null }>} summary - Over the whole period: each step's median, and the slowest tenth's threshold (90th percentile)
+ * @property {MergedWork} merged - The PRs merged over the whole period
+ */
+
+/**
+ * @typedef {(span: { start: string, end: string }) => number} HoursBetween - The hours between two times (ISO) that count, 0 if the end is first
  */
 
 /**
  * @typedef {object} PullRequestTimings
  * @property {Record<keyof typeof TIMING_PERIODS, PeriodTimings>} periods - Each period's timings
  * @property {string[]} repos - The repos read
+ * @property {number} workingDayHours - The hours in a working day, to give long times in working days
  */
 
 /**
@@ -157,31 +176,26 @@ export function toTiming(node) {
   })
   const readyEvent = node.timelineItems.nodes[0]?.createdAt
   return {
-    openedAt: node.createdAt,
     readyAt: readyEvent ?? (node.isDraft ? null : node.createdAt),
     firstReviewAt: reviews[0]?.submittedAt ?? null,
     approvedAt:
       reviews.find(({ state }) => state === 'APPROVED')?.submittedAt ?? null,
-    mergedAt: node.mergedAt
+    mergedAt: node.mergedAt,
+    linesChanged: node.additions + node.deletions
   }
 }
 
 /**
  * Each metric's measurement for a PR: when it ended, and how long it took.
  * A review before the PR was ready counts as no wait.
- * @param {PullRequestTiming} timing - A PR's timing
+ * @param {{ timing: PullRequestTiming, span: HoursBetween }} input - A PR's timing, and how to count the hours between two times
  * @returns {Array<{ metric: TimingMetric, endedAt: string, hours: number }>} What could be measured
  */
 const measurementsOf = ({
-  openedAt,
-  readyAt,
-  firstReviewAt,
-  approvedAt,
-  mergedAt
-}) => {
-  const span = ({ start, end }) =>
-    Math.max(0, Date.parse(end) - Date.parse(start)) / HOUR_MS
-  return [
+  timing: { readyAt, firstReviewAt, approvedAt, mergedAt },
+  span
+}) =>
+  [
     readyAt &&
       firstReviewAt && {
         metric: 'firstReview',
@@ -194,13 +208,13 @@ const measurementsOf = ({
         endedAt: approvedAt,
         hours: span({ start: readyAt, end: approvedAt })
       },
-    mergedAt && {
-      metric: 'open',
-      endedAt: mergedAt,
-      hours: span({ start: openedAt, end: mergedAt })
-    }
+    readyAt &&
+      mergedAt && {
+        metric: 'merge',
+        endedAt: mergedAt,
+        hours: span({ start: readyAt, end: mergedAt })
+      }
   ].filter(Boolean)
-}
 
 /**
  * @param {{ sorted: number[], share: number }} quantile - Values, smallest first, and the share below the one wanted
@@ -255,7 +269,7 @@ const bucketsOf = ({ from, now, bucket }) => {
 const METRICS = /** @type {TimingMetric[]} */ ([
   'firstReview',
   'approval',
-  'open'
+  'merge'
 ])
 
 /**
@@ -279,23 +293,30 @@ const hoursOf = ({ measured, metric }) =>
     .toSorted((a, b) => a - b)
 
 /**
- * How long PRs waited for their first review and approval, and how long
- * they were open, by day or week over a period. Each measurement counts on
- * the day it ended: a first review on the day it was given, time open on the
- * day the PR merged. PRs closed without merging only count for their reviews.
- * @param {{ timings: PullRequestTiming[], now: Date, period: keyof typeof TIMING_PERIODS }} input - Every PR's timing, now, and the period
+ * How long PRs waited, from when they were ready for review, for their
+ * first review, approval and merge, by day or week over a period. Each
+ * measurement counts on the day it ended: a first review on the day it was
+ * given, time to merge on the day the PR merged. PRs closed without merging only count for their reviews.
+ * Each day or week also counts the PRs merged in it, and their lines changed.
+ * @param {{ timings: PullRequestTiming[], now: Date, period: keyof typeof TIMING_PERIODS, hoursBetween: HoursBetween }} input - Every PR's timing, now, the period, and how to count the hours between two times, such as working hours only
  * @returns {PeriodTimings} The period's timings
  */
-export function summariseTimings({ timings, now, period }) {
+export function summariseTimings({ timings, now, period, hoursBetween }) {
   const { days, bucket } = TIMING_PERIODS[period]
   const from = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   from.setDate(from.getDate() - (days - 1))
   const measured = timings
-    .flatMap(measurementsOf)
+    .flatMap((timing) => measurementsOf({ timing, span: hoursBetween }))
     .filter(({ endedAt }) => Date.parse(endedAt) >= from.getTime())
   const bucketOf = (iso) =>
     localDateOf(bucket === 'week' ? mondayOf(new Date(iso)) : new Date(iso))
   const byBucket = Map.groupBy(measured, ({ endedAt }) => bucketOf(endedAt))
+  const merged = timings.filter(
+    ({ mergedAt }) => mergedAt && Date.parse(mergedAt) >= from.getTime()
+  )
+  const mergedByBucket = Map.groupBy(merged, ({ mergedAt }) =>
+    bucketOf(mergedAt)
+  )
   const points = bucketsOf({ from, now, bucket }).map((date) => ({
     date,
     metrics: perMetric((metric) => {
@@ -304,7 +325,8 @@ export function summariseTimings({ timings, now, period }) {
         count: sorted.length,
         medianHours: quantileOf({ sorted, share: 0.5 })
       }
-    })
+    }),
+    merged: mergedWorkOf(mergedByBucket.get(date) ?? [])
   }))
   const summary = perMetric((metric) => {
     const sorted = hoursOf({ measured, metric })
@@ -314,8 +336,23 @@ export function summariseTimings({ timings, now, period }) {
       slowestHours: quantileOf({ sorted, share: 0.9 })
     }
   })
-  return { bucket, from: localDateOf(from), points, summary }
+  return {
+    bucket,
+    from: localDateOf(from),
+    points,
+    summary,
+    merged: mergedWorkOf(merged)
+  }
 }
+
+/**
+ * @param {PullRequestTiming[]} timings - Some merged PRs
+ * @returns {MergedWork} How many there are, and their lines changed
+ */
+const mergedWorkOf = (timings) => ({
+  count: timings.length,
+  linesChanged: timings.reduce((sum, { linesChanged }) => sum + linesChanged, 0)
+})
 
 /**
  * Runs a GraphQL query with gh.
@@ -377,7 +414,8 @@ async function updatedPullRequests({ owner, repo, since, run }) {
  * read, the timings are given straight away, and read again in the
  * background once they're TIMINGS_FRESH_MS old, unless GitHub's points are
  * low, so only the first read is waited for.
- * @param {{ owner: string, isStarted?: () => boolean, pointsLow?: () => string | undefined, logger?: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand, now?: () => Date }} options - The repos' owner, whether the bridge has finished starting (no read starts before, so it doesn't add to startup's own GitHub calls), when GitHub's points reset if they're low (otherwise undefined), where to say a read in the background failed, how to run gh, and the clock
+ * Times are in working hours: see workingHoursOf.
+ * @param {{ owner: string, isStarted?: () => boolean, pointsLow?: () => string | undefined, logger?: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand, readHolidays?: () => Promise<Set<string>>, now?: () => Date }} options - The repos' owner, whether the bridge has finished starting (no read starts before, so it doesn't add to startup's own GitHub calls), when GitHub's points reset if they're low (otherwise undefined), where to say a read in the background failed, how to run gh, how to read the bank holidays, and the clock
  * @returns {() => Promise<PullRequestTimings>} Gives the timings; fails with TimingsWaiting if none have been read and none can be yet, or with why a read just failed
  */
 export function createPullRequestTimings({
@@ -386,6 +424,7 @@ export function createPullRequestTimings({
   pointsLow = () => undefined,
   logger = console,
   run = runCommand,
+  readHolidays = readBankHolidays,
   now = () => new Date()
 }) {
   // The last timings read, and when; the read under way, if one is; and
@@ -394,8 +433,24 @@ export function createPullRequestTimings({
   let reading
   let failedAt
 
+  // The bank holidays, once read: GOV.UK's list covers a year or so ahead,
+  // so it's read again only after it couldn't be. Without it, only weekends
+  // are left out, which is still closer than counting every hour.
+  let holidays
+  const holidaysOrNone = async () => {
+    holidays ??= await readHolidays().catch((error) => {
+      logger.warn(
+        `Couldn't read the bank holidays from GOV.UK, so PR timings leave out weekends only: ${error.message}`
+      )
+      return undefined
+    })
+    return holidays
+  }
+
   const read = async () => {
     const today = now()
+    const known = await holidaysOrNone()
+    const hoursBetween = workingHoursOf(known ?? new Set())
     const since = new Date(today.getTime() - READ_DAYS * DAY_MS)
     const repos = await nrfRepos({ owner, run })
     const nodes = []
@@ -416,10 +471,14 @@ export function createPullRequestTimings({
     const periods = Object.fromEntries(
       Object.keys(TIMING_PERIODS).map((period) => [
         period,
-        summariseTimings({ timings, now: today, period })
+        summariseTimings({ timings, now: today, period, hoursBetween })
       ])
     )
-    return { periods, repos }
+    return {
+      periods,
+      repos,
+      workingDayHours: WORKING_DAY.end - WORKING_DAY.start
+    }
   }
 
   const readAgain = () => {

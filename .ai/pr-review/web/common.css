@@ -12,6 +12,9 @@
   --lilac: #a99cff;
   /* GitHub's green (#008531), muted, for the page heading and favicon */
   --sage: #74b48b;
+  /* The heading's green, as it shows on the page: buttons that act, with
+     black text */
+  --cta: color-mix(in srgb, var(--sage) 85%, var(--page));
   --good: #4ade80;
   --warn: #fbbf24;
   --bad: #f87171;
@@ -112,13 +115,13 @@ button:hover:not(:disabled) {
   border-color: var(--muted);
 }
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--cta);
+  border-color: var(--cta);
+  color: #000;
 }
 button.primary:hover:not(:disabled) {
   filter: brightness(1.1);
-  border-color: var(--accent);
+  border-color: var(--cta);
 }
 button:disabled {
   opacity: 0.6;

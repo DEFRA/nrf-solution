@@ -7,22 +7,8 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
     <link rel="stylesheet" href="/common.css" />
     <style>
-      /* The heading's green, as it shows on the page, with black text. */
-      :root {
-        --heading-green: color-mix(in srgb, var(--sage) 85%, var(--page));
-      }
-      #analyse,
-      #analyse:hover:not(:disabled),
-      #analyse-continue,
-      #analyse-continue:hover:not(:disabled),
-      #apply,
-      #apply:hover:not(:disabled) {
-        background: var(--heading-green);
-        border-color: var(--heading-green);
-        color: #000;
-      }
       .analyse-warning {
-        border-left-color: var(--heading-green);
+        border-left-color: var(--cta);
       }
       .analysis-actions {
         display: flex;
@@ -126,7 +112,7 @@
       <a href="/improve-rules" aria-current="page"
         >Improve rules &amp; skills</a
       >
-      <a href="/pr-timings">PR timings</a>
+      <a href="/pr-timings">PR stats</a>
     </nav>
 
     <section aria-label="Rule recommendations">
