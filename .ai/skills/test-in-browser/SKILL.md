@@ -14,11 +14,9 @@ allowed-tools: Bash, Read, playwright_browser_navigate, playwright_browser_navig
 ## Project context
 
 - **Framework:** Hapi.js with Nunjucks templates
-- **Cookies:** HttpOnly — cannot be inspected via JS
-- **CSRF:** All form POSTs are CSRF-protected — never POST via `fetch`
 - **Jira:** `https://eaflood.atlassian.net/browse/<ticket>`
-- **Browser:** Use only the Playwright MCP tools (`mcp__playwright__browser_navigate`, `mcp__playwright__browser_snapshot`, `mcp__playwright__browser_evaluate`, `mcp__playwright__browser_run_code_unsafe`, `mcp__playwright__browser_close`, etc.). Never use Chrome DevTools MCP tools (`mcp__plugin_chrome-devtools-mcp_chrome-devtools__*`). If Playwright MCP tools are not available, stop immediately and report this to the user.
-- **Environment:** the target URL decides what extra setup is available or required. **Before Setup, read [references/environments.md](references/environments.md)** for the matching section:
+- **Browser:** follow [browser-rules.md](../references/browser-rules.md) (Playwright MCP only, HttpOnly cookies and CSRF, clearing cookies, moving through the journey as a user).
+- **Environment:** the target URL decides what extra setup is available or required. **Before Setup, read [browser-environments.md](../references/browser-environments.md)** for the matching section:
   - `localhost`: Docker logs, Postgres and the Notify API are available.
   - Any deployed environment (e.g. `*.cdp-int.defra.cloud`): a real-browser user agent is **required**, otherwise the bot filter returns 200 with an empty page and every scenario silently fails. Also covers signing in for signed-in scenarios and starting the request-to-use journey.
 
@@ -36,7 +34,7 @@ When you rely on code-derived knowledge, mark the row as "code-verified" in the 
 
 ## Setup
 
-For a deployed target, confirm the Playwright MCP server has a real-browser user agent before proceeding (see [references/environments.md](references/environments.md#bot-filter-and-user-agent)).
+For a deployed target, confirm the Playwright MCP server has a real-browser user agent before proceeding (see [browser-environments.md](../references/browser-environments.md#bot-filter-and-user-agent)).
 
 Do steps 1 and 2 **in parallel** — issue both calls in the same message so the browser is already loaded by the time Jira is read:
 
@@ -56,25 +54,11 @@ Output one short line before every tool call. Announce each scenario by title on
 
 ## Browser testing
 
-**Progress through the journey as a user would:** Whether you start from a seed script or click in manually, move between pages by clicking links and submitting forms, completing every step in order (including sign-in and any details pages). Never jump ahead by typing a later page's URL: the session then lacks answers a real user would have, and the resulting failures aren't valid. Use direct navigation only to start the journey or to reset state.
-
-**Clean state:** Use `mcp__playwright__browser_navigate` to reset state between scenarios. Don't try to clear HttpOnly cookies via JS — it won't work. Don't POST via `fetch` — CSRF will block it. Note any cookie-state limitations in the results table.
+**Journey and clean state:** follow [browser-rules.md](../references/browser-rules.md). Use `mcp__playwright__browser_navigate` to reset state between scenarios, and note any cookie-state limitations in the results table.
 
 **Signed-out scenarios:** If a scenario needs a signed-out user and you land on a signed-in page, there is a "Sign out" link in the header. Select it before testing the scenario.
 
-To fully clear all cookies (including HttpOnly/server-set ones), use Playwright's context API:
-
-```js
-// via mcp__playwright__browser_run_code_unsafe:
-;async (page) => {
-  await page.context().clearCookies()
-  return 'cookies cleared'
-}
-```
-
-**Assertions:** Prefer `mcp__playwright__browser_evaluate` — fast and precise. Only use `mcp__playwright__browser_snapshot` when you need to discover an unknown selector. Don't take screenshots.
-
-**Browser tool errors:** Retry once. If the retry fails, stop and wait for the user.
+**Assertions:** use `browser_evaluate`, and don't take screenshots. If a browser tool errors, retry once, then stop and wait for the user.
 
 ## Landing on a page that may not be built yet
 
