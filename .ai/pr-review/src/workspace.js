@@ -463,6 +463,72 @@ async function hasCommitsFromMain({ dir, range }) {
 }
 
 /**
+ * Whether a range's commits are only clean merges of main: every merge in it
+ * brings in main and is exactly what git makes merging its two parents
+ * without help, and every other commit is on main. Such as the bridge's own
+ * merge of main, cut off before its push by a restart. Bringing the PR up to
+ * date again redoes them exactly, so nothing is lost by dropping them. A
+ * merge with conflicts resolved, or changes of its own, or of anything but
+ * main, isn't one.
+ * @param {{ dir: string, range: string }} commits - The worktree, and the range
+ * @returns {Promise<boolean>} Whether they are
+ */
+async function isOnlyMergesOfMain({ dir, range }) {
+  const succeeds = (args) =>
+    git({ cwd: dir, args }).then(
+      () => true,
+      () => false
+    )
+  if (!(await succeeds(['rev-parse', '--verify', '--quiet', 'origin/main']))) {
+    return false
+  }
+  const others = await git({
+    cwd: dir,
+    args: ['rev-list', '--count', '--no-merges', range, '^origin/main']
+  })
+  if (Number(others.trim()) > 0) return false
+  const merges = (
+    await git({ cwd: dir, args: ['rev-list', '--merges', '--parents', range] })
+  )
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split(' '))
+  for (const [merge, ...parents] of merges) {
+    if (!(await isCleanMergeOfMain({ dir, merge, parents, succeeds }))) {
+      return false
+    }
+  }
+  return merges.length > 0
+}
+
+/**
+ * Whether a merge brings in main and is exactly what git makes merging its
+ * two parents without help (see isOnlyMergesOfMain).
+ * @param {{ dir: string, merge: string, parents: string[], succeeds: (args: string[]) => Promise<boolean> }} commit - The worktree, the merge, its parents, and how to tell whether a git command succeeds there
+ * @returns {Promise<boolean>} Whether it is
+ */
+async function isCleanMergeOfMain({ dir, merge, parents, succeeds }) {
+  if (parents.length !== 2) return false
+  if (
+    !(await succeeds([
+      'merge-base',
+      '--is-ancestor',
+      parents[1],
+      'origin/main'
+    ]))
+  ) {
+    return false
+  }
+  // Fails when the parents conflict: then the merge was resolved by hand.
+  const automatic = await git({
+    cwd: dir,
+    args: ['merge-tree', '--write-tree', ...parents]
+  }).catch(() => '')
+  const tree = await git({ cwd: dir, args: ['rev-parse', `${merge}^{tree}`] })
+  return automatic.trim() !== '' && automatic.trim() === tree.trim()
+}
+
+/**
  * @typedef {object} SetAside
  * @property {string} ref - Where the commits are kept, e.g. refs/pr-review/set-aside/frontend-679-db1d1d6
  * @property {number} commits - How many there were
@@ -479,13 +545,21 @@ const SET_ASIDE_REFS = 'refs/pr-review/set-aside'
  * in a way they clash with nearly always means the same change was made and
  * pushed elsewhere, so the job carries on from GitHub's branch rather than
  * getting stuck. Merge commits, which a rebase would flatten, and commits
- * from main are left for you.
+ * from main are left for you, except clean merges of main that git can
+ * redo exactly (see isOnlyMergesOfMain): those are kept under a ref and
+ * dropped.
  * @param {{ dir: string, branch: string, base: string, ahead: number, stuck: (reason: string) => WorktreeNeedsYou }} worktree - The worktree, its branch, where its own commits start and how many there are, and how to say it needs you
  * @returns {Promise<SetAside | undefined>} The commits set aside, if they were
  */
 async function rebaseOntoGitHub({ dir, branch, base, ahead, stuck }) {
   const commits = `${ahead} commit${ahead === 1 ? '' : 's'} not on GitHub`
   if (await countCommits({ dir, range: `${base}..HEAD`, merges: true })) {
+    if (await isOnlyMergesOfMain({ dir, range: `${base}..HEAD` })) {
+      // Such as the bridge's own merge of main, cut off before its push by
+      // a restart: bringing the PR up to date again redoes it.
+      await setAside({ dir, branch, commits: ahead })
+      return undefined
+    }
     throw stuck(
       `it has ${commits}, including a merge, so they can't be rebased`
     )

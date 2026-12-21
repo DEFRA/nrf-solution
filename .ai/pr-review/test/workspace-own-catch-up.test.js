@@ -159,6 +159,86 @@ describe('checkOutBranch on your own PRs: catching up with GitHub, and removeOwn
     git({ cwd: path, args: ['reset', '--hard', `origin/${ownBranch}`] })
   })
 
+  it('drops a merge of main not pushed, such as one a restart cut off, keeping it under a ref', async () => {
+    const { path } = await checkOutOwn()
+    git({ cwd: repos.pusher, args: ['checkout', 'main'] })
+    git({
+      cwd: repos.pusher,
+      args: ['commit', '--allow-empty', '-m', 'Newer main']
+    })
+    git({ cwd: repos.pusher, args: ['push', 'origin', 'main'] })
+    git({ cwd: repos.pusher, args: ['checkout', ownBranch] })
+    git({
+      cwd: path,
+      args: ['fetch', 'origin', 'main:refs/remotes/origin/main']
+    })
+    git({ cwd: path, args: ['merge', '--no-ff', '--no-edit', 'origin/main'] })
+    const merged = git({ cwd: path, args: ['rev-parse', 'HEAD'] })
+
+    const caughtUp = await checkOutOwn()
+
+    assert.equal(caughtUp.localCommits, 0)
+    assert.equal(caughtUp.headSha, caughtUp.githubSha)
+    assert.equal(caughtUp.setAside, undefined)
+    assert.match(
+      git({
+        cwd: path,
+        args: [
+          'for-each-ref',
+          '--format=%(objectname)',
+          'refs/pr-review/set-aside/'
+        ]
+      }),
+      new RegExp(merged)
+    )
+  })
+
+  it("leaves a merge not pushed for you when git can't redo it exactly: a change of its own, or a branch other than main", async () => {
+    const { path } = await checkOutOwn()
+    const pushToMain = (message) => {
+      git({ cwd: repos.pusher, args: ['checkout', 'main'] })
+      git({
+        cwd: repos.pusher,
+        args: ['commit', '--allow-empty', '-m', message]
+      })
+      git({ cwd: repos.pusher, args: ['push', 'origin', 'main'] })
+      git({ cwd: repos.pusher, args: ['checkout', ownBranch] })
+      git({
+        cwd: path,
+        args: ['fetch', 'origin', 'main:refs/remotes/origin/main']
+      })
+    }
+
+    pushToMain('Main again')
+    git({
+      cwd: path,
+      args: ['merge', '--no-ff', '--no-commit', 'origin/main']
+    })
+    writeFileSync(join(path, 'yours.js'), 'yours\n')
+    git({ cwd: path, args: ['add', '.'] })
+    git({ cwd: path, args: ['commit', '--no-edit'] })
+    await assert.rejects(checkOutOwn(), needsYou(/including a merge/))
+    git({ cwd: path, args: ['reset', '--hard', `origin/${ownBranch}`] })
+
+    git({ cwd: repos.pusher, args: ['checkout', '-b', 'other-pr', 'main'] })
+    git({
+      cwd: repos.pusher,
+      args: ['commit', '--allow-empty', '-m', 'Other PR']
+    })
+    git({ cwd: repos.pusher, args: ['push', 'origin', 'other-pr'] })
+    git({ cwd: repos.pusher, args: ['checkout', ownBranch] })
+    git({
+      cwd: path,
+      args: ['fetch', 'origin', 'other-pr:refs/remotes/origin/other-pr']
+    })
+    git({
+      cwd: path,
+      args: ['merge', '--no-ff', '--no-edit', 'origin/other-pr']
+    })
+    await assert.rejects(checkOutOwn(), needsYou(/including a merge/))
+    git({ cwd: path, args: ['reset', '--hard', `origin/${ownBranch}`] })
+  })
+
   it("keeps a closed PR's worktree with work not on GitHub, and removes it once clean", async () => {
     const { path } = await checkOutOwn()
     writeFileSync(join(path, conflictFile), 'unfinished\n')
