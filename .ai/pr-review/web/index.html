@@ -1063,8 +1063,9 @@
 
       // "Comments: 12 replied to, waiting for alice to resolve · 1 waiting
       // for you, from bob · 3 resolved", or that they're all resolved.
-      // "2 comments not addressed, from alice", "1 comment not resolved by
-      // bob" (both in red) and "3 comments resolved".
+      // "2 comments not addressed, from alice" (in red), "1 comment not
+      // resolved by bob" and "3 comments resolved". A comment you've answered
+      // is only waiting for its reviewer to close it, so it isn't red.
       const commentsLines = (own) => {
         if (own.resolved === own.total) {
           return [
@@ -1080,7 +1081,7 @@
             `${plural({ count: own.unanswered, noun: 'comment' })} not addressed, from ${namesList(own.from)}`
           ],
           own.replied > 0 && [
-            'blocker',
+            'muted',
             `${plural({ count: own.replied, noun: 'comment' })} not resolved by ${namesList(own.repliedFrom)}`
           ],
           own.resolved > 0 && [
