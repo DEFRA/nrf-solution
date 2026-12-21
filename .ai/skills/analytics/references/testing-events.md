@@ -1,7 +1,7 @@
 # Testing a custom event
 
-Every GTM event test needs three things: GTM enabled, analytics cookies accepted, and the
-data condition met. Follow this pattern:
+Every test that expects a GTM event to be pushed needs three things: GTM enabled, analytics
+cookies accepted, and the data condition met. Follow this pattern:
 
 ```js
 import { config } from '../../../config/config.js'

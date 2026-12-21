@@ -72,4 +72,4 @@ Once the Step 4 outline has shortlisted files, read [run-tests.md](references/ru
 
 ### Step 5 — Report
 
-Before assigning a Partial status for a missing layer, or recommending any new test, read [test-pyramid.md](references/test-pyramid.md): prefer the lowest layer that can genuinely assert the AC. Then read [report-format.md](references/report-format.md) for the exact layout and the status values, and print the full report as your reply in the chat (no file).
+Before assigning any status, or recommending any new test, read [test-pyramid.md](references/test-pyramid.md): it says when a missing layer or a mocked backend makes an AC Partial, and to prefer the lowest layer that can genuinely assert the AC. Then read [report-format.md](references/report-format.md) for the exact layout and the status values, and print the full report as your reply in the chat (no file).

@@ -66,5 +66,5 @@ Custom event scripts additionally gate on a data condition, e.g.:
 
 ## Adding or testing a custom event
 
-- **Adding** a custom event to a page template (or editing an existing push): read [add-event.md](references/add-event.md).
-- **Writing or reviewing a test** for a GTM event: read [testing-events.md](references/testing-events.md). Every event test needs GTM enabled, analytics cookies accepted and the data condition met.
+- **Adding, editing or reviewing** a custom event in a page template: read [add-event.md](references/add-event.md).
+- **Writing or reviewing a test** for a GTM event: read [testing-events.md](references/testing-events.md). Every test that expects an event to be pushed needs GTM enabled, analytics cookies accepted and the data condition met.
