@@ -52,7 +52,7 @@ The access page counts refused attempts against the caller's IP address, so that
 | | Value | Config |
 | --- | --- | --- |
 | Refused attempts allowed per address | 3 | `privateBeta.rateLimit.points` in `frontend/src/config/config.js`. No environment variable sets it. |
-| How long the count lasts | 1 second | `privateBeta.rateLimit.durationSeconds` in the same file |
+| How long the count lasts | 1 second | Not a setting. The limiter keeps one second as a constant, in `frontend/src/server/private-beta/helpers/private-beta-rate-limit/index.js` |
 
 - **What counts:** a submit that is refused, because the address is not on the list or the backend cannot answer. An invited address is let in and takes nothing from the count, so the journey tests, which enter an invited address only, never meet the limit. A submit that fails validation is turned back before it is counted.
 - **Over the limit:** the window starts with the first attempt that counts. Once an address has three, its next submits are answered with a 429 and the generic error page ("Something went wrong", "Try again later") until the second has passed. The response carries a `Retry-After` header.
@@ -70,7 +70,7 @@ There are no environment variables for the gate, for how long access lasts or fo
 
 - The gate is on in every environment. The only off setting is `privateBeta.accessRequired` in `frontend/src/config/config.js`, which is off under the frontend's unit tests; those tests switch it on for their own checks of the gate.
 - The access period is `privateBeta.accessTtl` in the same file, also with no environment variable. The session's default is worked out from it, an hour longer. `SESSION_CACHE_TTL` and `SESSION_COOKIE_TTL` can still override the session, and the margin then depends on them.
-- The limit is `privateBeta.rateLimit` in the same file. Its count is 100 under the unit tests, where other tests of the access page make refused attempts in quick succession; the tests of the limit lower it on the server's limiter.
+- The limit is `privateBeta.rateLimit.points` in the same file, and it is 3 everywhere, tests included. The window is always one second. A test that makes several refused submits in a row sets a higher allowance itself before its server is built.
 
 Anything that uses the service without a browser has to enter an invited email address on the access page first. The performance test plan does so in a separate, untimed step at the start of each iteration (see `performance-tests/README.md`).
 
