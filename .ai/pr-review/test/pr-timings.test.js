@@ -123,6 +123,7 @@ describe('summariseTimings', () => {
 
   it('gives the median of each step in the week it ended, and over the 6 months', () => {
     const summary = summariseTimings({
+      period: 'sixMonths',
       now,
       timings: [
         timing({
@@ -161,6 +162,7 @@ describe('summariseTimings', () => {
 
   it('counts a review before the PR was ready as no wait', () => {
     const { summary } = summariseTimings({
+      period: 'sixMonths',
       now,
       timings: [timing({ readyAt: hoursAgo(2), firstReviewAt: hoursAgo(4) })]
     })
@@ -170,6 +172,7 @@ describe('summariseTimings', () => {
 
   it("leaves out steps that ended before the period, and a draft's reviews", () => {
     const { summary } = summariseTimings({
+      period: 'sixMonths',
       now,
       timings: [
         timing({
@@ -186,11 +189,47 @@ describe('summariseTimings', () => {
   })
 
   it('gives a point for each week of the last 6 months, from the Monday of the first', () => {
-    const { points } = summariseTimings({ now, timings: [] })
+    const { points } = summariseTimings({
+      period: 'sixMonths',
+      now,
+      timings: []
+    })
 
     assert.equal(points.length, 27)
     assert.equal(points[0].date, '2026-06-22')
     assert.equal(points.at(-1).date, '2026-12-21')
+  })
+
+  it('gives a point for each day of the last month', () => {
+    const { bucket, from, points } = summariseTimings({
+      period: 'month',
+      now,
+      timings: []
+    })
+
+    assert.equal(bucket, 'day')
+    assert.equal(from, '2026-11-22')
+    assert.equal(points.length, 30)
+    assert.equal(points.at(-1).date, '2026-12-21')
+  })
+  it('counts each step on the day it ended, for the last month', () => {
+    const { points } = summariseTimings({
+      period: 'month',
+      now,
+      timings: [
+        timing({ openedAt: hoursAgo(30), firstReviewAt: hoursAgo(26) }),
+        timing({ openedAt: hoursAgo(4), firstReviewAt: hoursAgo(2) })
+      ]
+    })
+
+    assert.deepEqual(points.at(-2).metrics.firstReview, {
+      count: 1,
+      medianHours: 4
+    })
+    assert.deepEqual(points.at(-1).metrics.firstReview, {
+      count: 1,
+      medianHours: 2
+    })
   })
 })
 
@@ -231,7 +270,8 @@ describe('createPullRequestTimings', () => {
     })()
 
     assert.deepEqual(timings.repos, ['nrf-library'])
-    assert.equal(timings.summary.open.count, 1)
+    assert.equal(timings.periods.sixMonths.summary.open.count, 1)
+    assert.equal(timings.periods.month.summary.open.count, 1)
     const searched = gh.mock.calls[1].arguments[0].args.at(-1)
     assert.match(searched, /repo:DEFRA\/nrf-library updated:>=2026-06-22/)
   })

@@ -7,6 +7,18 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
     <link rel="stylesheet" href="/common.css" />
     <style>
+      .period-filter {
+        display: flex;
+        gap: 8px;
+        border: 0;
+        padding: 0;
+        margin: 0 0 12px;
+      }
+      .period-filter button[aria-pressed='true'] {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
       .chart {
         position: relative;
         height: 320px;
@@ -82,7 +94,16 @@
     </nav>
 
     <section id="timings" aria-labelledby="timings-heading">
-      <h2 id="timings-heading">How long PRs take, over the last 6 months</h2>
+      <h2 id="timings-heading">How long PRs take</h2>
+      <fieldset class="period-filter">
+        <legend class="visually-hidden">Period shown</legend>
+        <button type="button" data-period="month" aria-pressed="true">
+          Last month
+        </button>
+        <button type="button" data-period="sixMonths" aria-pressed="false">
+          Last 6 months
+        </button>
+      </fieldset>
       <p id="timings-about" class="muted">Reading PRs from GitHub…</p>
       <div id="timings-chart" hidden>
         <ul class="legend"></ul>
@@ -108,7 +129,7 @@
       const cssVar = (name) =>
         getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
-      // A line for each step's median wait, by week. Time open is dashed, so
+      // A line for each step's median wait, by day or week. Time open is dashed, so
       // it reads apart where the lines meet.
       const TIMING_SERIES = [
         {
@@ -134,7 +155,36 @@
 
       let timingsChart
 
-      const timingsTable = ({ points }) => [
+      // Both periods, read together; the one shown.
+      let timingsData
+      let period = 'month'
+
+      // Half a day or week, to centre a point in it.
+      const halfOf = (bucket) => (bucket === 'week' ? 3.5 : 0.5) * DAY_MS
+
+      const showPeriod = () => {
+        document.querySelectorAll('.period-filter button').forEach((button) => {
+          button.setAttribute(
+            'aria-pressed',
+            String(button.dataset.period === period)
+          )
+        })
+        if (timingsData) {
+          showTimings({
+            ...timingsData.periods[period],
+            repos: timingsData.repos
+          })
+        }
+      }
+
+      document.querySelectorAll('.period-filter button').forEach((button) => {
+        button.onclick = () => {
+          period = button.dataset.period
+          showPeriod()
+        }
+      })
+
+      const timingsTable = ({ bucket, points }) => [
         el({
           tag: 'caption',
           className: 'visually-hidden',
@@ -146,7 +196,7 @@
             el({
               tag: 'tr',
               children: [
-                'Week of',
+                bucket === 'week' ? 'Week of' : 'Day',
                 ...TIMING_SERIES.map(({ label }) => `${label} (PRs)`)
               ].map((text) => el({ tag: 'th', text, attrs: { scope: 'col' } }))
             })
@@ -181,7 +231,7 @@
       const timingsScales = ({ timings, times }) => {
         const muted = cssVar('--muted')
         const grid = { color: cssVar('--line'), lineWidth: 1 }
-        const half = 3.5 * DAY_MS
+        const half = halfOf(timings.bucket)
         return {
           x: {
             type: 'linear',
@@ -221,7 +271,7 @@
         filter: (item) => item.parsed.y !== null,
         callbacks: {
           title: ([item]) =>
-            `Week of ${formatDate(timings.points[item.dataIndex].date)}`,
+            `${timings.bucket === 'week' ? 'Week of ' : ''}${formatDate(timings.points[item.dataIndex].date)}`,
           label: (item) => {
             const { key, label } = TIMING_SERIES[item.datasetIndex]
             const { count } = timings.points[item.dataIndex].metrics[key]
@@ -260,15 +310,16 @@
         const about = document.getElementById('timings-about')
         const chart = document.getElementById('timings-chart')
         timingsChart?.destroy()
-        about.textContent = `Median time for each step, by week, for PRs in the ${plural({ count: timings.repos.length, noun: 'nrf-* repo' })} on GitHub, from ${formatDate(timings.from)}. A review or approval counts in the week it was given, timed from when the PR was ready for review, and time open in the week the PR merged. Reviews by the PR's author, bots and AI reviewers (🤖) don't count, nor do Dependabot's PRs. ${timingsSummary(timings)}`
+        about.textContent = `Median time for each step, by ${timings.bucket}, for PRs in the ${plural({ count: timings.repos.length, noun: 'nrf-* repo' })} on GitHub, from ${formatDate(timings.from)}. A review or approval counts when it was given, timed from when the PR was ready for review, and time open when the PR merged. Reviews by the PR's author, bots and AI reviewers (🤖) don't count, nor do Dependabot's PRs. ${timingsSummary(timings)}`
         chart.hidden = false
         showTimingsLegend()
         document
           .getElementById('timings-table')
           .replaceChildren(...timingsTable(timings))
-        // Each point sits in the middle of its week.
+        // Each point sits in the middle of its day or week.
         const times = timings.points.map(
-          ({ date }) => new Date(`${date}T00:00:00`).getTime() + 3.5 * DAY_MS
+          ({ date }) =>
+            new Date(`${date}T00:00:00`).getTime() + halfOf(timings.bucket)
         )
         const canvas = document.getElementById('timings-canvas')
         canvas.setAttribute(
@@ -313,7 +364,8 @@
         const about = document.getElementById('timings-about')
         try {
           const response = await api({ path: '/api/pr-timings' })
-          showTimings(await response.json())
+          timingsData = await response.json()
+          showPeriod()
         } catch (error) {
           console.error('PR timings request failed', error)
           about.textContent =

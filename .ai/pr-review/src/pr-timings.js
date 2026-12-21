@@ -5,8 +5,19 @@ import { run as runCommand } from './run.js'
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
 
-/** How far back the PR timings page looks: 26 weeks, counted by week. */
-const PERIOD_DAYS = 182
+/**
+ * The periods the PR timings page shows, and what each point counts. Both
+ * are worked out from one read of the longest.
+ */
+export const TIMING_PERIODS = {
+  month: { days: 30, bucket: 'day' },
+  sixMonths: { days: 182, bucket: 'week' }
+}
+
+/** How far back the timings are read from GitHub: the longest period. */
+const READ_DAYS = Math.max(
+  ...Object.values(TIMING_PERIODS).map(({ days }) => days)
+)
 
 /**
  * How long the timings are kept before GitHub is asked again. Reading 6
@@ -75,15 +86,21 @@ const PULL_REQUESTS_QUERY = `query($q: String!, $after: String) {
 
 /**
  * @typedef {object} TimingPoint
- * @property {string} date - The Monday of the week (YYYY-MM-DD)
+ * @property {string} date - The day, or the Monday of the week (YYYY-MM-DD)
  * @property {Record<TimingMetric, MedianTime>} metrics - Each step's median
  */
 
 /**
- * @typedef {object} PullRequestTimings
+ * @typedef {object} PeriodTimings
+ * @property {'day' | 'week'} bucket - What each point counts
  * @property {string} from - The first day counted (YYYY-MM-DD)
- * @property {TimingPoint[]} points - One per week in the period, oldest first, including ones with nothing measured
+ * @property {TimingPoint[]} points - One per day or week in the period, oldest first, including ones with nothing measured
  * @property {Record<TimingMetric, MedianTime & { slowestHours: number | null }>} summary - Over the whole period: each step's median, and the slowest tenth's threshold (90th percentile)
+ */
+
+/**
+ * @typedef {object} PullRequestTimings
+ * @property {Record<keyof typeof TIMING_PERIODS, PeriodTimings>} periods - Each period's timings
  * @property {string[]} repos - The repos read
  */
 
@@ -203,20 +220,25 @@ const mondayOf = (date) => {
 }
 
 /**
- * Every week from a day's to now's, in local time.
- * @param {{ from: Date, now: Date }} span - The first day, and now
- * @returns {string[]} Each week's Monday (YYYY-MM-DD), oldest first
+ * Every day or week from a day's to now's, in local time.
+ * @param {{ from: Date, now: Date, bucket: 'day' | 'week' }} span - The first day, now, and what each counts
+ * @returns {string[]} Each one's first day (YYYY-MM-DD), oldest first
  */
-const weeksOf = ({ from, now }) => {
-  const first = mondayOf(from)
+const bucketsOf = ({ from, now, bucket }) => {
+  const step = bucket === 'week' ? 7 : 1
+  const startOf = (date) =>
+    bucket === 'week'
+      ? mondayOf(date)
+      : new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const first = startOf(from)
   // Rounded, as a clock change makes a day an hour short or long.
-  const days = Math.round((mondayOf(now).getTime() - first.getTime()) / DAY_MS)
-  return Array.from({ length: days / 7 + 1 }, (_, index) =>
+  const days = Math.round((startOf(now).getTime() - first.getTime()) / DAY_MS)
+  return Array.from({ length: days / step + 1 }, (_, index) =>
     localDateOf(
       new Date(
         first.getFullYear(),
         first.getMonth(),
-        first.getDate() + index * 7
+        first.getDate() + index * step
       )
     )
   )
@@ -251,25 +273,26 @@ const hoursOf = ({ measured, metric }) =>
 
 /**
  * How long PRs waited for their first review and approval, and how long
- * they were open, by week, over the last PERIOD_DAYS. Each measurement counts on the day it
- * ended: a first review on the day it was given, time open on the day the PR
- * merged. PRs closed without merging only count for their reviews.
- * @param {{ timings: PullRequestTiming[], now: Date }} input - Every PR's timing, and now
- * @returns {Omit<PullRequestTimings, 'repos'>} The timings
+ * they were open, by day or week over a period. Each measurement counts on
+ * the day it ended: a first review on the day it was given, time open on the
+ * day the PR merged. PRs closed without merging only count for their reviews.
+ * @param {{ timings: PullRequestTiming[], now: Date, period: keyof typeof TIMING_PERIODS }} input - Every PR's timing, now, and the period
+ * @returns {PeriodTimings} The period's timings
  */
-export function summariseTimings({ timings, now }) {
+export function summariseTimings({ timings, now, period }) {
+  const { days, bucket } = TIMING_PERIODS[period]
   const from = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  from.setDate(from.getDate() - (PERIOD_DAYS - 1))
+  from.setDate(from.getDate() - (days - 1))
   const measured = timings
     .flatMap(measurementsOf)
     .filter(({ endedAt }) => Date.parse(endedAt) >= from.getTime())
-  const byWeek = Map.groupBy(measured, ({ endedAt }) =>
-    localDateOf(mondayOf(new Date(endedAt)))
-  )
-  const points = weeksOf({ from, now }).map((date) => ({
+  const bucketOf = (iso) =>
+    localDateOf(bucket === 'week' ? mondayOf(new Date(iso)) : new Date(iso))
+  const byBucket = Map.groupBy(measured, ({ endedAt }) => bucketOf(endedAt))
+  const points = bucketsOf({ from, now, bucket }).map((date) => ({
     date,
     metrics: perMetric((metric) => {
-      const sorted = hoursOf({ measured: byWeek.get(date) ?? [], metric })
+      const sorted = hoursOf({ measured: byBucket.get(date) ?? [], metric })
       return {
         count: sorted.length,
         medianHours: quantileOf({ sorted, share: 0.5 })
@@ -284,7 +307,7 @@ export function summariseTimings({ timings, now }) {
       slowestHours: quantileOf({ sorted, share: 0.9 })
     }
   })
-  return { from: localDateOf(from), points, summary }
+  return { bucket, from: localDateOf(from), points, summary }
 }
 
 /**
@@ -358,7 +381,7 @@ export function createPullRequestTimings({
 
   const read = async () => {
     const today = now()
-    const since = new Date(today.getTime() - PERIOD_DAYS * DAY_MS)
+    const since = new Date(today.getTime() - READ_DAYS * DAY_MS)
     const repos = await nrfRepos({ owner, run })
     const nodes = []
     for (let start = 0; start < repos.length; start += PARALLEL_SEARCHES) {
@@ -375,7 +398,13 @@ export function createPullRequestTimings({
       nodes.push(...pages.flat())
     }
     const timings = nodes.filter((node) => isPerson(node.author)).map(toTiming)
-    return { ...summariseTimings({ timings, now: today }), repos }
+    const periods = Object.fromEntries(
+      Object.keys(TIMING_PERIODS).map((period) => [
+        period,
+        summariseTimings({ timings, now: today, period })
+      ])
+    )
+    return { periods, repos }
   }
 
   return () => {
