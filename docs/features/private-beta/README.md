@@ -9,8 +9,8 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 | Step | Where | What happens |
 | --- | --- | --- |
 | The access page | `signup/` | The POST validates the address, then asks the backend `POST /private-beta-users/check` (`isInvitedToPrivateBeta` in `common/services/nrf-backend.js`). The address goes in the request body, so it stays out of access logs, and is matched whatever its case. |
-| Invited | `signup/controller-post.js`, `helpers/private-beta-access/access-grant/` | The address is stored under a new random id in Redis (cache segment `private-beta-access`) and the id becomes the cookie `private-beta-access` (HttpOnly, SameSite=Lax). The user is sent to the page they were sent to the access page from, or to the start page. |
-| Not invited | `signup/controller-post.js` | The page shows the "not in beta" error with the address as typed, and a warning is logged with the address masked to its first character and its domain, as in `j***@example.com`. |
+| Invited | `signup/controller-post.js`, `helpers/private-beta-access/access-grant/` | The address is stored under a new random id in Redis (cache segment `private-beta-access`) and the id becomes the cookie `private-beta-access` (HttpOnly, SameSite=Lax). The user is sent to the page they were sent to the access page from, or to the start page. The entry is counted. |
+| Not invited | `signup/controller-post.js` | The page shows the "not in beta" error with the address as typed, and a warning is logged with the address masked to its first character and its domain, as in `j***@example.com`. The submit is counted. |
 | The gate | `helpers/private-beta-access/` | A server-level `onPreHandler` registered first in `server.js`, so that it runs ahead of the redirect to Defra ID sign-in and of the journey session guards. |
 | Reading the list | `backend/src/services/db/private-beta-users/has-private-beta-user.js`, called by the check endpoint's controller | `SELECT 1 FROM private_beta_users WHERE email = $1 LIMIT 1`. It is read on every page request. |
 
@@ -28,8 +28,24 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 - `/health` and `/version`.
 - The sign-in endpoints: `/auth/sign-in`, `/auth/sign-out`, `/auth/change-organisation`, `/login/return` and `/login/signed-out`. They must keep working when access runs out during a sign-in.
 - `/admin/tile-cache`, a service call with its own API key.
+- The cookie banner's submit (`POST /cookies`). The banner is on the access page, so a visitor must be able to choose before entering an email address. The submit sets only the browser's own cookie, and the cookies page itself is gated.
 
 The list is in `skipped-paths.js` beside the gate.
+
+## Analytics
+
+What is recorded about the access page, and where to see it.
+
+| What | Where | Name |
+| --- | --- | --- |
+| A page view of the access page by a visitor who has accepted analytics cookies | Google Analytics | The page view every page sends through Google Tag Manager. Nothing is added for this page. |
+| A browser let in because its address is invited | CloudWatch, to chart in Grafana | `privateBetaAccessGranted` |
+| An address that is not invited | CloudWatch, to chart in Grafana | `privateBetaAccessRefused` |
+
+- The two counts are made by `metricsCounter` from `common/helpers/metrics.js`, once per submit on the access page, whether or not the visitor accepted analytics cookies. A count is a name and a number: it holds no email address and no IP address.
+- Not counted: a submit that fails validation, a submit the backend cannot answer, and access that runs out or is withdrawn.
+- The counts are switched on in every deployed environment and off locally. To see one in a local log, set `ENABLE_METRICS=true` and `AWS_EMF_ENVIRONMENT=Local`: without the second, the metrics library writes nothing to the log.
+- Google Tag Manager loads only where `GTM_ID` is set: dev, test, perf-test and prod in `cdp-app-config`. The local `compose.yml` does not set it.
 
 ## How long access lasts
 
