@@ -97,11 +97,11 @@
       <h2 id="timings-heading">How long PRs take</h2>
       <fieldset class="period-filter">
         <legend class="visually-hidden">Period shown</legend>
-        <button type="button" data-period="month" aria-pressed="true">
-          Last month
+        <button type="button" data-period="threeMonths" aria-pressed="true">
+          Last 3 months
         </button>
-        <button type="button" data-period="sixMonths" aria-pressed="false">
-          Last 6 months
+        <button type="button" data-period="month" aria-pressed="false">
+          Last month
         </button>
       </fieldset>
       <p id="timings-about" class="muted">Reading PRs from GitHub…</p>
@@ -157,7 +157,7 @@
 
       // Both periods, read together; the one shown.
       let timingsData
-      let period = 'month'
+      let period = 'threeMonths'
 
       // Half a day or week, to centre a point in it.
       const halfOf = (bucket) => (bucket === 'week' ? 3.5 : 0.5) * DAY_MS

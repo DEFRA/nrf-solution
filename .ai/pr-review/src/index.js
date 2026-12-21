@@ -53,7 +53,7 @@ import { readReports, saveReport, setReportFields } from './reports.js'
 import { pruneTokens, tokensInWindow } from './claude.js'
 import { followedJob } from './ready.js'
 import { currentInsightsReport } from './insights-report.js'
-import { createPullRequestTimings } from './pr-timings.js'
+import { createPullRequestTimings, TIMINGS_FRESH_MS } from './pr-timings.js'
 import { readSettings, writeSettings } from './saved-settings.js'
 import { withoutRepeats } from './repeats.js'
 import {
@@ -1538,6 +1538,22 @@ app.event('message', async ({ event, context }) => {
   offerAll(event)
 })
 
+// How long PRs take, for the PR timings page: read once the bridge has
+// started, then again in the background once an hour, so the page doesn't
+// wait for GitHub.
+const pullRequestTimings = createPullRequestTimings({
+  owner: config.githubOwner,
+  isStarted: () => !loading,
+  // Waits while the bridge's checks would soon have to.
+  pointsLow: () =>
+    latestRateLimit &&
+    latestRateLimit.remaining < config.refreshPointsReserve &&
+    Date.parse(latestRateLimit.resetAt) > Date.now()
+      ? latestRateLimit.resetAt
+      : undefined,
+  logger: app.logger
+})
+
 await startWebServer({
   store: jobs,
   port: config.webPort,
@@ -1570,14 +1586,7 @@ await startWebServer({
   tokenWindowHours: config.usageWindowMs / (60 * 60 * 1000),
   insightsPageFile: INSIGHTS_PAGE_FILE,
   insightsReport: currentInsightsReport,
-  pullRequestTimings: createPullRequestTimings({
-    owner: config.githubOwner,
-    // Waits while the bridge's checks would soon have to.
-    pointsLow: () =>
-      latestRateLimit && latestRateLimit.remaining < config.refreshPointsReserve
-        ? latestRateLimit.resetAt
-        : undefined
-  }),
+  pullRequestTimings,
   rulesAnalysis: createRulesAnalyser({ enqueue, logger: app.logger }),
   isLoading: () => loading,
   logger: app.logger
@@ -1678,3 +1687,11 @@ try {
 } finally {
   loading = false
 }
+// After startup's own GitHub calls, so it doesn't add to them. Each call
+// reads GitHub again only once the timings are an hour old.
+const readPullRequestTimings = () =>
+  pullRequestTimings().catch((error) =>
+    app.logger.warn(`Couldn't read PR timings from GitHub: ${error.message}`)
+  )
+readPullRequestTimings()
+setInterval(readPullRequestTimings, TIMINGS_FRESH_MS / 4).unref()

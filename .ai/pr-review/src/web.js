@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { parseFilters } from './insights-filters.js'
 import { markReadyToApprove } from './ready.js'
-import { PointsLow } from './pr-timings.js'
+import { TimingsWaiting } from './pr-timings.js'
 import { AnalysisRefused } from './rules-apply.js'
 
 const TOKEN_HEADER = 'x-pr-review-token'
@@ -135,7 +135,7 @@ function parseAnalysisId(body) {
  * it's time to update the rules from the review insights. A second page,
  * Insights, summarises what kinds of problem the reviews are finding, with a
  * button to analyse them for rule changes.
- * @param {{ store: import('./jobs.js').JobStore, port: number, pageFile: string, onDecision: (decision: { id: string, review: boolean }) => Promise<void>, onPost: (request: { id: string }) => Promise<void>, onRecheck: (request: { id: string, headSha?: string }) => void, onSkipFollowUp: (request: { id: string }) => Promise<void>, onAddress: (request: { id: string }) => void, settings: import('./saved-settings.js').Settings, onSettingsChange?: (settings: import('./saved-settings.js').Settings) => Promise<void>, recentTokens?: () => Promise<number | undefined>, tokenWindowHours?: number, insightsPageFile: string, insightsReport: (filters: import('./insights-filters.js').InsightsFilters) => Promise<import('./insights-report.js').InsightsReport>, pullRequestTimings: () => Promise<import('./pr-timings.js').PullRequestTimings>, rulesAnalysis: ReturnType<typeof import('./rules-analyser.js').createRulesAnalyser>, isLoading?: () => boolean, logger: Pick<import('./types.js').Logger, 'info' | 'error'> }} options - The job store, port, page template, what to do when you decide, how to post a review's comments, a follow-up or the replies from addressing comments, how to queue a follow-up check, how to skip one, how to queue addressing your PR's comments, the settings the page can change, how to save them when they change, how many tokens Claude runs used recently and over how many hours, the Insights page's template and report, how long PRs took over the last 6 months, the analysis of the findings for rule changes, whether it's still finding PRs at startup, and a logger
+ * @param {{ store: import('./jobs.js').JobStore, port: number, pageFile: string, onDecision: (decision: { id: string, review: boolean }) => Promise<void>, onPost: (request: { id: string }) => Promise<void>, onRecheck: (request: { id: string, headSha?: string }) => void, onSkipFollowUp: (request: { id: string }) => Promise<void>, onAddress: (request: { id: string }) => void, settings: import('./saved-settings.js').Settings, onSettingsChange?: (settings: import('./saved-settings.js').Settings) => Promise<void>, recentTokens?: () => Promise<number | undefined>, tokenWindowHours?: number, insightsPageFile: string, insightsReport: (filters: import('./insights-filters.js').InsightsFilters) => Promise<import('./insights-report.js').InsightsReport>, pullRequestTimings: () => Promise<import('./pr-timings.js').PullRequestTimings>, rulesAnalysis: ReturnType<typeof import('./rules-analyser.js').createRulesAnalyser>, isLoading?: () => boolean, logger: Pick<import('./types.js').Logger, 'info' | 'error'> }} options - The job store, port, page template, what to do when you decide, how to post a review's comments, a follow-up or the replies from addressing comments, how to queue a follow-up check, how to skip one, how to queue addressing your PR's comments, the settings the page can change, how to save them when they change, how many tokens Claude runs used recently and over how many hours, the Insights page's template and report, how long PRs took over the last 3 months and the last month, the analysis of the findings for rule changes, whether it's still finding PRs at startup, and a logger
  * @returns {Promise<import('node:http').Server>} The running server
  */
 export async function startWebServer({
@@ -189,13 +189,13 @@ export async function startWebServer({
     })
   }
 
-  // How long PRs took over the last 6 months.
+  // How long PRs took over the last 3 months and the last month.
   const showPullRequestTimings = async ({ response }) => {
     let timings
     try {
       timings = await pullRequestTimings()
     } catch (error) {
-      if (error instanceof PointsLow) {
+      if (error instanceof TimingsWaiting) {
         send({
           response,
           status: HTTP.unavailable,

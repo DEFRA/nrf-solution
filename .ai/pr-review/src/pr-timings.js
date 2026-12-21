@@ -10,8 +10,8 @@ const DAY_MS = 24 * HOUR_MS
  * are worked out from one read of the longest.
  */
 export const TIMING_PERIODS = {
-  month: { days: 30, bucket: 'day' },
-  sixMonths: { days: 182, bucket: 'week' }
+  threeMonths: { days: 91, bucket: 'week' },
+  month: { days: 30, bucket: 'day' }
 }
 
 /** How far back the timings are read from GitHub: the longest period. */
@@ -20,17 +20,24 @@ const READ_DAYS = Math.max(
 )
 
 /**
- * How long the timings are kept before GitHub is asked again. Reading 6
- * months takes about 15 searches, which share GitHub's hourly query points
- * with the bridge's checks.
+ * How long the timings are kept before they're read from GitHub again.
+ * Reading 3 months takes about 20 searches of a point or so each, which
+ * share GitHub's hourly query points with the bridge's checks.
  */
-const CACHE_MS = 60 * 60 * 1000
+export const TIMINGS_FRESH_MS = 60 * 60 * 1000
 
 /** Searches run at once: few, to stay well inside GitHub's per-minute limit. */
 const PARALLEL_SEARCHES = 2
 
-/** Refused while GitHub's query points are low, to leave them for the bridge's checks. */
-export class PointsLow extends Error {}
+/**
+ * Why no timings can be given yet, without reading GitHub: the bridge is
+ * still starting, GitHub's query points are low, or a read failed a moment
+ * ago.
+ */
+export class TimingsWaiting extends Error {}
+
+/** How long after a failed read the next may start, so a failing read isn't repeated on every call. */
+const RETRY_MS = 10 * 60 * 1000
 
 /** Review states that are a review, not a pending draft or a dismissed one. */
 const REVIEW_STATES = new Set(['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'])
@@ -366,18 +373,26 @@ async function updatedPullRequests({ owner, repo, since, run }) {
 }
 
 /**
- * Reads how long PRs in the owner's nrf-* repos took from GitHub, keeping
- * the answer for CACHE_MS.
- * @param {{ owner: string, pointsLow?: () => string | undefined, run?: typeof runCommand, now?: () => Date }} options - The repos' owner, when GitHub's points reset if they're low (otherwise undefined), how to run gh, and the clock
- * @returns {() => Promise<PullRequestTimings>} Reads the timings; fails with PointsLow while points are low and nothing is kept
+ * Reads how long PRs in the owner's nrf-* repos took from GitHub. Once
+ * read, the timings are given straight away, and read again in the
+ * background once they're TIMINGS_FRESH_MS old, unless GitHub's points are
+ * low, so only the first read is waited for.
+ * @param {{ owner: string, isStarted?: () => boolean, pointsLow?: () => string | undefined, logger?: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand, now?: () => Date }} options - The repos' owner, whether the bridge has finished starting (no read starts before, so it doesn't add to startup's own GitHub calls), when GitHub's points reset if they're low (otherwise undefined), where to say a read in the background failed, how to run gh, and the clock
+ * @returns {() => Promise<PullRequestTimings>} Gives the timings; fails with TimingsWaiting if none have been read and none can be yet, or with why a read just failed
  */
 export function createPullRequestTimings({
   owner,
+  isStarted = () => true,
   pointsLow = () => undefined,
+  logger = console,
   run = runCommand,
   now = () => new Date()
 }) {
-  let cached
+  // The last timings read, and when; the read under way, if one is; and
+  // when the last read failed, if it did.
+  let latest
+  let reading
+  let failedAt
 
   const read = async () => {
     const today = now()
@@ -407,23 +422,59 @@ export function createPullRequestTimings({
     return { periods, repos }
   }
 
-  return () => {
-    if (cached && now().getTime() - cached.at < CACHE_MS) return cached.answer
+  const readAgain = () => {
+    const at = now().getTime()
+    reading = read().then(
+      (timings) => {
+        latest = { at, timings }
+        failedAt = undefined
+        return timings
+      },
+      (error) => {
+        failedAt = now().getTime()
+        // Nothing waits for a read in the background to say it failed.
+        if (latest) {
+          logger.warn(`Couldn't read PR timings from GitHub: ${error.message}`)
+        }
+        throw error
+      }
+    )
+    reading
+      .finally(() => {
+        reading = undefined
+      })
+      .catch(() => {})
+    return reading
+  }
+
+  const clockTime = (time) =>
+    new Date(time).toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+
+  /**
+   * @returns {string | undefined} Why a read can't start now, if it can't
+   */
+  const whyWaiting = () => {
+    if (!isStarted()) {
+      return 'The bridge is still starting. PR timings are read from GitHub once it has: reload in a minute.'
+    }
     const resetAt = pointsLow()
     if (resetAt) {
-      return Promise.reject(
-        new PointsLow(
-          `GitHub's query points are low, so the bridge is saving them for its checks. Try again after ${new Date(resetAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`
-        )
-      )
+      return `GitHub's query points are low, so the bridge is saving them for its checks. Try again after ${clockTime(resetAt)}.`
     }
-    const answer = read()
-    const entry = { at: now().getTime(), answer }
-    cached = entry
-    // A failed read isn't kept, so the next request tries again.
-    answer.catch(() => {
-      if (cached === entry) cached = undefined
-    })
-    return answer
+    if (failedAt && now().getTime() - failedAt < RETRY_MS) {
+      return `Couldn't read the PRs from GitHub just now. Try again after ${clockTime(failedAt + RETRY_MS)}.`
+    }
+    return undefined
+  }
+
+  return () => {
+    const isFresh = latest && now().getTime() - latest.at < TIMINGS_FRESH_MS
+    if (!isFresh && !reading && !whyWaiting()) readAgain()
+    if (latest) return Promise.resolve(latest.timings)
+    if (reading) return reading
+    return Promise.reject(new TimingsWaiting(whyWaiting()))
   }
 }

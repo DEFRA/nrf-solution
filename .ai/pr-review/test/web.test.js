@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { after, afterEach, before, describe, it, mock } from 'node:test'
 
 import { createJobStore } from '../src/jobs.js'
-import { PointsLow } from '../src/pr-timings.js'
+import { TimingsWaiting } from '../src/pr-timings.js'
 import { AnalysisRefused } from '../src/rules-apply.js'
 import {
   INSIGHTS_PAGE_FILE,
@@ -232,7 +232,7 @@ describe('startWebServer', () => {
 
   it("says when GitHub's query points are too low to read the PRs", async () => {
     pullRequestTimings.mock.mockImplementationOnce(async () => {
-      throw new PointsLow('Try again after 12:48.')
+      throw new TimingsWaiting('Try again after 12:48.')
     })
 
     const response = await authed({ path: '/api/pr-timings' })

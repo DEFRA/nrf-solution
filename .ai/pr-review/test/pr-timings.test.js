@@ -3,7 +3,7 @@ import { describe, it, mock } from 'node:test'
 
 import {
   createPullRequestTimings,
-  PointsLow,
+  TimingsWaiting,
   summariseTimings,
   toTiming
 } from '../src/pr-timings.js'
@@ -121,9 +121,9 @@ describe('summariseTimings', () => {
     mergedAt = null
   }) => ({ openedAt, readyAt, firstReviewAt, approvedAt, mergedAt })
 
-  it('gives the median of each step in the week it ended, and over the 6 months', () => {
+  it('gives the median of each step in the week it ended, and over the 3 months', () => {
     const summary = summariseTimings({
-      period: 'sixMonths',
+      period: 'threeMonths',
       now,
       timings: [
         timing({
@@ -140,7 +140,7 @@ describe('summariseTimings', () => {
       ]
     })
 
-    assert.equal(summary.from, '2026-06-23')
+    assert.equal(summary.from, '2026-09-22')
     assert.deepEqual(summary.points.at(-1), {
       date: '2026-12-21',
       metrics: {
@@ -162,7 +162,7 @@ describe('summariseTimings', () => {
 
   it('counts a review before the PR was ready as no wait', () => {
     const { summary } = summariseTimings({
-      period: 'sixMonths',
+      period: 'threeMonths',
       now,
       timings: [timing({ readyAt: hoursAgo(2), firstReviewAt: hoursAgo(4) })]
     })
@@ -172,7 +172,7 @@ describe('summariseTimings', () => {
 
   it("leaves out steps that ended before the period, and a draft's reviews", () => {
     const { summary } = summariseTimings({
-      period: 'sixMonths',
+      period: 'threeMonths',
       now,
       timings: [
         timing({
@@ -188,15 +188,15 @@ describe('summariseTimings', () => {
     assert.equal(summary.open.count, 1)
   })
 
-  it('gives a point for each week of the last 6 months, from the Monday of the first', () => {
+  it('gives a point for each week of the last 3 months, from the Monday of the first', () => {
     const { points } = summariseTimings({
-      period: 'sixMonths',
+      period: 'threeMonths',
       now,
       timings: []
     })
 
-    assert.equal(points.length, 27)
-    assert.equal(points[0].date, '2026-06-22')
+    assert.equal(points.length, 14)
+    assert.equal(points[0].date, '2026-09-21')
     assert.equal(points.at(-1).date, '2026-12-21')
   })
 
@@ -270,10 +270,10 @@ describe('createPullRequestTimings', () => {
     })()
 
     assert.deepEqual(timings.repos, ['nrf-library'])
-    assert.equal(timings.periods.sixMonths.summary.open.count, 1)
+    assert.equal(timings.periods.threeMonths.summary.open.count, 1)
     assert.equal(timings.periods.month.summary.open.count, 1)
     const searched = gh.mock.calls[1].arguments[0].args.at(-1)
-    assert.match(searched, /repo:DEFRA\/nrf-library updated:>=2026-06-22/)
+    assert.match(searched, /repo:DEFRA\/nrf-library updated:>=2026-09-21/)
   })
 
   it("keeps a period's timings for a while, rather than asking GitHub again", async () => {
@@ -290,21 +290,109 @@ describe('createPullRequestTimings', () => {
     assert.equal(gh.mock.callCount(), 2)
   })
 
-  it('asks GitHub again after a failed read', async () => {
+  it('gives the last timings straight away once they are an hour old, reading them again in the background', async () => {
+    const gh = fakeGh()
+    let time = now
+    const read = createPullRequestTimings({
+      owner: 'DEFRA',
+      run: gh,
+      now: () => time
+    })
+    const first = await read()
+    time = new Date(now.getTime() + 61 * 60 * 1000)
+
+    const given = await read()
+
+    assert.equal(given, first)
+    assert.equal(gh.mock.callCount(), 3)
+  })
+
+  it('keeps the last timings, and says why, when reading them again fails', async () => {
+    const gh = fakeGh()
+    const logger = { warn: mock.fn() }
+    let time = now
+    const read = createPullRequestTimings({
+      owner: 'DEFRA',
+      logger,
+      run: gh,
+      now: () => time
+    })
+    const first = await read()
+    gh.mock.mockImplementation(async () => {
+      throw new Error('gh: rate limited')
+    })
+    time = new Date(now.getTime() + 61 * 60 * 1000)
+
+    await read()
+    await new Promise((resolve) => setImmediate(resolve))
+
+    assert.equal(await read(), first)
+    assert.match(logger.warn.mock.calls[0].arguments[0], /rate limited/)
+  })
+
+  it('waits 10 minutes after a failed read before asking GitHub again', async () => {
     const gh = fakeGh()
     gh.mock.mockImplementationOnce(async () => {
       throw new Error('gh: rate limited')
     })
+    let time = now
+    const read = createPullRequestTimings({
+      owner: 'DEFRA',
+      run: gh,
+      now: () => time
+    })
+
+    await assert.rejects(read(), /rate limited/)
+    await assert.rejects(read(), TimingsWaiting)
+    time = new Date(now.getTime() + 10 * 60 * 1000)
+    const timings = await read()
+
+    assert.deepEqual(timings.repos, ['nrf-library'])
+  })
+
+  it('reads GitHub once for calls made while a read is under way', async () => {
+    const gh = fakeGh()
     const read = createPullRequestTimings({
       owner: 'DEFRA',
       run: gh,
       now: () => now
     })
 
-    await assert.rejects(read(), /rate limited/)
-    const timings = await read()
+    const [first, second] = await Promise.all([read(), read()])
 
-    assert.deepEqual(timings.repos, ['nrf-library'])
+    assert.equal(first, second)
+    assert.equal(gh.mock.callCount(), 2)
+  })
+
+  it("doesn't read GitHub until the bridge has started", async () => {
+    const gh = fakeGh()
+    const read = createPullRequestTimings({
+      owner: 'DEFRA',
+      isStarted: () => false,
+      run: gh,
+      now: () => now
+    })
+
+    await assert.rejects(read(), TimingsWaiting)
+    assert.equal(gh.mock.callCount(), 0)
+  })
+
+  it('gives the last timings without reading GitHub again while its query points are low', async () => {
+    const gh = fakeGh()
+    let time = now
+    const points = { resetAt: undefined }
+    const read = createPullRequestTimings({
+      owner: 'DEFRA',
+      pointsLow: () => points.resetAt,
+      run: gh,
+      now: () => time
+    })
+    const first = await read()
+    points.resetAt = hoursAgo(-1)
+    time = new Date(now.getTime() + 61 * 60 * 1000)
+
+    assert.equal(await read(), first)
+    assert.equal(gh.mock.callCount(), 2)
   })
 
   it("doesn't read GitHub while its query points are low", async () => {
@@ -316,7 +404,7 @@ describe('createPullRequestTimings', () => {
       now: () => now
     })
 
-    await assert.rejects(read(), PointsLow)
+    await assert.rejects(read(), TimingsWaiting)
     assert.equal(gh.mock.callCount(), 0)
   })
 })
