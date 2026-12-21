@@ -14,7 +14,16 @@ For each file with findings:
 
 If a file has no findings, omit it from the report.
 
-After the per-file findings, if any rules were updated in step 8 of SKILL.md, add a section:
+After the per-file findings, if the searches in step 6 of SKILL.md found matches you decided not to report, add a section. Group matches that share a reason:
+
+```
+### Matches not reported
+- `'draw'` (6 test files): an option value, not test data
+```
+
+If there are none, omit this section.
+
+Next, if any rules were updated in step 8 of SKILL.md, add a section:
 
 ```
 ### Rule updates

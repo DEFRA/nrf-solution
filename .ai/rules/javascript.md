@@ -15,6 +15,7 @@ Re-check every changed file against this list before committing. Each line is a 
 - [ ] Prod-only behaviour branches on `config.get('cdpEnvironment')`, never `NODE_ENV`. (Config)
 - [ ] Outbound HTTP only through a service module, with the tracing header and a config base URL. (Services pattern)
 - [ ] A migration updates the DB diagram, and every list of the table's columns (inserts, selects, mappers, comparators, schemas, OpenAPI, fixtures). (Database changes)
+- [ ] An update that replaces a column also clears or recomputes the stored values worked out from it, in the same statement. (Database changes)
 - [ ] SQL values are `$n` parameters, never interpolated. (SQL injection)
 - [ ] Every POST has a Joi payload schema; free text is sanitised; limits match the column. (Security, Validation)
 - [ ] Before writing a Joi chain, limit constant or allowlist, grep `node_modules/@defra/nrf-library/src` for the rules, the number or the values; if it is there, import it, and bump the library when the newest released tag already has it. A Joi fragment that exists in `nrf-library` or a sibling schema is reused, not rewritten. A payload schema, allowlist or limit that two repos both need (one sends it, one validates it) is exported from `nrf-library` in the same change, never copied. (Validation)
@@ -106,6 +107,7 @@ All backend HTTP calls **must** go through a service module — never call `@hap
 
 - A Liquibase changeset that adds, drops or alters a column or table must update the database diagram (`backend/docs/quote-database-diagram.md`) in the same PR: the ERD, its nullability annotations (`NOT NULL` columns carry no "nullable" note) and the Notes section. Run the `generate-db-diagram` skill or edit by hand, then re-read the diagram's prose for statements the migration has made untrue
 - After adding or changing a column, grep for the name of a sibling column and update every place that enumerates the table's columns: insert and select lists, row mappers, change-detection comparators (e.g. `hasEdpChanged`), validation schemas, OpenAPI blocks and fixtures. A column that is stored but not compared or returned is a finding unless the omission is deliberate and commented
+- When an update replaces a column that other stored values were worked out from (e.g. `quotes.boundary_geodata`, from which `lpas` is looked up), clear or recompute those values in the same statement, and test it with a row that already holds the old derived value
 
 ### Security
 

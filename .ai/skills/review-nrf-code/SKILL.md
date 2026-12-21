@@ -31,6 +31,8 @@ The agent that wrote the code must not run these steps itself: its context is lo
    - For each string, number or date literal in a test file that a test could share (names, IDs, texts, times, expected messages), grep every test file in the repo and `src/test-utils/fixtures/` for the same value. A value typed in two or more test files, or already held by a fixture, is a Blocker under the fixture rule in `tests.md`; name every file and line.
    - For each inline JSDoc type (`{{ ... }}`, `Awaited<ReturnType<...>>`, `import(...)` shapes) and each new `@typedef`, grep the repo for the same or an equivalent shape. A shape that already has a typedef, or that is written out in two or more places, is a Blocker under the typedef rule in `javascript.md`.
    - For each new exported option, enum value or fault in a test helper, check that a test in the files under review uses it. Report an unused one as a Suggestion: coverage tools do not measure `src/test-utils/`.
+   - Report every match that breaks a rule. List any other repeated value or shape you decided not to report, with the reason, under "Matches not reported" (see the output format), so nothing is dropped silently.
+   - For each finding from any step, search the other files under review for the same problem (e.g. one test that mocks an internal helper means checking every changed test's `vi.mock` calls). List every instance in the finding, not one example.
 7. Output a structured report grouped by file (format below). Within each file, group findings by severity:
    - **Blocker** — violates a project rule and must be fixed before merge
    - **Suggestion** — improvement that would be good to address but is not a rule violation
@@ -50,10 +52,14 @@ Read [output-format.md](references/output-format.md) for the report layout befor
 
 When fixing a finding, from this review or from a reviewer on the PR, fix the pattern, not just the line reported. Before calling it fixed, search every file in the PR for other instances, and in a stack of PRs search every branch in the stack. Fix each instance on the branch that introduced it.
 
+## Reviewing an update
+
+When a PR has new commits since the last review, checking only those commits shows whether the earlier findings are fixed. It does not show that the PR is ready to merge. Say "ready to merge" or "nothing left" only if every changed file, tests included, has been reviewed at the current head commit. Otherwise say which files or checks were not covered.
+
 ## Posting to GitHub
 
 Only if a GitHub PR URL was provided: after the report, ask the user whether to post it on the PR. Post only if they confirm, or if the caller explicitly asked to post (for example a `post` argument). A PR URL alone is not consent to publish. To post, read [posting-to-github.md](references/posting-to-github.md) and follow it. Never use `gh` subcommands other than those it lists.
 
 ## Subagent behaviour
 
-If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Rule updates" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
+If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Matches not reported" and "Rule updates" sections (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
