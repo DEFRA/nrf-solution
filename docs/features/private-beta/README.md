@@ -9,7 +9,7 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 | Step | Where | What happens |
 | --- | --- | --- |
 | The access page | `signup/` | The POST validates the address, then asks the backend `POST /private-beta-users/check` (`isInvitedToPrivateBeta` in `common/services/nrf-backend.js`). The address goes in the request body, so it stays out of access logs, and is matched whatever its case. |
-| Invited | `signup/controller-post.js`, `helpers/private-beta-access/access-grant/` | The address is stored under a new random id in Redis (cache segment `private-beta-access`) and the id becomes the cookie `private-beta-access` (HttpOnly, SameSite=Lax). The user is sent to the page they were sent to the access page from, or to the start page. The entry is recorded as a metric. |
+| Invited | `signup/controller-post.js`, `helpers/private-beta-access/access-grant/` | The address is stored under a new random id in Redis (cache segment `private-beta-access`) and the id becomes the cookie `private-beta-access` (HttpOnly, SameSite=Lax). The user is sent to the page they were sent to the access page from, or to the start page. The browser being let in is recorded as a metric. |
 | Not invited | `signup/controller-post.js` | The page shows the "not in beta" error with the address as typed, and a warning is logged with the address masked to its first character and its domain, as in `j***@example.com`. The submit is recorded as a metric. |
 | The limit on refused attempts | `helpers/private-beta-rate-limit/` | Before the invite list is read, the submit is counted in Redis against the caller's IP address, and an invited email address is given its point back. Over the limit, the submit is answered with a 429 and the error page. See [Refused attempt limit](#refused-attempt-limit). |
 | The gate | `helpers/private-beta-access/` | A server-level `onPreHandler` registered first in `server.js`, so that it runs ahead of the redirect to Defra ID sign-in and of the journey session guards. |
@@ -29,7 +29,7 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 - `/health` and `/version`.
 - The sign-in endpoints: `/auth/sign-in`, `/auth/sign-out`, `/auth/change-organisation`, `/login/return` and `/login/signed-out`. They must keep working when access runs out during a sign-in.
 - `/admin/tile-cache`, a service call with its own API key.
-- The cookie banner's submit (`POST /cookies`). The banner is on the access page, so a visitor must be able to choose before entering an email address. The submit sets only the browser's own cookie, and the cookies page itself is gated.
+- The cookie banner's submit (`POST /cookies`). The banner is on the access page, so a visitor must be able to choose before entering an email address. It gives no access: it changes the browser's own cookie choice and the form's error message held in the session, nothing more. The cookies page itself is gated.
 
 The list is in `skipped-paths.js` beside the gate.
 
@@ -41,12 +41,12 @@ What is recorded about the access page, and where to see it.
 | --- | --- | --- |
 | A page view of the access page by a visitor who has accepted analytics cookies | Google Analytics | The page view every page sends through Google Tag Manager. Nothing is added for this page. |
 | A browser let in because its address is invited | CloudWatch, to chart in Grafana | `privateBetaAccessGranted` |
-| An address that is not invited | CloudWatch, to chart in Grafana | `privateBetaAccessRefused` |
+| An address that is not invited. Narrower than a refused attempt: a submit the backend cannot answer is not recorded. | CloudWatch, to chart in Grafana | `privateBetaAccessRefused` |
 
 - The two metrics are sent by `metricsCounter` from `common/helpers/metrics.js`, once per submit on the access page, whether or not the visitor accepted analytics cookies. A metric is a name and a number: it holds no email address and no IP address.
 - Not recorded: a submit that fails validation, a submit the backend cannot answer, a submit turned away by the refused attempt limit, and access that runs out or is withdrawn.
-- The metrics are switched on in every deployed environment and off locally. To see one in a local log, set `ENABLE_METRICS=true` and `AWS_EMF_ENVIRONMENT=Local`: without the second, the metrics library writes nothing to the log.
-- Google Tag Manager loads only where `GTM_ID` is set: dev, test, perf-test and prod in `cdp-app-config`. The local `compose.yml` does not set it.
+- The metrics are switched on in every deployed environment and off locally. To see one in a local log, set `ENABLE_METRICS=true` and `AWS_EMF_ENVIRONMENT=Local`. Without the second, the library tries the CloudWatch agent's port, and every submit that should be recorded logs the error `connect ECONNREFUSED 0.0.0.0:25888` instead of a metric.
+- Google Tag Manager loads only where `GTM_ID` is set: dev, test, perf-test and prod in `cdp-app-config`. The local `compose.yml` does not set it, but `compose.override.template.yml`, which [the setup page](../../setup.md) has you copy, pre-fills a placeholder. On a standard local stack the scripts load against a container that records nothing.
 
 ## How long access lasts
 
