@@ -1442,7 +1442,7 @@ Approved, with no comments waiting for you and checks passed`,
       // Shown under Your PRs or PRs others have opened, so left out of Reviewed.
       const ELSEWHERE_STATUSES = ['pending', 'queued', 'running', 'yours']
 
-      // Every job, grouped by PR, newest first.
+      // Every job, grouped by PR, in the order the jobs came.
       const groupByPr = (jobs) => [
         ...Map.groupBy(jobs, (job) => job.pr.url).values()
       ]
@@ -1467,7 +1467,7 @@ Approved, with no comments waiting for you and checks passed`,
       }
 
       // PRs gathered by feature: those joined by Depends-On, or linked in one
-      // Slack message, sit together where the first of them comes.
+      // Slack message, sit together.
       const byFeature = (groups) =>
         [...Map.groupBy(groups, featureOf).values()].map((feature) =>
           feature.toSorted(
@@ -1728,6 +1728,40 @@ Approved, with no comments waiting for you and checks passed`,
       const jobsIn = (item) =>
         Array.isArray(item) ? item.flatMap(jobsIn) : [item]
 
+      // When an item's oldest PR was opened on GitHub, or the link to it was
+      // seen if GitHub hasn't said yet. One with neither goes last.
+      const openedOf = (item) =>
+        Math.min(
+          ...jobsIn(item).map(
+            (job) =>
+              Date.parse(job.openedAt ?? job.createdAt) ||
+              Number.MAX_SAFE_INTEGER
+          )
+        )
+
+      // A section's items, the one whose oldest PR was opened first at the
+      // top. Items in one stack stay together, bottom first, placed by the
+      // stack's oldest PR.
+      const oldestFirst = (items) => {
+        const bottomOf = (item) => {
+          const url = jobsIn(item)[0].pr.url
+          return stacks.get(url)?.bottom ?? url
+        }
+        const stackOpened = new Map()
+        for (const item of items) {
+          const bottom = bottomOf(item)
+          stackOpened.set(
+            bottom,
+            Math.min(stackOpened.get(bottom) ?? Infinity, openedOf(item))
+          )
+        }
+        return items.toSorted(
+          (a, b) =>
+            stackOpened.get(bottomOf(a)) - stackOpened.get(bottomOf(b)) ||
+            stackDepth(jobsIn(a)[0]) - stackDepth(jobsIn(b)[0])
+        )
+      }
+
       // Which PRs an item holds, so a PR joining a group makes the group new.
       const itemKey = (item) =>
         [...new Set(jobsIn(item).map((job) => job.pr.url))].sort().join(' ')
@@ -1820,18 +1854,22 @@ Approved, with no comments waiting for you and checks passed`,
           const yours = yoursGroups(jobs)
           fill({
             id: 'yours',
-            items: byFeature(yours),
+            items: oldestFirst(byFeature(yours)),
             count: yours.length,
             empty: 'None open.',
             render: featureBlock(yoursRow)
           })
-          // Reviews running come first, then those queued behind them.
+          // Reviews running come first, then those queued behind them, then
+          // PRs waiting, oldest first.
           const active = jobs
             .filter(isActive)
             .sort((a, b) => isQueued(a) - isQueued(b))
           fill({
             id: 'pending',
-            items: [...active, ...waitingGroups(pending), ...followUps],
+            items: [
+              ...active,
+              ...oldestFirst([...waitingGroups(pending), ...followUps])
+            ],
             count: active.length + pending.length + followUps.length,
             empty: 'None waiting for you.',
             render: waitingItem
@@ -1843,7 +1881,7 @@ Approved, with no comments waiting for you and checks passed`,
           )
           fill({
             id: 'ready',
-            items: byFeature(ready),
+            items: oldestFirst(byFeature(ready)),
             count: ready.length,
             empty: 'None ready.',
             render: featureBlock((group, options) =>
@@ -1853,7 +1891,7 @@ Approved, with no comments waiting for you and checks passed`,
           const unmerged = reviewed.filter((group) => !ready.includes(group))
           fill({
             id: 'reviewed',
-            items: byFeature(unmerged),
+            items: oldestFirst(byFeature(unmerged)),
             count: unmerged.length,
             empty: 'No reviewed PRs yet.',
             render: featureBlock((group, options) =>
