@@ -1570,8 +1570,7 @@ await startWebServer({
   },
   onRecheck: queueRecheck,
   onSkipFollowUp: skipFollowUp,
-  onAddress: ({ id, resume }) => ownPullRequests.queueAddress({ id, resume }),
-  onStartAgain: ({ id }) => ownPullRequests.startAgain({ id }),
+  onAddress: ({ id }) => ownPullRequests.queueAddress({ id }),
   settings,
   onSettingsChange: (changed) => {
     // A setting such as auto-fix changes what a refresh does with PRs that

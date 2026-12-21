@@ -30,8 +30,7 @@ import {
   conflictMarkers,
   finishRun,
   mergeBase,
-  pushBranch,
-  setAsideCutOffRun
+  pushBranch
 } from './workspace.js'
 
 /** GitHub's merge states in which an approved PR can be merged. */
@@ -830,8 +829,7 @@ export function createOwnPullRequests({
     pushBranch,
     mergeBase,
     conflictMarkers,
-    finishRun,
-    setAsideCutOffRun
+    finishRun
   },
   resolve = resolveConflicts,
   address = addressComments,
@@ -853,7 +851,7 @@ export function createOwnPullRequests({
    * @param {{ job: import('./jobs.js').Job, branch: string, headSha: string }} checkout - One of your PRs, its branch, and its head commit
    * @returns {Promise<{ path: string, startSha: string, githubSha: string }>} Where it's checked out, the commit checked out (the PR's head, plus any of your commits not on GitHub), and the PR's head
    */
-  async function checkOutAtHead({ job, branch, headSha, field, resume }) {
+  async function checkOutAtHead({ job, branch, headSha, field }) {
     const { pr } = job
     showStep({ id: job.id, step: 'Checking out the branch in its worktree' })
     const {
@@ -862,26 +860,31 @@ export function createOwnPullRequests({
       githubSha,
       localCommits,
       setAside,
-      resumed
+      setAsideRun
     } = await workspace.checkOutBranch({
       pr,
       repoPath: await pathOf(pr),
       branch,
-      task: FAILED_TASKS[field],
-      ...(resume && { resume })
+      task: FAILED_TASKS[field]
     })
     jobs.update({
       id: job.id,
       stuckWorktree: undefined,
       localCommits: localCommits || undefined,
-      ...(setAside && { setAside })
+      ...(setAside && { setAside }),
+      ...(setAsideRun && { setAsideRun })
     })
+    if (setAsideRun) {
+      logger.info(
+        `Set aside the changes a run on ${pr.url} left when it stopped part way: ${setAsideRun}`
+      )
+    }
     if (githubSha !== headSha) {
       throw new Error(
         `The branch is at ${short(githubSha)} but the PR's head is ${short(headSha)}. Try again once GitHub catches up`
       )
     }
-    return { path, startSha, githubSha, resumed }
+    return { path, startSha, githubSha }
   }
 
   /**
@@ -933,7 +936,7 @@ export function createOwnPullRequests({
    * Records why a job on one of your PRs failed. If its worktree needs you,
    * that's recorded instead, with what the job was, so the review page says
    * it in one line naming the worktree to switch to.
-   * @param {{ id: string, field: keyof typeof FAILED_TASKS, error: Error & { worktree?: string, reason?: string, summary?: string, interrupted?: string } }} failed - The job, which of its errors to set, and the error
+   * @param {{ id: string, field: keyof typeof FAILED_TASKS, error: Error & { worktree?: string, reason?: string, summary?: string } }} failed - The job, which of its errors to set, and the error
    */
   function recordFailure({ id, field, error }) {
     jobs.update(
@@ -944,10 +947,6 @@ export function createOwnPullRequests({
               name: error.worktree,
               reason: error.reason,
               task: FAILED_TASKS[field],
-              ...(error.interrupted && {
-                interrupted: error.interrupted,
-                canResume: error.interrupted === FAILED_TASKS.addressError
-              }),
               ...(error.summary && { summary: error.summary.slice(0, 1000) })
             }
           }
@@ -1167,9 +1166,12 @@ export function createOwnPullRequests({
    * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, waiting: WaitingComments }} pr - Its job, the PR as GitHub has it now, and the comments that can be addressed unattended
    */
   function autoFix({ job, view, waiting }) {
-    // A failure before the head was known counts as on this commit.
+    // A failure before the head was known counts as on this commit. So does
+    // a worktree that needs you, or every refresh would try again.
     const failedBefore =
-      job.addressError && (job.addressHead ?? view.headSha) === view.headSha
+      (job.addressError ||
+        job.stuckWorktree?.task === FAILED_TASKS.addressError) &&
+      (job.addressHead ?? view.headSha) === view.headSha
     if (waitingCount(waiting) > 0 && !failedBefore) {
       logger.info(`Auto-addressing comments on ${job.pr.url}`)
       queueAddress({ id: job.id, headSha: view.headSha })
@@ -1655,77 +1657,26 @@ export function createOwnPullRequests({
   /**
    * Queues addressing the comments on one of your PRs: alongside work on
    * PRs in other repos, but not reviews, which share the workspace.
-   * @param {{ id: string, headSha?: string, resume?: boolean }} request - Which job, the PR's head commit (the last refresh's, if not given), and whether to carry on from the changes a cut-off run left
+   * @param {{ id: string, headSha?: string }} request - Which job, and the PR's head commit (the last refresh's, if not given)
    */
-  function queueAddress({ id, headSha, resume }) {
+  function queueAddress({ id, headSha }) {
     const job = jobs.update({
       id,
       addressing: 'queued',
       addressError: undefined
     })
     jobs.update({ id, addressHead: headSha ?? job.own?.headSha })
-    enqueue(() => runAddress({ job, resume }), { repo: job.pr.repo })
-  }
-
-  /**
-   * Sets aside the changes a cut-off run left in one of your PRs' worktree
-   * (see setAsideCutOffRun), then starts addressing comments again if that's
-   * what was cut off. If they can't be set aside, that's recorded as
-   * addressing failing, so it shows on the review page. Fixing checks or merging main in is left to the next
-   * refresh, which tries it again.
-   * @param {{ id: string }} request - Which job
-   */
-  function startAgain({ id }) {
-    const job = jobs.get(id)
-    if (!job.stuckWorktree?.interrupted) {
-      return
-    }
-    const again = Boolean(job.stuckWorktree.canResume)
-    jobs.update({
-      id,
-      checksFixHead: undefined,
-      branchUpdateHead: undefined,
-      ...(again && { addressing: 'queued', addressError: undefined })
-    })
-    enqueue(
-      async () => {
-        try {
-          const kept = await workspace.setAsideCutOffRun({
-            pr: job.pr,
-            repoPath: await pathOf(job.pr)
-          })
-          if (kept) {
-            logger.info(`Set aside the changes on ${job.pr.url}: ${kept}`)
-          }
-        } catch (error) {
-          logger.error(
-            `Setting aside the changes on ${job.pr.url} failed`,
-            error
-          )
-          jobs.update({
-            id,
-            addressing: undefined,
-            addressError: `Couldn't set aside the changes: ${error.message.slice(0, 1000)}`
-          })
-          return
-        }
-        jobs.update({ id, stuckWorktree: undefined })
-        if (again) {
-          await runAddress({ job: jobs.get(id) })
-        }
-      },
-      { repo: job.pr.repo }
-    )
+    enqueue(() => runAddress(job), { repo: job.pr.repo })
   }
 
   /**
    * Checks the PR's branch out, has Claude address the waiting threads and
    * commit, then pushes. The push can't be undone, so it's the last step that
    * can fail before the replies are saved for posting.
-   * @param {{ job: import('./jobs.js').Job, resume?: boolean }} run - One of your PRs, and whether to carry on from the changes a cut-off run left
+   * @param {import('./jobs.js').Job} job - One of your PRs
    * @returns {Promise<PendingAddress | undefined>} What to post, or undefined if there's nothing to address
    */
-  async function buildAddress({ job, resume }) {
+  async function buildAddress(job) {
     const { pr } = job
     const view = await github.fetchPullRequest({ url: pr.url, myLogin })
     const waiting = await waitingComments({
@@ -1739,12 +1690,11 @@ export function createOwnPullRequests({
     jobs.update({ id: job.id, addressHead: view.headSha })
     refuseUnsafeBranch(view)
     const { branch } = view
-    const { path, startSha, githubSha, resumed } = await checkOutAtHead({
+    const { path, startSha, githubSha } = await checkOutAtHead({
       job,
       branch,
       headSha: view.headSha,
-      field: 'addressError',
-      resume
+      field: 'addressError'
     })
     logger.info(
       `Addressing ${waiting.threads.length} threads and ${waiting.reviews.length} reviews on ${pr.url}`
@@ -1755,7 +1705,6 @@ export function createOwnPullRequests({
       branch,
       headSha: startSha,
       ...waiting,
-      resumed,
       onStep: stepsFor(job.id)
     })
     showStep({ id: job.id, step: 'Checking and pushing' })
@@ -1767,14 +1716,14 @@ export function createOwnPullRequests({
   /**
    * Addresses the waiting comments on one of your PRs, then posts the replies
    * and tells the reviewers in Slack.
-   * @param {{ job: import('./jobs.js').Job, resume?: boolean }} run - One of your PRs, and whether to carry on from the changes a cut-off run left
+   * @param {import('./jobs.js').Job} job - One of your PRs
    */
-  async function runAddress({ job, resume }) {
+  async function runAddress(job) {
     const { id, pr } = job
     jobs.update({ id, addressing: 'running' })
     let pending
     try {
-      pending = await buildAddress({ job, resume })
+      pending = await buildAddress(job)
     } catch (error) {
       logger.error(`Addressing comments on ${pr.url} failed`, error)
       recordFailure({ id, field: 'addressError', error })
@@ -1950,5 +1899,5 @@ export function createOwnPullRequests({
     }
   }
 
-  return { refresh, queueAddress, startAgain, postAddress }
+  return { refresh, queueAddress, postAddress }
 }

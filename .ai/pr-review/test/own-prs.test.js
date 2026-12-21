@@ -652,8 +652,7 @@ describe('createOwnPullRequests', () => {
       pushBranch: mock.fn(async () => pushed),
       mergeBase: mock.fn(async () => ({ conflicts, baseSha: mainSha })),
       conflictMarkers: mock.fn(async () => markers),
-      finishRun: mock.fn(async () => {}),
-      setAsideCutOffRun: mock.fn(async () => undefined)
+      finishRun: mock.fn(async () => {})
     }
     const resolve = mock.fn(async () => resolved)
     const address = mock.fn(async () => ({
@@ -778,104 +777,45 @@ describe('createOwnPullRequests', () => {
     assert.equal(jobs.get(job.id).progress, undefined)
   })
 
-  describe("when the bridge's last run to address comments stopped part way", () => {
-    const interrupted = 'address comments'
-    const stuck = () =>
-      new WorktreeNeedsYou({
+  it("notes the stash holding a stopped run's changes, set aside so it starts again", async () => {
+    const stash = 'pr-review: address comments, stopped part way (started then)'
+    const { jobs, job, own, workspace, runQueued } = setUp({
+      autoAddress: true
+    })
+    workspace.checkOutBranch.mock.mockImplementation(async () => ({
+      path: frontendPath,
+      headSha,
+      githubSha: headSha,
+      localCommits: 0,
+      setAsideRun: stash
+    }))
+
+    await own.refresh({ job, view })
+    await runQueued()
+
+    assert.equal(jobs.get(job.id).setAsideRun, stash)
+    assert.equal(workspace.finishRun.mock.callCount(), 1)
+  })
+
+  it("doesn't auto-address again on the same commit once the worktree needs you", async () => {
+    const { jobs, job, own, workspace, address, runQueued } = setUp({
+      autoAddress: true
+    })
+    workspace.checkOutBranch.mock.mockImplementation(async () => {
+      throw new WorktreeNeedsYou({
         worktree: '.worktrees/frontend-412',
-        reason: `the bridge's last run to ${interrupted} stopped part way, leaving uncommitted changes`,
-        interrupted
+        reason: 'it has uncommitted changes'
       })
-
-    it('offers to carry on or start again, rather than addressing', async () => {
-      const { jobs, job, own, workspace, address, runQueued } = setUp({
-        autoAddress: true
-      })
-      workspace.checkOutBranch.mock.mockImplementation(async () => {
-        throw stuck()
-      })
-
-      await own.refresh({ job, view })
-      await runQueued()
-
-      assert.equal(jobs.get(job.id).stuckWorktree.interrupted, interrupted)
-      assert.equal(jobs.get(job.id).stuckWorktree.canResume, true)
-      assert.equal(address.mock.callCount(), 0)
     })
 
-    it("records addressing as failed when its changes can't be set aside", async () => {
-      const { jobs, job, own, workspace, address, runQueued } = setUp()
-      jobs.update({
-        id: job.id,
-        stuckWorktree: {
-          name: 'w',
-          reason: 'r',
-          task: interrupted,
-          interrupted,
-          canResume: true
-        }
-      })
-      workspace.setAsideCutOffRun.mock.mockImplementation(async () => {
-        throw new Error('index.lock exists')
-      })
+    await own.refresh({ job, view })
+    await runQueued()
+    await own.refresh({ job: jobs.get(job.id), view })
+    await runQueued()
 
-      own.startAgain({ id: job.id })
-      await runQueued()
-
-      const updated = jobs.get(job.id)
-      assert.equal(updated.addressing, undefined)
-      assert.match(updated.addressError, /index\.lock exists/)
-      assert.equal(address.mock.callCount(), 0)
-    })
-
-    it('carries on from its changes, telling Claude they are there', async () => {
-      const { job, own, workspace, address, runQueued } = setUp()
-      workspace.checkOutBranch.mock.mockImplementation(async () => ({
-        path: frontendPath,
-        headSha,
-        githubSha: headSha,
-        localCommits: 0,
-        resumed: true
-      }))
-
-      own.queueAddress({ id: job.id, headSha, resume: true })
-      await runQueued()
-
-      assert.equal(
-        workspace.checkOutBranch.mock.calls[0].arguments[0].resume,
-        true
-      )
-      assert.equal(address.mock.calls[0].arguments[0].resumed, true)
-      assert.equal(workspace.finishRun.mock.callCount(), 1)
-    })
-
-    it('starts again, setting its changes aside first', async () => {
-      const { jobs, job, own, workspace, address, runQueued } = setUp()
-      jobs.update({
-        id: job.id,
-        stuckWorktree: {
-          name: 'w',
-          reason: 'r',
-          task: interrupted,
-          interrupted,
-          canResume: true
-        }
-      })
-
-      own.startAgain({ id: job.id })
-      await runQueued()
-
-      assert.deepEqual(workspace.setAsideCutOffRun.mock.calls[0].arguments[0], {
-        pr: pullRequest,
-        repoPath: frontendPath
-      })
-      assert.equal(jobs.get(job.id).stuckWorktree, undefined)
-      assert.equal(address.mock.callCount(), 1)
-      assert.equal(
-        workspace.checkOutBranch.mock.calls[0].arguments[0].resume,
-        undefined
-      )
-    })
+    assert.equal(workspace.checkOutBranch.mock.callCount(), 1)
+    assert.ok(jobs.get(job.id).stuckWorktree)
+    assert.equal(address.mock.callCount(), 0)
   })
 
   it('addresses, pushes, replies and tells the reviewers in Slack', async () => {

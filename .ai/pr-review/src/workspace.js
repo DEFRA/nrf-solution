@@ -336,14 +336,13 @@ const UNCOMMITTED = "Claude didn't commit its changes, so nothing was pushed"
 // A class, as extending Error is the only way to keep a stack trace and instanceof.
 export class WorktreeNeedsYou extends Error {
   /**
-   * @param {{ worktree: string, reason: string, details?: string, interrupted?: string }} stuck - The worktree, relative to your nrf-solution checkout (e.g. .worktrees/frontend-675), what's wrong as a clause ("it has uncommitted changes"), any output that says more, for the log, and the task whose changes are left, if the bridge's own run was cut off
+   * @param {{ worktree: string, reason: string, details?: string }} stuck - The worktree, relative to your nrf-solution checkout (e.g. .worktrees/frontend-675), what's wrong as a clause ("it has uncommitted changes"), and any output that says more, for the log
    */
-  constructor({ worktree, reason, details, interrupted }) {
+  constructor({ worktree, reason, details }) {
     super(`${reason}, in ${worktree}${details ? `\n${details}` : ''}`)
     this.name = 'WorktreeNeedsYou'
     this.worktree = worktree
     this.reason = reason
-    this.interrupted = interrupted
   }
 }
 
@@ -793,14 +792,14 @@ async function installPackages(dir) {
  * set aside under a ref if they clash with it (see rebaseOntoGitHub); a
  * worktree with uncommitted changes or an operation in progress is left
  * alone for you, so nothing is lost. Uncommitted changes left by the
- * bridge's own run, cut off part way (see startRun), are kept to carry on
- * from if resume is set, and otherwise left for you to choose. Its
+ * bridge's own run, which stopped part way (see startRun), are set aside in a
+ * stash first, so the run starts again from the PR's branch. Its
  * packages are installed (see installPackages). A repo that isn't an
  * nrf-solution submodule is checked out in the workspace.
- * @param {{ pr: import('./types.js').PullRequest, repoPath: string, branch: string, task: string, resume?: boolean }} checkout - The PR, its repo's path in nrf-solution (from the repo locator), its head branch, what the bridge is about to do in it ("address comments"), and whether to carry on from a cut-off run's changes
- * @returns {Promise<{ path: string, headSha: string, githubSha: string, resumed?: boolean } & CaughtUp>} Where it's checked out, the commit checked out, GitHub's head of the branch (headSha, unless you have commits not on GitHub), how many of those you have, any set aside as they clashed with it, and whether a cut-off run's changes were kept to carry on from
+ * @param {{ pr: import('./types.js').PullRequest, repoPath: string, branch: string, task: string }} checkout - The PR, its repo's path in nrf-solution (from the repo locator), its head branch, and what the bridge is about to do in it ("address comments")
+ * @returns {Promise<{ path: string, headSha: string, githubSha: string, setAsideRun?: string } & CaughtUp>} Where it's checked out, the commit checked out, GitHub's head of the branch (headSha, unless you have commits not on GitHub), how many of those you have, any set aside as they clashed with it, and the stash holding a stopped run's changes, if it set them aside
  */
-export async function checkOutBranch({ pr, repoPath, branch, task, resume }) {
+export async function checkOutBranch({ pr, repoPath, branch, task }) {
   if (repoPath.startsWith(OTHER_REPOS_DIR)) {
     const headSha = await checkOutInWorkspace({ path: repoPath, branch })
     return { path: repoPath, headSha, githubSha: headSha, localCommits: 0 }
@@ -812,17 +811,8 @@ export async function checkOutBranch({ pr, repoPath, branch, task, resume }) {
   if (!existsSync(dir)) {
     await addWorktree({ repoDir, dir, branch })
   }
-  const cutOff = await cutOffRun(dir)
-  if (cutOff && !resume) {
-    throw new WorktreeNeedsYou({
-      worktree: worktreeName(dir),
-      reason: `the bridge's last run to ${cutOff.task} left uncommitted changes (it stopped part way, or didn't commit)`,
-      interrupted: cutOff.task
-    })
-  }
-  const caughtUp = cutOff
-    ? await keepCutOffChanges({ dir, branch, task, cutOff })
-    : await bringUpToDate({ dir, branch })
+  const setAsideRun = await setAsideStoppedRun(dir)
+  const caughtUp = await bringUpToDate({ dir, branch })
   await installPackages(dir)
   const [headSha, githubSha] = (
     await git({ cwd: dir, args: ['rev-parse', 'HEAD', `origin/${branch}`] })
@@ -835,7 +825,7 @@ export async function checkOutBranch({ pr, repoPath, branch, task, resume }) {
     headSha,
     githubSha,
     ...caughtUp,
-    ...(cutOff && { resumed: true })
+    ...(setAsideRun && { setAsideRun })
   }
 }
 
@@ -847,15 +837,19 @@ export async function checkOutBranch({ pr, repoPath, branch, task, resume }) {
  */
 
 /**
+ * @param {string} dir - A worktree
+ * @returns {Promise<string>} Its git folder
+ */
+const gitDirOf = async (dir) =>
+  (await git({ cwd: dir, args: ['rev-parse', '--absolute-git-dir'] })).trim()
+
+/**
  * @param {string} dir - One of your PRs' worktrees
  * @returns {Promise<string>} The file marking the bridge's run in it: in the
  *   worktree's git folder, so it's never part of the PR
  */
 const runMarkFile = async (dir) =>
-  join(
-    (await git({ cwd: dir, args: ['rev-parse', '--absolute-git-dir'] })).trim(),
-    'pr-review-run.json'
-  )
+  join(await gitDirOf(dir), 'pr-review-run.json')
 
 /**
  * Marks that the bridge is changing a worktree, so if it stops part way
@@ -914,40 +908,10 @@ const hasUncommittedChanges = async (dir) =>
   Boolean((await git({ cwd: dir, args: ['status', '--porcelain'] })).trim())
 
 /**
- * Keeps a cut-off run's changes to carry on from, as long as it was doing
- * the same task, nothing like a merge is part way, the worktree is still
- * where the run started, and GitHub's branch hasn't moved from it.
- * @param {{ dir: string, branch: string, task: string, cutOff: RunMark }} worktree - The worktree, its PR's branch, what the bridge is about to do, and the run
- * @returns {Promise<CaughtUp>} Nothing to catch up
- */
-async function keepCutOffChanges({ dir, branch, task, cutOff }) {
-  const [head, github] = (
-    await git({ cwd: dir, args: ['rev-parse', 'HEAD', `origin/${branch}`] })
-  )
-    .trim()
-    .split('\n')
-  if (cutOff.task !== task || (await hasOperationInProgress(dir))) {
-    throw new WorktreeNeedsYou({
-      worktree: worktreeName(dir),
-      reason: `the bridge's last run to ${cutOff.task} left changes that can't be carried on from by a run to ${task}: start again`,
-      interrupted: cutOff.task
-    })
-  }
-  if (head !== cutOff.headSha || github !== head) {
-    throw new WorktreeNeedsYou({
-      worktree: worktreeName(dir),
-      reason:
-        "the branch has moved since the bridge's last run stopped part way, so its changes can't be carried on from: start again",
-      interrupted: cutOff.task
-    })
-  }
-  return { localCommits: 0 }
-}
-
-/**
- * Ends the bridge's run in one of your PRs' worktrees. If it left changes
- * uncommitted (it failed part way), the mark stays, so they're known to be
- * its own. Best effort.
+ * Ends the bridge's run in one of your PRs' worktrees, clearing its mark,
+ * so only a run the bridge stopped part way leaves one. Changes a run that
+ * failed left are then yours to deal with, as the review page says, and the
+ * next run won't set aside edits you make to them. Best effort.
  * @param {{ pr: import('./types.js').PullRequest, repoPath: string }} worktree - The PR, and its repo's path in nrf-solution
  */
 export async function finishRun({ pr, repoPath }) {
@@ -955,27 +919,38 @@ export async function finishRun({ pr, repoPath }) {
   if (repoPath.startsWith(OTHER_REPOS_DIR) || !existsSync(dir)) {
     return
   }
-  await cutOffRun(dir).catch(() => {})
+  await rm(await runMarkFile(dir), { force: true }).catch(() => {})
 }
 
 /**
- * Sets aside the changes a cut-off run of the bridge's left in one of your
- * PRs' worktrees, in a stash named for it, so it can start again. Kept in
- * the stash in case any are wanted.
- * @param {{ pr: import('./types.js').PullRequest, repoPath: string }} worktree - The PR, and its repo's path in nrf-solution
- * @returns {Promise<string | undefined>} The stash's name, or undefined if there was nothing to set aside
+ * Sets aside the changes the bridge's own run left in a worktree when it
+ * stopped part way (restarted, say), in a stash named for it, so the next
+ * run starts again from the PR's branch: a new run wouldn't know what the
+ * last one was thinking. A merge it left part way is aborted first; any
+ * other operation part way (a rebase, say) is left for you, with the mark.
+ * Kept in the stash in case any are wanted.
+ * @param {string} dir - One of your PRs' worktrees
+ * @returns {Promise<string | undefined>} The stash's name, or undefined if nothing was stashed
  */
-export async function setAsideCutOffRun({ pr, repoPath }) {
-  const dir = ownWorktreeDir({ pr, repoPath })
-  const cutOff = existsSync(dir) ? await cutOffRun(dir) : undefined
-  if (!cutOff) {
+async function setAsideStoppedRun(dir) {
+  const stopped = await cutOffRun(dir)
+  if (!stopped) {
     return undefined
   }
-  const name = `pr-review: ${cutOff.task}, stopped part way (started ${cutOff.at})`
-  await git({
-    cwd: dir,
-    args: ['stash', 'push', '--include-untracked', '--message', name]
-  })
+  if (existsSync(join(await gitDirOf(dir), 'MERGE_HEAD'))) {
+    await git({ cwd: dir, args: ['merge', '--abort'] })
+  }
+  if (await hasOperationInProgress(dir)) {
+    return undefined
+  }
+  let name
+  if (await hasUncommittedChanges(dir)) {
+    name = `pr-review: ${stopped.task}, stopped part way (started ${stopped.at})`
+    await git({
+      cwd: dir,
+      args: ['stash', 'push', '--include-untracked', '--message', name]
+    })
+  }
   await rm(await runMarkFile(dir), { force: true })
   return name
 }

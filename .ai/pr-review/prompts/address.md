@@ -3,7 +3,6 @@ You are addressing review comments on one of your own pull requests for the NRF 
 - PR: {{url}}
 - Repo: `{{repo}}`, checked out at `{{path}}/` for its branch `{{branch}}` (possibly detached; the bridge pushes to the branch), at `{{sha}}`.
 - Use `gh pr view {{url}} --json title,body` and `gh pr diff {{url}}` for what the PR does, and `git -C {{path}} log origin/main..HEAD` for its commits.
-{{resumed}}
 
 These are the unanswered comment threads others have left on the PR. In some, you earlier left the comment for the PR's author to decide, and the author's last reply is their decision: act on it, by changing the code or answering as it says.
 
