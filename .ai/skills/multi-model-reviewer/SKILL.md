@@ -1,30 +1,31 @@
 ---
 name: multi-model-reviewer
-description: Use when asked for a multi-model, second-opinion, or Claude-and-Codex review of a PR, a branch, or the current branch, in this repo or a submodule. Covers bugs, regressions, security, missing tests and coding standards (it runs review-nrf-code as a third reviewer).
-argument-hint: "[repo-dir] [pr-number | branch-name] [base-branch] [codex-model] [major] [post]"
+description: Manual only, started by typing /multi-model-reviewer. A Claude-and-Codex review of a PR, a branch, or the current branch, in this repo or a submodule. Covers bugs, regressions, security, missing tests and coding standards (it runs review-nrf-code as a third reviewer).
+argument-hint: "[pr-url ... | repo-dir] [pr-number | branch-name] [base-branch] [codex-model] [major] [post]"
 disable-model-invocation: true
 ---
 
 Arguments: `$ARGUMENTS`, in this order, all optional:
 
+- **PR URLs**: one or more GitHub PR URLs, in place of Repo and Target. The repo name gives Repo: `nrf-solution` is `.`, and `nrf-<dir>` is `<dir>`. With several, run every step for each PR, start all their reviewers together, and give each PR its own section in the report and its own question in step 7.
 - **Repo**: `.` for nrf-solution, or a submodule directory (`frontend`, `backend`, `impact-assessor`, `journey-tests`, `admin-frontend`, `performance-tests`). If the first argument is none of these, treat it as the Target and use the repo of the current directory.
 - **Target**: PR number or branch name. Default `HEAD`.
 - **Base**: base branch override.
-- **Codex model**: default `gpt-6.3-astra`.
+- **Codex model**: any argument starting with `gpt-`, in any position. Default `gpt-6.3-astra`.
 - **`major`**: the literal word, in any position. Reports and posts only `blocking` and `major` findings.
 - **`post`**: the literal word, in any position. Posts the findings to the PR (step 8) without asking first; the comments are still listed before they are sent.
 
 Resolve Repo to an absolute path, `<repo>`. Run every `git` command as `git -C <repo>` and every `gh` command from inside `<repo>`. A submodule is its own GitHub repo, so PR numbers belong to it, not to nrf-solution.
 
-1. Pin both ends to SHAs. Never check out files.
-   - PR number (strip any `#`): get its base and state with `gh pr view <num> --json baseRefName,state`. If the state is `CLOSED` or `MERGED`, stop and say so: a review cannot change it. Otherwise run `git fetch origin <base>` and `git fetch origin pull/<num>/head`. Head is `git rev-parse FETCH_HEAD`, read straight after the second fetch.
-   - Otherwise: run `git fetch origin`. Head is `origin/<target>`, or the local ref if there is no remote one, or `HEAD` if Target is empty.
+1. Pin both ends to SHAs. Never check out files in `<repo>`; only the scratch clone in step 3 has a checkout.
+   - PR number (strip any `#`): get its base and state with `gh pr view <num> --json baseRefName,state`. If the state is `CLOSED` or `MERGED`, stop and say so: a review cannot change it. Otherwise run `git fetch origin <base>` and `git fetch origin pull/<num>/head`. If Base was given, run `git fetch origin <Base>` before the `pull/<num>/head` fetch. Head is `git rev-parse FETCH_HEAD`, read straight after the second fetch.
+   - Otherwise: run `git fetch origin`. Head is `origin/<target>`, or the local ref if there is no remote one, or `HEAD` if Target is empty. If a local branch of that name has commits that `origin/<target>` does not (`git rev-list --count origin/<target>..<target>`), say how many unpushed commits are excluded.
    - Base is `origin/<Base>` if given, else the PR's base, else `origin/main`.
    - Stop if the diff is empty. If Target is `HEAD` and the tree is dirty, say that uncommitted changes are excluded.
 
 2. Give Codex and the Claude bug reviewer this prompt, with the repo path and SHAs filled in:
 
-   > Review `git -C <repo> diff <base-sha>...<head-sha>` for bugs, regressions, security issues and missing tests. Do not report coding standards or style: a separate review covers them. The working tree may be on another revision: read files only with `git -C <repo> show <head-sha>:<path>`. Do not read commit messages or PR text. Do not edit files. For each finding give severity, path, line and a concrete failure scenario.
+   > Review `git -C <repo> diff <base-sha>...<head-sha>` for bugs, regressions, security issues and missing tests. Do not report coding standards or style: a separate review covers them. The working tree may be on another revision: read files only with `git -C <repo> show <head-sha>:<path>`. Do not read commit messages or PR text. Do not edit files. For each finding give severity, path, line and a concrete failure scenario. Severity is one of: `blocking` (breaks production, loses or exposes data, or fails a main journey), `major` (a real bug, or a missing test for important behaviour, to fix before merge) or `minor` (anything else worth fixing).
 
 3. Start all three before reading any result:
    - Codex, as a background command, with the prompt saved to a scratch file first (its backticks would be executed inside double quotes): `codex exec -C <repo> -m <codex-model> -c model_reasoning_effort=medium -s read-only --ephemeral -o <result-file> - < <prompt-file>`
@@ -60,10 +61,13 @@ Resolve Repo to an absolute path, `<repo>`. Run every `git` command as `git -C <
    - **Retry coding standards**: the standards review failed. Run it again, then ask again.
    - **Finish**: do nothing more.
 
+   If only "Finish" applies, do not ask: say there is nothing to post and stop.
+
    If more than four apply, leave out "Choose which to post" and say in the "Post all" description that they can reply with numbers instead.
 
 8. Post to GitHub only on `post` or the user's choice in step 7. First show the exact text to be sent: the review `body`, then a numbered list of comments, each with its path, line(s) and full text including the signature. Unless `post` was given, get a yes to that text before sending it. If they change the wording, show the changed comments again. Read [posting-to-github.md](../review-nrf-code/references/posting-to-github.md) and follow it for line numbers, the API call and the allowed `gh` commands, with these differences:
    - Use the reviewed head SHA as `commit_id` and take line numbers from the diff in step 2. If the PR's head has moved since, say so in the review `body`.
+   - If a finding is on a line outside the diff, GitHub rejects the comment. Put it on the changed line that causes the problem and name the real path and line in the text. If no changed line causes it, put it in the review `body`.
    - Start each comment with `**Blocking:**`, `**Major:**` or `**Minor:**`.
    - End each comment with a signature naming only the models that raised the finding, by exact model ID: `_Found by Claude (<claude-model-id>) and Codex (<codex-model-id>)_`, or just the one. For a `Standards` finding use `_Found by Claude (<claude-model-id>), coding standards check_`, and for an `AC check` finding use `_Found by Claude (<claude-model-id>), acceptance criteria check_`.
    - End the review `body` with `_Multi-model review by Claude (<claude-model-id>) and Codex (<codex-model-id>), at <short-head-sha>_`. If Codex or the Claude bug reviewer failed, name only the one that ran and include the "Single-model review" line.
