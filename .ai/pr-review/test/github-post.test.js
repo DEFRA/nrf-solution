@@ -3,7 +3,7 @@ import { describe, it, mock } from 'node:test'
 
 import { buildReview, postReview } from '../src/github-post.js'
 import { AGENT_REVIEW_PREFIX } from '../src/github-reviews.js'
-import { findingMarker, modelIn, modelMarker } from '../src/insights.js'
+import { modelIn } from '../src/insights.js'
 import {
   blockerFinding,
   findingId,
@@ -76,11 +76,11 @@ describe('buildReview', () => {
 
     assert.equal(
       comments[0].body,
-      `🤖 **Blocker:** ${blockerFinding.comment}\n\n${findingMarker(findingId)}`
+      `🤖 **Blocker:** ${blockerFinding.comment}\n\n<!-- nrf-finding:${findingId} -->`
     )
   })
 
-  it('says which model reviewed, hidden at the end, even with nothing to raise', () => {
+  it('ends the review with the model, even with nothing to raise', () => {
     for (const found of [findings, []]) {
       const { body } = buildReview({
         headSha,
@@ -89,9 +89,34 @@ describe('buildReview', () => {
         model: opusModel
       })
 
-      assert.ok(body.endsWith(`\n\n${modelMarker(opusModel)}`))
+      assert.ok(body.endsWith(`\n\n_Reviewed by ${opusModel}_`))
       assert.equal(modelIn(body), opusModel)
     }
+  })
+
+  it('writes each comment as the review skill does: label, model, then hidden ID', () => {
+    const { comments } = buildReview({
+      headSha,
+      findings: [{ ...blockerFinding, id: findingId }],
+      inline: true,
+      model: `${opusModel}[1m]`
+    })
+
+    assert.equal(
+      comments[0].body,
+      `🤖 **Blocker:** ${blockerFinding.comment}\n\n_Reviewed by ${opusModel}_\n\n<!-- nrf-finding:${findingId} -->`
+    )
+  })
+
+  it('names the model once when findings are listed in the body', () => {
+    const { body } = buildReview({
+      headSha,
+      findings,
+      inline: false,
+      model: opusModel
+    })
+
+    assert.equal(body.split('_Reviewed by ').length, 2)
   })
 
   it('puts a finding with a line on that line', () => {

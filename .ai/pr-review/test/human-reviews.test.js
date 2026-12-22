@@ -20,6 +20,7 @@ import {
   findingId,
   fourthReviewerLogin,
   frontendRepo,
+  gptModel,
   libraryQuestion,
   lineCommentId,
   nextDay,
@@ -49,6 +50,7 @@ describe('isAgentText', () => {
       '**Minor:** This compares only the units.',
       '**Major (decision needed):** A visitor can accept cookies.',
       'Rename `_member`.\n\n— Claude',
+      `Name it.\n\n_Reviewed by ${gptModel}_`,
       '_Multi-model review by Claude and Codex_',
       'Reviewed by Codex: 1 finding.'
     ]) {

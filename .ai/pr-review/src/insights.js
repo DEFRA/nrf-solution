@@ -292,21 +292,38 @@ export const findingMarker = (id) => `<!-- nrf-finding:${id} -->`
  */
 export const findingIdOf = (body) => body.match(FINDING_MARKER)?.[1] ?? null
 
-const MODEL_MARKER = /<!-- nrf-model:([\w.:/[\]-]+) -->/
+/** Says which model reviewed, on a line of its own, as the review-nrf-code skill writes it. */
+const MODEL_LINE = /^_Reviewed by (.+)_$/gm
 
 /**
- * Says which model reviewed, hidden at the end of a posted review, so another
- * person's bridge comparing its own review of the commit knows.
+ * Claude Code adds [1m] to a model's ID when it runs with the larger context
+ * window: the same model, so it's left off.
+ * @param {string} model - A model ID, e.g. claude-opus-5-6[1m]
+ * @returns {string} It without that, e.g. claude-opus-5-6
+ */
+export const withoutContextWindow = (model) => model.replace(/\[1m\]$/, '')
+
+/**
+ * The line ending every comment and review an agent posts, in the format the
+ * review-nrf-code skill sets, so every AI reviewer's comments read alike.
  * @param {string} model - The exact model, such as claude-opus-5-5
- * @returns {string} The marker
+ * @returns {string} e.g. _Reviewed by claude-opus-5-5_
  */
-export const modelMarker = (model) => `<!-- nrf-model:${model} -->`
+export const modelLine = (model) =>
+  `_Reviewed by ${withoutContextWindow(model)}_`
 
 /**
- * @param {string} body - A posted review
- * @returns {string | undefined} The model that reviewed, if it says
+ * @param {string} body - A posted review or comment
+ * @returns {string | undefined} The model that reviewed, or models separated by commas, if it says
  */
-export const modelIn = (body) => body.match(MODEL_MARKER)?.[1]
+export const modelIn = (body) => [...body.matchAll(MODEL_LINE)].at(-1)?.[1]
+
+/**
+ * @param {string} body - A posted comment
+ * @returns {string} What it says, without the lines saying which model reviewed and which finding it's from
+ */
+export const findingText = (body) =>
+  body.replaceAll(MODEL_LINE, '').replace(FINDING_MARKER, '').trim()
 
 /**
  * @param {string | null} rule - e.g. "tests.md > Fixtures"

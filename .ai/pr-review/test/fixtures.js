@@ -30,6 +30,7 @@ export const commentUrl = `${pullRequest.url}#issuecomment-1`
 /** The exact model a review ran on. */
 export const opusModel = 'claude-opus-5-5'
 export const haikuModel = 'claude-haiku-5-5'
+export const gptModel = 'gpt-6.3-astra'
 
 export const headSha = '3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a'
 

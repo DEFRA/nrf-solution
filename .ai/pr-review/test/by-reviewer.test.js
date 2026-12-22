@@ -5,6 +5,7 @@ import { familyOf, reviewerBreakdown } from '../src/by-reviewer.js'
 import {
   blockerFinding,
   findingId,
+  gptModel,
   haikuModel,
   loggedReview,
   logsOf,
@@ -31,7 +32,7 @@ describe('familyOf', () => {
       [opusModel]: 'Claude Opus',
       opus: 'Claude Opus',
       [haikuModel]: 'Claude Haiku',
-      'gpt-6.3-astra': 'GPT',
+      [gptModel]: 'GPT',
       'glm-5': 'GLM',
       'gemini-4-pro': 'Gemini',
       'qwen4-coder': 'Qwen'

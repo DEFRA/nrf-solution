@@ -1,4 +1,4 @@
-import { isFullReview } from './insights.js'
+import { isFullReview, withoutContextWindow } from './insights.js'
 
 /** Reviews a row needs before its rate means much. */
 const ENOUGH_REVIEWS = 10
@@ -19,12 +19,11 @@ const FAMILIES = [
 ]
 
 /**
- * Claude Code adds [1m] to a model's ID when it runs with the larger context
- * window: the same model, so the same version.
- * @param {string | undefined} model - A model ID, e.g. claude-opus-5-6[1m]
- * @returns {string} It without that, e.g. claude-opus-5-6, or that it wasn't recorded
+ * @param {string | undefined} model - A model ID, e.g. claude-opus-5-6
+ * @returns {string} It, however large a context window it ran with, or that it wasn't recorded
  */
-const versionOf = (model) => model?.replace(/\[1m\]$/, '') || NOT_RECORDED
+const versionOf = (model) =>
+  model ? withoutContextWindow(model) : NOT_RECORDED
 
 /**
  * @param {string | undefined} model - A model ID, e.g. claude-opus-5-5

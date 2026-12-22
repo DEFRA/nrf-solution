@@ -7,11 +7,12 @@ import {
   overlapCounts,
   overlapSummary
 } from '../src/overlap.js'
-import { modelMarker } from '../src/insights.js'
+import { findingMarker, modelLine } from '../src/insights.js'
 import {
   approvalComment,
   blockerFinding,
   errorLoggingComment,
+  findingId,
   headSha,
   myLogin,
   nextDay,
@@ -55,7 +56,7 @@ describe('fetchOtherAgentReviews', () => {
           id: 1,
           author: otherReviewerLogin,
           commit: headSha,
-          body: `${agentSummary}\n\n- \`README.md\`: ${otherSuggestion.body}\n\n${modelMarker(opusModel)}`
+          body: `${agentSummary}\n\n- \`README.md\`: ${otherSuggestion.body}\n\n${modelLine(opusModel)}`
         },
         { id: 2, author: myLogin, commit: headSha, body: agentSummary },
         {
@@ -72,7 +73,11 @@ describe('fetchOtherAgentReviews', () => {
         }
       ],
       comments: [
-        { review: 1, where: otherBlocker.where, body: otherBlocker.body },
+        {
+          review: 1,
+          where: otherBlocker.where,
+          body: `${otherBlocker.body}\n\n${modelLine(opusModel)}\n\n${findingMarker(findingId)}`
+        },
         { review: 2, where: otherBlocker.where, body: otherBlocker.body }
       ]
     })

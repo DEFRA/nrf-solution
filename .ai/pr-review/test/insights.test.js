@@ -9,6 +9,7 @@ import {
   findingRecords,
   isProductionRef,
   localDateOf,
+  modelIn,
   outcomeRecords,
   readRecords,
   repeatRecords,
@@ -23,8 +24,10 @@ import {
   blockerFinding,
   branchRef,
   findingId,
+  gptModel,
   headSha,
   nitFinding,
+  opusModel,
   prRef,
   pullRequest,
   reviewDate,
@@ -134,6 +137,18 @@ describe('withIds', () => {
     assert.match(first.id, /^[0-9a-f]{12}$/)
     assert.notEqual(first.id, second.id)
     assert.equal(kept.id, findingId)
+  })
+})
+
+describe('modelIn', () => {
+  it('gives the last model line, as a finding may quote one', () => {
+    const body = `🤖 **Nit:** Drop this:\n\n_Reviewed by ${gptModel}_\n\n_Reviewed by ${opusModel}_`
+
+    assert.equal(modelIn(body), opusModel)
+  })
+
+  it("gives none when the review doesn't say", () => {
+    assert.equal(modelIn('Reviewed by someone'), undefined)
   })
 })
 

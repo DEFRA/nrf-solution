@@ -12,6 +12,7 @@ import {
   findingRecords,
   isProductionRef,
   localDateOf,
+  modelIn,
   prRefOf,
   readRecords,
   reviewRecord
@@ -92,7 +93,8 @@ const COMMENTS_QUERY = `query($url: URI!) {
 /**
  * Text only an AI reviewer writes. It posts from a person's account, so the
  * author doesn't tell: these are the 🤖 and hidden markers of the team's
- * review skill and bridge, a bold severity label, and a signature.
+ * review skill and bridge, a bold severity label, and a signature. The line
+ * naming the model that reviewed tells too: see modelIn.
  */
 const AGENT_TEXT = [
   new RegExp(`^\\s*${AGENT_MARK}`, 'u'),
@@ -108,7 +110,7 @@ const AGENT_TEXT = [
  * @returns {boolean} Whether it's plainly an AI reviewer's
  */
 export const isAgentText = (body) =>
-  AGENT_TEXT.some((pattern) => pattern.test(body))
+  Boolean(modelIn(body)) || AGENT_TEXT.some((pattern) => pattern.test(body))
 
 /**
  * A comment a person seems to have left on a PR, with what shows whether it

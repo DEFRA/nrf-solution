@@ -1,6 +1,6 @@
 import { agentLabelOf } from './github-post.js'
 import { AGENT_REVIEW_PREFIX } from './github-reviews.js'
-import { modelIn } from './insights.js'
+import { findingText, modelIn } from './insights.js'
 import { matchFindings, readApiLines } from './repeats.js'
 import { run as runCommand } from './run.js'
 
@@ -16,7 +16,7 @@ import { run as runCommand } from './run.js'
  */
 
 /**
- * @typedef {OverlapCounts & { date: string, ref: string, headSha: string, model?: string, otherModel?: string }} OverlapRecord - With the exact model each review ran on, where known
+ * @typedef {OverlapCounts & { date: string, ref: string, headSha: string, model?: string, otherModel?: string }} OverlapRecord - With the exact model each review ran on, where known; the other's may be several, separated by commas
  */
 
 /**
@@ -28,7 +28,7 @@ import { run as runCommand } from './run.js'
 
 /**
  * @typedef {object} OtherReview
- * @property {string} [model] - The exact model it ran on, if it says
+ * @property {string} [model] - The exact model it ran on, or models separated by commas, if it says
  * @property {AgentComment[]} comments - The findings it posted
  */
 
@@ -50,14 +50,13 @@ import { run as runCommand } from './run.js'
 const BLOCKER_LABEL = agentLabelOf('blocker')
 // Where each finding with no line starts in a review's summary.
 const LISTED_ITEM = '\n\n- `'
-const MARKERS = /<!-- nrf-(?:finding|model):[^>]* -->/g
 
 /**
  * @param {{ where: string, body: string }} comment - Where a finding the agent posted is, and its text
- * @returns {AgentComment} It, without its hidden markers, marked whether it's a blocker
+ * @returns {AgentComment} It, without its hidden finding ID or model, marked whether it's a blocker
  */
 const asAgentComment = ({ where, body }) => {
-  const text = body.replace(MARKERS, '').trim()
+  const text = findingText(body)
   return { where, body: text, blocker: text.includes(BLOCKER_LABEL) }
 }
 
@@ -207,7 +206,7 @@ export function overlapCounts(compared) {
  * Compares a review's findings with each other agent review of the same
  * commit, one quick Claude run per review that posted findings.
  * @param {{ findings: import('./types.js').Finding[], others: OtherReview[], run?: typeof runCommand }} compared - This review's findings, each other review's, and how to run claude
- * @returns {Promise<Array<OverlapCounts & { otherModel?: string }>>} The counts against each other review, and its model if known
+ * @returns {Promise<Array<OverlapCounts & { otherModel?: string }>>} The counts against each other review, and its model, or models, if known
  */
 export async function compareWithOthers({
   findings,

@@ -1,5 +1,5 @@
 import { AGENT_NOTHING_RAISED, AGENT_REVIEW_PREFIX } from './github-reviews.js'
-import { findingMarker, modelMarker, severityCounts } from './insights.js'
+import { findingMarker, modelLine, severityCounts } from './insights.js'
 import { run as runCommand } from './run.js'
 
 const SEVERITY_LABELS = {
@@ -12,14 +12,18 @@ const SEVERITY_LABELS = {
 export const AGENT_COMMENT_PREFIX = '🤖 **'
 
 /**
- * @param {import('./types.js').Finding} finding - A finding
- * @returns {string} Its comment, marked as from your review agent, and with
- * the finding's ID hidden at the end so a follow-up can record its outcome
+ * A finding's comment, in the format the review-nrf-code skill sets: marked
+ * as an agent's, then the model that reviewed, then the finding's ID, hidden,
+ * so a follow-up can record its outcome.
+ * @param {{ finding: import('./types.js').Finding, model?: string }} posted - The finding, and the model, if known and not said elsewhere
+ * @returns {string} The comment
  */
-const commentBody = (finding) => {
-  const body = `${agentLabelOf(finding.severity)} ${finding.comment}`
-  return finding.id ? `${body}\n\n${findingMarker(finding.id)}` : body
-}
+const commentBody = ({ finding, model }) =>
+  [
+    `${agentLabelOf(finding.severity)} ${finding.comment}`,
+    ...(model ? [modelLine(model)] : []),
+    ...(finding.id ? [findingMarker(finding.id)] : [])
+  ].join('\n\n')
 
 /**
  * @param {import('./types.js').Severity} severity - A finding's severity
@@ -60,14 +64,14 @@ const UNPROCESSABLE = /HTTP 422/
  * @returns {{ commit_id: string, event: 'COMMENT', body: string, comments: Array<{ path: string, line: number, side: 'RIGHT', start_line?: number, start_side?: 'RIGHT', body: string }> }} The request body for GitHub's create-review API
  */
 export function buildReview({ headSha, findings, inline, model }) {
-  const marker = model ? [modelMarker(model)] : []
+  const reviewedBy = model ? [modelLine(model)] : []
   if (findings.length === 0) {
     return {
       commit_id: headSha,
       event: 'COMMENT',
       body: [
         `${AGENT_NOTHING_RAISED} at \`${headSha.slice(0, 7)}\`.`,
-        ...marker
+        ...reviewedBy
       ].join('\n\n'),
       comments: []
     }
@@ -77,12 +81,13 @@ export function buildReview({ headSha, findings, inline, model }) {
 
   const summary = `${AGENT_REVIEW_PREFIX}: ${totals(findings)}`
   const listed = unanchored.map(
-    (f) => `- \`${f.file}${f.line ? `:${f.line}` : ''}\`: ${commentBody(f)}`
+    (f) =>
+      `- \`${f.file}${f.line ? `:${f.line}` : ''}\`: ${commentBody({ finding: f })}`
   )
   return {
     commit_id: headSha,
     event: 'COMMENT',
-    body: [summary, ...listed, ...marker].join('\n\n'),
+    body: [summary, ...listed, ...reviewedBy].join('\n\n'),
     comments: anchored.map((f) => ({
       path: f.file,
       line: f.line,
@@ -90,7 +95,7 @@ export function buildReview({ headSha, findings, inline, model }) {
       ...(f.startLine && f.startLine < f.line
         ? { start_line: f.startLine, start_side: 'RIGHT' }
         : {}),
-      body: commentBody(f)
+      body: commentBody({ finding: f, model })
     }))
   }
 }

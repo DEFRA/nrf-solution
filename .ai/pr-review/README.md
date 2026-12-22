@@ -42,7 +42,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - Only production code counts: reviews of nrf-solution (tooling such as this bridge) aren't recorded.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
   - The `review-nrf-code` skill logs its findings there too. See [How findings are counted](#how-findings-are-counted).
-  - When a teammate's agent has already reviewed the same commit, the two reviews' blockers are compared (`insights/overlaps.jsonl`), with the model each ran on, read from a marker hidden in the posted review. The Insights page shows how many only one review caught, to judge whether more than one AI review is worth it. The earlier review counts only what it posted, after leaving out points already raised, so the share is an upper bound.
+  - When a teammate's agent has already reviewed the same commit, the two reviews' blockers are compared (`insights/overlaps.jsonl`), with the model each ran on, read from the `_Reviewed by <model>_` line that ends the posted review, as the `review-nrf-code` skill sets. The Insights page shows how many only one review caught, to judge whether more than one AI review is worth it. The earlier review counts only what it posted, after leaving out points already raised, so the share is an upper bound.
 
 ## How findings are counted
 
