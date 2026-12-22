@@ -487,6 +487,11 @@
           : []
       }
 
+      // When the wait started, and how it's counted. Until the bridge has
+      // read when the PR was marked ready, it counts from when it opened.
+      const waitingTitle = ({ readyAt, openedAt }) =>
+        `${readyAt ? 'Ready for review' : 'Opened'} ${formatDateTime(readyAt ?? openedAt)}. Time waited: working hours since then, Monday to Friday, 9am to 5pm UK time, leaving out bank holidays.`
+
       // The PR's title (its ticket number and description) links to it on
       // GitHub, where the comments are, followed by its repo and number, who
       // opened it unless it's yours, and how long it's waited since it was
@@ -512,10 +517,7 @@
               ].join(' · '),
               attrs:
                 typeof job.waitingHours === 'number' && job.readyAt !== null
-                  ? {
-                      title:
-                        'Time waited: working hours since it was ready for review, Monday to Friday, 9am to 5pm UK time, leaving out bank holidays'
-                    }
+                  ? { title: waitingTitle(job) }
                   : {}
             })
           ]
