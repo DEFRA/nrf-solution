@@ -1,13 +1,14 @@
 ---
 name: multi-model-reviewer
-description: Manual only, started by typing /multi-model-reviewer. A Claude-and-Codex review of a PR, a branch, or the current branch, in this repo or a submodule. Covers bugs, regressions, security, missing tests and coding standards (it runs review-nrf-code as a third reviewer).
-argument-hint: "[pr-url ... | repo-dir] [pr-number | branch-name] [base-branch] [codex-model] [major] [post]"
+description: Manual only, started by typing /multi-model-reviewer. A Claude-and-Codex review of a PR, a branch, the current branch, or every local branch for a Jira ticket, in this repo or a submodule. Covers bugs, regressions, security, missing tests and coding standards (it runs review-nrf-code as a third reviewer).
+argument-hint: "[pr-url ... | ticket-number | repo-dir] [pr-number | branch-name] [base-branch] [codex-model] [major] [post]"
 disable-model-invocation: true
 ---
 
 Arguments: `$ARGUMENTS`, in this order, all optional:
 
 - **PR URLs**: one or more GitHub PR URLs, in place of Repo and Target. The repo name gives Repo: `nrf-solution` is `.`, and `nrf-<dir>` is `<dir>`. With several, run every step for each PR, start all their reviewers together, and give each PR its own section in the report and its own question in step 7.
+- **Ticket number**: a Jira key such as `NRF2-1496`, in any case, in place of Target. Reviews the local branches with that number in their name, in every repo, or only in Repo if it is given. See step 1.
 - **Repo**: `.` for nrf-solution, or a submodule directory (`frontend`, `backend`, `impact-assessor`, `journey-tests`, `admin-frontend`, `performance-tests`). If the first argument is none of these, treat it as the Target and use the repo of the current directory.
 - **Target**: PR number or branch name. Default `HEAD`.
 - **Base**: base branch override.
@@ -19,6 +20,10 @@ Resolve Repo to an absolute path, `<repo>`. Run every `git` command as `git -C <
 
 1. Pin both ends to SHAs. Never check out files in `<repo>`; only the scratch clone in step 3 has a checkout.
    - PR number (strip any `#`): get its base and state with `gh pr view <num> --json baseRefName,state`. If the state is `CLOSED` or `MERGED`, stop and say so: a review cannot change it. Otherwise run `git fetch origin <base>` and `git fetch origin pull/<num>/head`. If Base was given, run `git fetch origin <Base>` before the `pull/<num>/head` fetch. Head is `git rev-parse FETCH_HEAD`, read straight after the second fetch.
+   - Ticket number: in `.` and each submodule, list the matching local branches with `git for-each-ref --format='%(refname:short)' refs/heads | grep -iE '<ticket>([^0-9]|$)'`, so `NRF2-149` does not match `NRF2-1496`.
+     - Show the repos and branches found before starting. If nothing matches, say so and stop. If one repo has several matches, ask which to review.
+     - For each match run `git fetch origin`. Head is the local branch, `refs/heads/<branch>`, even if `origin/<branch>` exists. If `origin/<branch>` has commits the local one does not, say how many are excluded. If the branch is checked out and the tree is dirty, say that uncommitted changes are excluded.
+     - Skip a branch with an empty diff and say so. Run every other step for each branch, start all their reviewers together, and give each repo its own section in the report. Treat them as branches, not PRs: nothing is posted, and step 7 asks one question for all of them.
    - Otherwise: run `git fetch origin`. Head is `origin/<target>`, or the local ref if there is no remote one, or `HEAD` if Target is empty. If a local branch of that name has commits that `origin/<target>` does not (`git rev-list --count origin/<target>..<target>`), say how many unpushed commits are excluded.
    - Base is `origin/<Base>` if given, else the PR's base, else `origin/main`.
    - Stop if the diff is empty. If Target is `HEAD` and the tree is dirty, say that uncommitted changes are excluded.
@@ -44,6 +49,7 @@ Resolve Repo to an absolute path, `<repo>`. Run every `git` command as `git -C <
    - Drop a finding only if it is wrong. If Codex or the Claude bug reviewer reports standards or style, keep it only if the standards review found it too. For a standards finding, also check that the rule it names is in `.ai/rules/` and that this diff added or changed the code; drop it otherwise. A standards `Blocker` becomes `major` and a `Suggestion` becomes `minor`. If other tests partly cover it, keep it as `minor` and say what is covered.
    - Prove any finding that a test cannot fail: export the head with `git -C <repo> archive <head-sha>` to a scratch directory, link the repo's installed dependencies, break the code there and run the test. If it cannot be run, mark the finding "not proven by running".
    - If Target is a PR, only now read its title and body, then each Jira ticket they name with [util-read-jira-ticket](../util-read-jira-ticket/SKILL.md). Compare the diff with every acceptance criterion. Add each mismatch as a finding tagged `AC check`, and correct any finding or suggested fix that contradicts a criterion: that needs a product decision, not just a code change. If there is no ticket or it cannot be read, say so in the report.
+   - If a ticket number was given, only now read that ticket the same way, and compare its acceptance criteria with all the reviewed branches together. A criterion is a mismatch only if none of them meets it and `origin/main` in the repo it belongs to does not already meet it. List the criteria that no reviewed branch covers, and say where each is met or that it is missing.
    - For a finding that depends on another PR (a `Depends-On:` line, a PR named in the body, a code comment or another finding), read that PR's state with `gh pr view <url> --json state` before keeping it. Never ask for a change in a closed or merged PR: ask for it in the one under review.
      - Merged: drop the finding unless the PR under review needs that change released first and it is not; then say what waits for the release.
      - Closed without merging: keep it, and ask the PR under review to name where that change now lives, or to stop depending on it.
