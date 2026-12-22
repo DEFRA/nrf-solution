@@ -17,6 +17,7 @@ import {
   feedbackActions
 } from '../src/own-prs.js'
 import {
+  analysisFailed,
   approvedReview,
   backendRepo,
   blockerFinding,
@@ -24,6 +25,7 @@ import {
   checksCompletedAt,
   commentUrl,
   conflictFile,
+  failedAnalysis,
   failedLog,
   feedbackItem,
   fourthReviewerLogin,
@@ -1306,6 +1308,117 @@ describe('createOwnPullRequests', () => {
       assert.equal(jobs.get(job.id).lastChecksFix.attempt, 2)
     })
 
+    describe('a SonarCloud analysis that failed to run', () => {
+      const { checkId, scanJobId } = failedAnalysis
+      const analysisView = ({ pending = [], ...changes } = {}) => ({
+        ...view,
+        checks: {
+          state: 'failing',
+          failing: [analysisFailed],
+          pending,
+          failedAnalysis: { ...failedAnalysis, ...changes }
+        }
+      })
+      const setUpAnalysis = (options) => {
+        const setup = setUpFailed(options)
+        const refreshWith = (pullRequestView) =>
+          setup.own.refresh({
+            job: setup.jobs.get(setup.job.id),
+            view: pullRequestView
+          })
+        const scanRerun = () => setup.jobs.get(setup.job.id).scanRerun
+        return { ...setup, refreshWith, scanRerun }
+      }
+
+      it('re-runs the scan once, without a Claude run', async () => {
+        const { github, checks, runQueued, refreshWith, scanRerun } =
+          setUpAnalysis()
+
+        await refreshWith(analysisView())
+        await refreshWith(analysisView())
+        await runQueued()
+
+        assert.deepEqual(
+          github.rerunJob.mock.calls.map(({ arguments: [call] }) => call),
+          [{ pr: pullRequest, jobId: scanJobId }]
+        )
+        assert.equal(checks.fix.mock.callCount(), 0)
+        assert.equal(scanRerun().needsYou, undefined)
+      })
+
+      it('needs you when it fails again, linking to the newest job', async () => {
+        const { github, refreshWith, scanRerun } = setUpAnalysis()
+
+        await refreshWith(analysisView())
+        await refreshWith(
+          analysisView({ checkId: checkId + 1, scanJobId: scanJobId + 1 })
+        )
+
+        assert.equal(github.rerunJob.mock.callCount(), 1)
+        assert.equal(scanRerun().needsYou, 'it failed again after a re-run')
+        assert.equal(
+          scanRerun().url,
+          `https://github.com/DEFRA/nrf-frontend/runs/${scanJobId + 1}`
+        )
+      })
+
+      it('needs you when the re-run gives no result in 30 minutes', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 0 })
+        const { refreshWith, scanRerun } = setUpAnalysis()
+
+        await refreshWith(analysisView())
+        t.mock.timers.tick(31 * 60 * 1000)
+        await refreshWith(analysisView())
+
+        assert.equal(scanRerun().needsYou, 'a re-run gave no new result')
+      })
+
+      it('needs you when GitHub refuses the re-run', async () => {
+        const { github, refreshWith, scanRerun } = setUpAnalysis()
+        github.rerunJob.mock.mockImplementation(async () => {
+          throw new Error('HTTP 403')
+        })
+
+        await refreshWith(analysisView())
+
+        assert.equal(scanRerun().needsYou, 're-running it failed: HTTP 403')
+      })
+
+      it("needs you when the scan's job isn't known", async () => {
+        const { github, refreshWith, scanRerun } = setUpAnalysis()
+
+        await refreshWith(analysisView({ scanJobId: undefined }))
+
+        assert.equal(github.rerunJob.mock.callCount(), 0)
+        assert.equal(
+          scanRerun().needsYou,
+          "the CI job that runs the scan wasn't found"
+        )
+      })
+
+      it('re-runs it again on a new commit', async () => {
+        const { github, refreshWith } = setUpAnalysis()
+
+        await refreshWith(analysisView())
+        await refreshWith({ ...analysisView(), headSha: pushedSha })
+
+        assert.equal(github.rerunJob.mock.callCount(), 2)
+      })
+
+      it('waits for running checks, and leaves it with auto-fix off', async () => {
+        const running = setUpAnalysis()
+        const off = setUpAnalysis({ autoAddress: false })
+
+        await running.refreshWith(
+          analysisView({ pending: [journeyTestsCheck] })
+        )
+        await off.refreshWith(analysisView())
+
+        assert.equal(running.github.rerunJob.mock.callCount(), 0)
+        assert.equal(off.github.rerunJob.mock.callCount(), 0)
+      })
+    })
+
     describe('journey tests that need another PR', () => {
       const journeyTests = journeyTestsCheck
       const backendPr = 'https://github.com/DEFRA/nrf-backend/pull/441'
@@ -1375,7 +1488,7 @@ describe('createOwnPullRequests', () => {
         assert.equal(checks.fetchServiceErrors.mock.callCount(), 0)
       })
 
-      it('adds a Depends-On for one of your open PRs and re-runs the tests', async () => {
+      it('adds a Depends-On for one of your open PRs, leaving that edit to run the tests again', async () => {
         const { jobs, job, own, github, checks, runQueued } = setUpJourney()
 
         await own.refresh({ job, view: journeyView })
@@ -1389,10 +1502,7 @@ describe('createOwnPullRequests', () => {
           pr: pullRequest,
           urls: [backendPr]
         })
-        assert.deepEqual(github.rerunJob.mock.calls[0].arguments[0], {
-          pr: pullRequest,
-          jobId: journeyJobId
-        })
+        assert.equal(github.rerunJob.mock.callCount(), 0)
         const last = jobs.get(job.id).lastChecksFix
         assert.deepEqual(last.dependsOnAdded, [backendPr])
         assert.equal(jobs.get(job.id).checksFixError, undefined)
@@ -1522,18 +1632,6 @@ describe('createOwnPullRequests', () => {
         await runQueued()
 
         assert.equal(github.rerunJob.mock.callCount(), 1)
-      })
-
-      it("doesn't re-run the tests when a pushed fix runs them anyway", async () => {
-        const { job, own, github, runQueued } = setUpJourney({
-          pushed: pushedSha
-        })
-
-        await own.refresh({ job, view: journeyView })
-        await runQueued()
-
-        assert.equal(github.addDependsOn.mock.callCount(), 1)
-        assert.equal(github.rerunJob.mock.callCount(), 0)
       })
     })
 

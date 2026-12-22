@@ -1235,7 +1235,11 @@
             `${commits} not on GitHub, rebased onto the PR: ${job.localCommits === 1 ? 'it goes' : 'they go'} out with the next push`
           ])
         }
-        lines.push(...branchUpdateLines(job), ...checksFixLines(job))
+        lines.push(
+          ...branchUpdateLines(job),
+          ...checksFixLines(job),
+          ...scanRerunLines(job)
+        )
         // A line with a link is all link, in the line's colour.
         return lines.map(([className, text, link]) =>
           link
@@ -1330,6 +1334,32 @@
           ])
         }
         return lines
+      }
+
+      // Re-running a SonarCloud scan whose analysis failed, or a link to
+      // re-run it yourself once that hasn't worked.
+      const scanRerunLines = ({ checks, own, scanRerun }) => {
+        if (
+          !checks?.failedAnalysis ||
+          !scanRerun ||
+          scanRerun.headSha !== own?.headSha
+        ) {
+          return []
+        }
+        return scanRerun.needsYou
+          ? [
+              [
+                'blocker',
+                `SonarCloud's analysis failed, and ${scanRerun.needsYou}. Needs you to re-run its scan`,
+                { href: scanRerun.url }
+              ]
+            ]
+          : [
+              [
+                'muted',
+                `Re-ran the SonarCloud scan ${timeOf(scanRerun.at)}, as its analysis failed`
+              ]
+            ]
       }
 
       // Address comments, or Post replies if posting them failed part-way.

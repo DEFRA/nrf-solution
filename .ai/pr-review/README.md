@@ -24,6 +24,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
     - When Claude says it fixed something but nothing was committed, the card shows what Claude said, and any Depends-On it asked for that the bridge wouldn't add.
     - Journey tests that failed while CI checked out the Depends-On PRs, before any test ran, aren't given to Claude: the card says why. That's two Depends-On PRs from one repo (`remote fork already exists`), or a Depends-On PR that doesn't merge with its main.
     - Failed journey tests are re-run once one of your PRs they depend on moves, since CI doesn't: when its head changes, or its head commit was made after the tests finished. Others' PRs aren't watched.
+    - When SonarCloud's analysis itself fails, there's nothing to fix, so its scan is re-run, once per commit. If it fails again, or gives no result in 30 minutes, the card has a red line linking to the job to re-run.
     - It adds Depends-On lines only for PRs in the running services and journey tests (never nrf-library or nrf-solution), never a second PR from a repo the PR already depends on one in, and the card warns when a description has two: CI can't check them out, so keep only the top of the stack.
   - Keeps PRs up to date with main: merges (never rebases or force-pushes), with Claude resolving conflicts.
   - Notifies you when a PR is approved, and when it's ready to merge: approved, no comments waiting, checks passed.

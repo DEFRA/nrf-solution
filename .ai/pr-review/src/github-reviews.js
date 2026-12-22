@@ -713,8 +713,8 @@ export async function addDependsOn({ pr, urls }) {
 }
 
 /**
- * Re-runs one failed GitHub Actions job, such as journey tests once a
- * Depends-On is added.
+ * Re-runs one GitHub Actions job, such as journey tests once a PR they
+ * depend on moves.
  * @param {{ pr: import('./types.js').PullRequest, jobId: number }} rerun - The PR, and the job
  */
 export async function rerunJob({ pr, jobId }) {

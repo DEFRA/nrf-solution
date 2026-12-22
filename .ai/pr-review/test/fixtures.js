@@ -254,6 +254,16 @@ export const approvedReview = {
 /** The journey tests' check run on a PR. */
 export const journeyTestsCheck = 'Run Journey Tests'
 
+/** The CI job that sends the code to SonarCloud. */
+export const pullRequestChecks = 'Run Pull Request Checks'
+
+/** A SonarCloud analysis that failed to run, and the CI job that sent it. */
+export const failedAnalysis = {
+  checkId: 157870151761,
+  scanJobId: 157866597707
+}
+export const analysisFailed = 'SonarCloud: analysis failed'
+
 /** A PR's checks with every one passed. */
 export const passingChecks = { state: 'passing', failing: [], pending: [] }
 

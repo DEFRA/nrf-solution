@@ -64,6 +64,7 @@ import { randomUUID } from 'node:crypto'
  * @property {import('./own-prs.js').ReviewNudge} [reviewNudge] - Replies not yet told to the reviewers in Slack, held back while comments wait for your decision
  * @property {'queued' | 'running'} [checksFixing] - Where fixing your PR's failed checks and SonarCloud issues has got to
  * @property {string} [checksFixHead] - The commit fixing them was last tried on, so it isn't tried there again
+ * @property {import('./own-prs.js').ScanRerun} [scanRerun] - The re-run of the SonarCloud scan after its analysis of one of your PRs failed
  * @property {import('./own-prs.js').LastChecksFix} [lastChecksFix] - What the last run fixing them did
  * @property {string} [checksFixError] - Why fixing them failed
  * @property {'queued' | 'running'} [branchUpdating] - Where bringing your PR up to date with its base branch has got to

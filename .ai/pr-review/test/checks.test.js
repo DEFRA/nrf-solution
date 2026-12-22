@@ -3,9 +3,12 @@ import { describe, it } from 'node:test'
 
 import { sonarIssuesOf, sonarProblems, toChecks } from '../src/checks.js'
 import {
+  analysisFailed,
   checksCompletedAt,
+  failedAnalysis,
   journeyTestsCheck,
   passingChecks,
+  pullRequestChecks,
   sonarProject,
   staticChecks
 } from './fixtures.js'
@@ -96,6 +99,52 @@ describe('failed GitHub Actions jobs', () => {
   })
 })
 
+describe('a SonarCloud analysis that failed to run', () => {
+  const analysis = run({
+    name: SONAR,
+    databaseId: failedAnalysis.checkId,
+    conclusion: 'CANCELLED',
+    summary:
+      '❌ The last analysis has failed.\n\n[See analysis details on SonarQube Cloud](https://sonarcloud.io/dashboard?id=DEFRA_nrf-frontend&pullRequest=685)'
+  })
+  const scan = run({
+    name: pullRequestChecks,
+    databaseId: failedAnalysis.scanJobId,
+    ...inWorkflow('Check Pull Request')
+  })
+
+  it('says so, with the job to re-run', () => {
+    const checks = toChecks(rollup(scan, analysis))
+
+    assert.deepEqual(checks.failing, [analysisFailed])
+    assert.deepEqual(checks.failedAnalysis, failedAnalysis)
+  })
+
+  it("has no job to re-run when the scan's job isn't there", () => {
+    const checks = toChecks(rollup(analysis))
+
+    assert.deepEqual(checks.failedAnalysis, {
+      checkId: failedAnalysis.checkId
+    })
+  })
+
+  it('is cleared by a later analysis that worked', () => {
+    const checks = toChecks(
+      rollup(
+        scan,
+        analysis,
+        run({
+          name: SONAR,
+          databaseId: failedAnalysis.checkId + 1,
+          summary: sonarSummary({ issues: 0, hotspots: 0 })
+        })
+      )
+    )
+
+    assert.deepEqual(checks, passingChecks)
+  })
+})
+
 describe('sonarIssuesOf', () => {
   const linkedSummary = ({ issues, label = 'New issues' }) =>
     `[${issues} ${label}](https://sonarcloud.io/project/issues?id=DEFRA_nrf-frontend&pullRequest=673&issueStatuses=OPEN)`
@@ -135,7 +184,7 @@ describe('toChecks', () => {
   it('passes when every check passed or was skipped', () => {
     const checks = toChecks(
       rollup(
-        run({ name: 'Run Pull Request Checks' }),
+        run({ name: pullRequestChecks }),
         run({ name: journeyTestsCheck }),
         run({ name: 'Auto-merge npm updates', conclusion: 'SKIPPED' }),
         run({ name: SONAR, summary: sonarSummary({ issues: 0, hotspots: 0 }) })
@@ -148,7 +197,7 @@ describe('toChecks', () => {
   it('is pending while a check is running', () => {
     const checks = toChecks(
       rollup(
-        run({ name: 'Run Pull Request Checks' }),
+        run({ name: pullRequestChecks }),
         run({
           name: journeyTestsCheck,
           status: 'IN_PROGRESS',
@@ -169,7 +218,7 @@ describe('toChecks', () => {
       rollup(
         run({ name: journeyTestsCheck, conclusion: FAILURE }),
         run({
-          name: 'Run Pull Request Checks',
+          name: pullRequestChecks,
           status: 'QUEUED',
           conclusion: null
         })

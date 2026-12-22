@@ -243,6 +243,38 @@ const DEPENDS_ON_REPOS = new Set(
   ].map((repo) => `defra/${repo}`)
 )
 
+/** How long a re-run SonarCloud scan has to give a result before it needs you. */
+const SCAN_RERUN_MAX_MS = 30 * 60 * 1000
+
+/**
+ * What was done about a SonarCloud analysis that failed to run. There's no
+ * code to fix, so it's never given to Claude or left in a worktree.
+ * @typedef {object} ScanRerun
+ * @property {string} headSha - The commit it failed on
+ * @property {number} checkId - SonarCloud's check run that failed
+ * @property {string} at - When the scan was re-run (ISO)
+ * @property {string} url - Where to re-run it yourself
+ * @property {string} [needsYou] - Why it needs you, once re-running it hasn't worked
+ */
+
+/**
+ * A SonarCloud analysis that failed on one of your PRs.
+ * @typedef {object} AnalysisToRerun
+ * @property {import('./jobs.js').Job} job - The PR's job
+ * @property {string} headSha - Its head commit
+ * @property {import('./checks.js').FailedAnalysis} analysis - The analysis
+ */
+
+/**
+ * Where to re-run a PR's SonarCloud scan yourself.
+ * @param {{ pr: import('./types.js').PullRequest, scanJobId?: number }} scan - The PR, and the CI job that runs its scan, if known
+ * @returns {string} The job's page, or the PR's checks
+ */
+const scanUrl = ({ pr, scanJobId }) =>
+  scanJobId
+    ? `https://github.com/${pr.owner}/${pr.repo}/runs/${scanJobId}`
+    : `${pr.url}/checks`
+
 /** The CI job that runs the journey tests, which check Depends-On PRs out. */
 const JOURNEY_TESTS = /journey tests/i
 
@@ -1081,7 +1113,7 @@ export function createOwnPullRequests({
       !isBusy &&
       !(await rerunForMovedDependencies({ job: updated, view }))
     ) {
-      autoFix({ job: updated, view, waiting })
+      await autoFix({ job: updated, view, waiting })
     }
     const readyForReviewers =
       updated.reviewNudge &&
@@ -1161,11 +1193,11 @@ export function createOwnPullRequests({
 
   /**
    * Queues the first thing auto-fix should do on one of your PRs: address
-   * new comments, bring it up to date with its base branch, or fix its
-   * failed checks.
+   * new comments, bring it up to date with its base branch, fix its failed
+   * checks, or re-run a SonarCloud analysis that failed.
    * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, waiting: WaitingComments }} pr - Its job, the PR as GitHub has it now, and the comments that can be addressed unattended
    */
-  function autoFix({ job, view, waiting }) {
+  async function autoFix({ job, view, waiting }) {
     // A failure before the head was known counts as on this commit. So does
     // a worktree that needs you, or every refresh would try again.
     const failedBefore =
@@ -1191,6 +1223,72 @@ export function createOwnPullRequests({
     ) {
       logger.info(`Fixing failed checks on ${job.pr.url}`)
       queueChecksFix({ id: job.id, headSha: view.headSha, found: view.checks })
+    } else if (
+      view.checks?.failedAnalysis &&
+      view.checks.pending.length === 0
+    ) {
+      await followFailedAnalysis({
+        job,
+        headSha: view.headSha,
+        analysis: view.checks.failedAnalysis
+      })
+    }
+  }
+
+  /**
+   * Re-runs the scan of a PR whose SonarCloud analysis failed, once per
+   * commit. If that fails too, or gives no result, it needs you.
+   * @param {AnalysisToRerun} failed - One of your PRs, its head commit, and the analysis
+   */
+  async function followFailedAnalysis({ job, headSha, analysis }) {
+    const last = job.scanRerun
+    if (last?.headSha !== headSha) {
+      await rerunScan({ job, headSha, analysis })
+      return
+    }
+    if (last.needsYou) {
+      return
+    }
+    // Until SonarCloud reports again, the failure showing is the old one.
+    const failedAgain = analysis.checkId !== last.checkId
+    if (failedAgain || Date.now() - Date.parse(last.at) > SCAN_RERUN_MAX_MS) {
+      const needsYou = failedAgain
+        ? 'it failed again after a re-run'
+        : 'a re-run gave no new result'
+      const url = scanUrl({ pr: job.pr, scanJobId: analysis.scanJobId })
+      jobs.update({ id: job.id, scanRerun: { ...last, url, needsYou } })
+    }
+  }
+
+  /**
+   * Re-runs the CI job that sends a PR's code to SonarCloud.
+   * @param {AnalysisToRerun} failed - One of your PRs, its head commit, and the analysis that failed
+   */
+  async function rerunScan({ job, headSha, analysis }) {
+    const { pr } = job
+    const { checkId, scanJobId } = analysis
+    const scanRerun = {
+      headSha,
+      checkId,
+      at: new Date().toISOString(),
+      url: scanUrl({ pr, scanJobId })
+    }
+    // Recorded first, so a refresh meanwhile doesn't re-run it too.
+    jobs.update({ id: job.id, scanRerun })
+    if (!scanJobId) {
+      const needsYou = "the CI job that runs the scan wasn't found"
+      jobs.update({ id: job.id, scanRerun: { ...scanRerun, needsYou } })
+      return
+    }
+    logger.info(`Re-running the SonarCloud scan on ${pr.url}: analysis failed`)
+    try {
+      await github.rerunJob({ pr, jobId: scanJobId })
+    } catch (error) {
+      logger.warn(
+        `Couldn't re-run the SonarCloud scan on ${pr.url}: ${error.message}`
+      )
+      const needsYou = `re-running it failed: ${error.message.slice(0, 300)}`
+      jobs.update({ id: job.id, scanRerun: { ...scanRerun, needsYou } })
     }
   }
 
@@ -1553,9 +1651,7 @@ export function createOwnPullRequests({
       pr,
       view,
       result,
-      related,
-      problems,
-      pushed
+      related
     })
     if (result.fixed.length > 0 && !pushed && dependsOnAdded.length === 0) {
       throw new Error(noCommitMessage({ result, view }))
@@ -1574,19 +1670,12 @@ export function createOwnPullRequests({
    * Adds the Depends-On lines the fix asked for, only for PRs it was offered
    * in DEPENDS_ON_REPOS, so a log can't get it to link anything else, and
    * never a second PR from one repo, which CI can't check out (see
-   * withoutSecondFromRepo). A push runs every check again; otherwise the
-   * failed jobs are re-run to pick up the PRs now depended on.
-   * @param {{ pr: import('./types.js').PullRequest, view: import('./github-reviews.js').PullRequestView, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[], pushed: boolean }} fix - The PR, how GitHub has it, the fix's result, the PRs it was offered, the problems it was given, and whether it pushed
+   * withoutSecondFromRepo). Editing the description runs every check again
+   * in each of those repos, so nothing is re-run here.
+   * @param {{ pr: import('./types.js').PullRequest, view: import('./github-reviews.js').PullRequestView, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }> }} fix - The PR, how GitHub has it, the fix's result, and the PRs it was offered
    * @returns {Promise<string[]>} The PRs now depended on
    */
-  async function addDependsOnFrom({
-    pr,
-    view,
-    result,
-    related,
-    problems,
-    pushed
-  }) {
+  async function addDependsOnFrom({ pr, view, result, related }) {
     const offered = new Set(
       related
         .map(({ url }) => url)
@@ -1600,11 +1689,6 @@ export function createOwnPullRequests({
     })
     if (dependsOnAdded.length > 0) {
       await github.addDependsOn({ pr, urls: dependsOnAdded })
-      if (!pushed) {
-        for (const { jobId } of problems.filter(({ jobId }) => jobId)) {
-          await github.rerunJob({ pr, jobId })
-        }
-      }
     }
     return dependsOnAdded
   }

@@ -6,6 +6,16 @@
  * @property {string[]} [warnings] - What passed checks still found, such as "SonarCloud: 2 new issues" when its quality gate passed; these don't hold a PR back
  * @property {SonarIssues} [sonar] - Where to read SonarCloud's new issues, when it found any
  * @property {FailedRun[]} [failedRuns] - The GitHub Actions jobs that failed, whose logs say why
+ * @property {FailedAnalysis} [failedAnalysis] - SonarCloud's analysis, when it failed to run, so found nothing to read or fix
+ */
+
+/**
+ * A SonarCloud analysis that failed on SonarCloud's side, as two of the same
+ * commit at once can. Re-running the job that sent it analyses the commit
+ * again.
+ * @typedef {object} FailedAnalysis
+ * @property {number} checkId - SonarCloud's check run
+ * @property {number} [scanJobId] - The GitHub Actions job that sent it, if it was found
  */
 
 /**
@@ -91,14 +101,23 @@ const ISSUES_LINK = /[?&]id=([\w.:-]+)&pullRequest=(\d+)/
 /** SonarCloud's check run, whose quality gate can pass with new issues. */
 const SONAR_CHECK = /^SonarCloud/
 
+/** SonarCloud's summary when the analysis itself failed, so has no results. */
+const ANALYSIS_FAILED = /analysis has failed/i
+
+/** The CI job that sends the code to SonarCloud, in every repo that does. */
+const SCAN_JOB = 'Run Pull Request Checks'
+
 /**
  * Reads how many new issues and security hotspots SonarCloud's check found,
  * from its summary ("[2 New issues](…)" or "[1 New Major Issues](…)", and
  * "[1 Security Hotspot](…)").
  * @param {string} [summary] - The check run's summary
- * @returns {string[]} What it found, such as "SonarCloud: 2 new issues"
+ * @returns {string[]} What it found, such as "SonarCloud: 2 new issues", or that its analysis failed
  */
 export function sonarProblems(summary = '') {
+  if (ANALYSIS_FAILED.test(summary)) {
+    return ['SonarCloud: analysis failed']
+  }
   const issues = newIssueCount(summary)
   // Fails safe if SonarCloud changes its summary.
   if (issues === null) {
@@ -236,6 +255,30 @@ function withWorkflowNames(results) {
 }
 
 /**
+ * SonarCloud's analysis, if it failed to run.
+ * @param {CheckContext[]} contexts - Each check's newest run
+ * @returns {FailedAnalysis | null} The analysis, or null if it ran
+ */
+function failedAnalysisIn(contexts) {
+  const analysis = contexts.find(
+    ({ name, status, summary }) =>
+      SONAR_CHECK.test(name ?? '') &&
+      status === 'COMPLETED' &&
+      ANALYSIS_FAILED.test(summary ?? '')
+  )
+  if (!analysis) {
+    return null
+  }
+  const scanJob = contexts.find(
+    (context) => context.name === SCAN_JOB && workflowOf(context)
+  )
+  return {
+    checkId: analysis.databaseId,
+    ...(scanJob && { scanJobId: scanJob.databaseId })
+  }
+}
+
+/**
  * Where a PR's checks on its head commit stand: its PR checks, journey tests,
  * SonarCloud and any others. SonarCloud fails only when its quality gate
  * does; new issues or security hotspots on a passing gate are warnings.
@@ -243,9 +286,8 @@ function withWorkflowNames(results) {
  * @returns {Checks} Where they stand
  */
 export function toChecks(rollup) {
-  const results = withWorkflowNames(
-    latestRuns(rollup?.contexts?.nodes ?? []).map(checkResult)
-  )
+  const contexts = latestRuns(rollup?.contexts?.nodes ?? [])
+  const results = withWorkflowNames(contexts.map(checkResult))
   // A failed check with findings (SonarCloud's new issues) is named by them.
   const failing = results
     .filter(({ result }) => result === 'failed')
@@ -271,6 +313,7 @@ export function toChecks(rollup) {
     state = 'pending'
   }
   const sonar = results.find((result) => result.sonar)?.sonar
+  const failedAnalysis = failedAnalysisIn(contexts)
   const failedRuns = results
     .filter(({ result, jobId }) => result === 'failed' && jobId)
     .map(({ name, jobId, completedAt }) => ({
@@ -284,7 +327,8 @@ export function toChecks(rollup) {
     pending,
     ...(warnings.length > 0 ? { warnings } : {}),
     ...(sonar ? { sonar } : {}),
-    ...(failedRuns.length > 0 ? { failedRuns } : {})
+    ...(failedRuns.length > 0 ? { failedRuns } : {}),
+    ...(failedAnalysis ? { failedAnalysis } : {})
   }
 }
 
