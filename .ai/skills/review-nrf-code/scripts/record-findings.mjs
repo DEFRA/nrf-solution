@@ -51,8 +51,7 @@ const FIELDS = {
   category: isText,
   rule: isTextOrNull,
   ruleStatus: oneOf('covered', 'unclear', 'missing', 'one-off'),
-  summary: isText,
-  proposedRule: isTextOrNull
+  summary: isText
 }
 
 const fail = (problem) => {

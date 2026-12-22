@@ -12,7 +12,7 @@
   - `lint`: an ESLint, Stylelint, Prettier or Ruff setting could catch it automatically. Use this for nits wherever you can.
   - `rule`: it needs a written rule in `.ai/rules/`, because a tool can't check it.
   - `none`: no general rule or lint setting could prevent it, such as a logic error or an edge case specific to this change. If an existing rule covers its kind of problem, use `rule`, even if this instance is specific.
-- `category`: a short kebab-case label for the kind of problem. Findings from many reviews are grouped by it, so reuse one that `node .ai/skills/review-nrf-code/scripts/record-findings.mjs --categories` lists if it fits. Only make a new one if none fits (for example `test-fixtures`, `jsdoc-types`, `error-logging`, `naming`, `duplication`). The category names the kind of problem, so it should fit the `concern`: `duplication` is repeated code that should be shared (maintainability), not a bug that duplicates data, which is a `logic-error`.
+- `category`: a short kebab-case label for the kind of problem. Findings from many reviews are grouped by it, so reuse one that `node .ai/skills/review-nrf-code/scripts/record-findings.mjs --categories` lists if it fits. Only make a new one if none fits (for example `test-fixtures`, `stale-wording`, `jsdoc-types`, `missing-tests`, `missing-validation`, `error-logging`, `naming`, `formatting`, `duplication`). The category names the kind of problem, so it should fit the `concern`: `duplication` is repeated code that should be shared (maintainability), not a bug that duplicates data, which is a `logic-error`.
 - `rule`: the rule file and heading that covers it, for example `tests.md > Fixtures`, or null if none does.
 - `ruleStatus`:
   - `covered`: an existing rule clearly covers it, so the problem is that it wasn't followed.
@@ -20,6 +20,3 @@
   - `missing`: no rule covers it, and it's a general problem likely to come up again.
   - `one-off`: specific to this change and not worth a rule.
 - `summary`: one sentence describing the general problem, not this PR's feature (say "test retypes a value a fixture holds", not "quote-summary test retypes the developer's email").
-- `proposedRule`: for `unclear` or `missing`, what would prevent it, otherwise null:
-  - when `preventableBy` is `lint`, the tool, the setting and its value, for example ``ESLint `prefer-const`: `error` ``;
-  - otherwise, a short imperative rule you'd add or a rewording of the existing one, in the style of the rule file.

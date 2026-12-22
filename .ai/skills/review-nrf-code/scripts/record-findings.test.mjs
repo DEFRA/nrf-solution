@@ -18,8 +18,7 @@ const finding = {
   category: 'error-logging',
   rule: 'javascript.md > Logging',
   ruleStatus: 'covered',
-  summary: 'logger.error is given a string instead of an error',
-  proposedRule: null
+  summary: 'logger.error is given a string instead of an error'
 }
 const review = {
   repo: 'nrf-frontend',
