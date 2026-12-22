@@ -19,27 +19,35 @@ const FAMILIES = [
 ]
 
 /**
+ * Claude Code adds [1m] to a model's ID when it runs with the larger context
+ * window: the same model, so the same version.
+ * @param {string | undefined} model - A model ID, e.g. claude-opus-5-6[1m]
+ * @returns {string} It without that, e.g. claude-opus-5-6, or that it wasn't recorded
+ */
+const versionOf = (model) => model?.replace(/\[1m\]$/, '') || NOT_RECORDED
+
+/**
  * @param {string | undefined} model - A model ID, e.g. claude-opus-5-5
  * @returns {string} Its family, e.g. Claude Opus; the ID itself if it isn't one known, or that it wasn't recorded
  */
 export function familyOf(model) {
-  if (!model) return NOT_RECORDED
+  const version = versionOf(model)
   for (const { pattern, prefix = '', upperCase } of FAMILIES) {
-    const name = pattern.exec(model)?.[1]
+    const name = pattern.exec(version)?.[1]
     if (name) {
       return upperCase
         ? name.toUpperCase()
         : `${prefix}${name[0].toUpperCase()}${name.slice(1).toLowerCase()}`
     }
   }
-  return model
+  return version
 }
 
 /**
  * What a model's reviews caught. Blockers count under whichever review
  * raised them first.
  * @typedef {object} ReviewerRow
- * @property {string} name - The family, or for a version, the exact model
+ * @property {string} name - The family, or for a version, the model ID (without any [1m])
  * @property {number} reviews - Full reviews it ran, of PRs and while coding
  * @property {number} blockers - Blockers they raised
  * @property {number | null} blockersPerReview - To 1 place; null with no reviews
@@ -124,10 +132,7 @@ export function reviewerBreakdown({ findings, reviews, outcomes }) {
   return {
     models: rows.map((family) => ({
       ...rowOf(family),
-      versions: splitBy({
-        ...family,
-        nameOf: (model) => model ?? NOT_RECORDED
-      }).map(rowOf)
+      versions: splitBy({ ...family, nameOf: versionOf }).map(rowOf)
     })),
     people: {
       findings: fromPeople.length,

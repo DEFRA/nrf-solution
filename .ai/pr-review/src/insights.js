@@ -94,6 +94,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
  * @property {FindingSource} source - Which run found it
  * @property {string | null} ruleFile - The rule's file, e.g. tests.md
  * @property {string} [model] - The exact model the review ran on, e.g. claude-opus-5-5
+ * @property {boolean} [modelAssumed] - Set when the model was filled in later from the bridge's default, for runs from before it was recorded
  */
 
 /**
@@ -118,7 +119,8 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
  * @property {Stage} stage - Whether it ran while coding or on a PR
  * @property {FindingSource} source - Which run it was
  * @property {number | null} findings - How many findings it recorded, or null for a migrated review
- * @property {string} [model] - The exact model it ran on, e.g. claude-opus-5-5, to compare what each finds; missing for reviews recorded before it was
+ * @property {string} [model] - The exact model it ran on, e.g. claude-opus-5-5, to compare what each finds; missing for people's comments and migrated reviews
+ * @property {boolean} [modelAssumed] - Set when the model was filled in later from the bridge's default, for runs from before it was recorded
  * @property {string} [effort] - The effort it ran at, e.g. low, if one was set
  * @property {string} [headSha] - The commit reviewed
  * @property {number} [linesChanged] - Lines the PR or branch adds and removes, to compare reviews of different sizes

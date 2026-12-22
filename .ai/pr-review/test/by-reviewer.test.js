@@ -79,6 +79,21 @@ describe('reviewerBreakdown', () => {
     )
   })
 
+  it('counts a model run with the larger context window as the same version', () => {
+    const { models } = reviewerBreakdown({
+      ...logsOf([
+        reviewBy({ model: opusModel, findings: [] }),
+        reviewBy({ model: `${opusModel}[1m]`, findings: [] })
+      ]),
+      outcomes: []
+    })
+
+    assert.deepEqual(
+      models[0].versions.map(({ name, reviews }) => [name, reviews]),
+      [[opusModel, 2]]
+    )
+  })
+
   it("lists reviews whose model wasn't recorded last, however many", () => {
     const { models } = reviewerBreakdown({
       ...logsOf([
