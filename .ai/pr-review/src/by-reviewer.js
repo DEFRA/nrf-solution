@@ -59,7 +59,7 @@ export function familyOf(model) {
 /**
  * @typedef {object} ReviewerBreakdown
  * @property {Array<ReviewerRow & { versions: ReviewerRow[] }>} models - Each family, most reviews first (any not recorded last), with its versions
- * @property {{ findings: number, blockers: number, prs: number }} people - What people raised on merged PRs that the agents' reviews missed: not comparable with a model's rate, as what the agents caught too isn't in it
+ * @property {{ findings: number, blockers: number, prs: number }} people - What people raised on merged PRs that no agent's review had: not comparable with a model's rate, as what the agents caught too isn't in it
  */
 
 /**

@@ -73,7 +73,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
 
 /**
  * @typedef {'fixed' | 'disputed' | 'ignored'} Outcome
- * @typedef {'review' | 'recheck' | 'skill' | 'human' | 'migrated'} FindingSource - Which run found a finding: the bridge's first review, its follow-up check, the review skill run by hand or by a coding agent, a person's comments on a merged PR (only what the agents' reviews missed), or a review collated before findings were logged one by one (whose file and commit weren't kept)
+ * @typedef {'review' | 'recheck' | 'skill' | 'human' | 'migrated'} FindingSource - Which run found a finding: the bridge's first review, its follow-up check, the review skill run by hand or by a coding agent, a person's comments on a merged PR (only what no agent's review had raised), or a review collated before findings were logged one by one (whose file and commit weren't kept)
  * @typedef {typeof STAGES[number]} Stage - Whether a finding was caught while the code was being written, or once it was in a PR
  */
 
@@ -94,6 +94,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
  * @property {FindingSource} source - Which run found it
  * @property {string | null} ruleFile - The rule's file, e.g. tests.md
  * @property {string} [model] - The exact model the review ran on, e.g. claude-opus-5-5
+ * @property {boolean} [agentReviewed] - For what a person raised: whether an AI reviewer had commented on the PR too, so missed it
  * @property {boolean} [modelAssumed] - Set when the model was filled in later from the bridge's default, for runs from before it was recorded
  */
 
@@ -200,7 +201,7 @@ export const repeatRecords = ({ links, pr, date }) =>
       pr: prRefOf(pr)
     }))
 
-/** Runs that aren't a review of the whole PR or branch: follow-up checks only look at new commits, and people's comments are only what the agents missed. */
+/** Runs that aren't a review of the whole PR or branch: follow-up checks only look at new commits, and people's comments are only what no agent's review had raised. */
 const PARTIAL_SOURCES = new Set(['recheck', 'human'])
 
 /**

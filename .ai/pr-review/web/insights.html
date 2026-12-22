@@ -532,7 +532,7 @@
       const overviewText = (report) => {
         const prReviews = `${plural({ count: report.reviews, noun: 'PR review' })} of ${plural({ count: report.prs, noun: 'PR' })}`
         const codingReviews = `${plural({ count: report.codingReviews, noun: 'review' })} while coding`
-        return `${plural({ count: report.findings, noun: 'finding' })} from ${prReviews} and ${codingReviews}${report.byReviewer.people.findings ? `, including ${report.byReviewer.people.findings} that people raised in PRs and the agents missed` : ''}`
+        return `${plural({ count: report.findings, noun: 'finding' })} from ${prReviews} and ${codingReviews}${report.byReviewer.people.findings ? `, including ${report.byReviewer.people.findings} that people raised in PRs and no agent's review had` : ''}`
       }
 
       const showBreakdowns = (report) => {
@@ -635,12 +635,12 @@
         return node
       }
 
-      // What people raised isn't a row beside the models: it's only what the
-      // agents missed, so a rate would look worse than it is.
+      // What people raised isn't a row beside the models: it's only what no
+      // agent's review had, so a rate would look worse than it is.
       const peopleText = ({ findings, blockers, prs }) =>
         findings === 0
-          ? "People: nothing logged yet that the agents missed. People's comments are read once a PR merges."
-          : `People: ${plural({ count: findings, noun: 'problem' })} the agents missed, on ${plural({ count: prs, noun: 'merged PR' })}. ${blockers} of them ${blockers === 1 ? 'was a blocker' : 'were blockers'}.`
+          ? "People: no problems logged yet beyond what agents' reviews raised. People's comments are read once a PR merges."
+          : `People: ${plural({ count: findings, noun: 'problem' })} that no agent's review had raised, on ${plural({ count: prs, noun: 'merged PR' })}. ${blockers} of them ${blockers === 1 ? 'was a blocker' : 'were blockers'}.`
 
       const showReviewers = ({ models, people }) => {
         const table = document.getElementById('reviewers-table')

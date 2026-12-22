@@ -7,7 +7,8 @@ import {
   analysisTools,
   analysisWindow,
   earlierCounts,
-  missingRules
+  missingRules,
+  raisedByPeople
 } from '../src/rules-analysis.js'
 import { readAllRuleSections, ruleSections } from '../src/rule-sections.js'
 import {
@@ -17,12 +18,15 @@ import {
   loggedReview,
   logsOf,
   nextDay,
+  otherPrRef,
   previousDay,
+  prRef,
   pythonRepoPath,
   renamedRule,
   reviewDate,
   rulesFile,
-  rulesUpdate
+  rulesUpdate,
+  suggestionFinding
 } from './fixtures.js'
 import { useTempDir } from './helpers.js'
 
@@ -198,6 +202,49 @@ describe('analysisWindow', () => {
     assert.equal(window.findings.length, 4)
     assert.equal(window.reviews.length, 3)
     assert.deepEqual(datesOf(window.earlier), [[dayBefore, 'rule']])
+  })
+})
+
+describe('raisedByPeople', () => {
+  it('lists each problem a person raised, one-offs too, and whether an agent reviewed the PR', () => {
+    const oneOff = { ...suggestionFinding, ruleStatus: 'one-off' }
+    const { findings, reviews } = logsOf([
+      loggedReview({ findings: [blockerFinding] }),
+      loggedReview({ source: 'human', findings: [oneOff] }),
+      loggedReview({
+        ref: otherPrRef,
+        source: 'human',
+        findings: [suggestionFinding]
+      })
+    ])
+
+    const raised = raisedByPeople({ findings, reviews })
+
+    assert.deepEqual(
+      raised.map(({ ref, ruleStatus, agentReviewed }) => ({
+        ref,
+        ruleStatus,
+        agentReviewed
+      })),
+      [
+        { ref: prRef, ruleStatus: oneOff.ruleStatus, agentReviewed: true },
+        {
+          ref: otherPrRef,
+          ruleStatus: suggestionFinding.ruleStatus,
+          agentReviewed: false
+        }
+      ]
+    )
+    assert.equal(raised[0].summary, suggestionFinding.summary)
+  })
+
+  it("knows an agent reviewed the PR when its own review isn't logged here", () => {
+    const { findings, reviews } = loggedReview({
+      source: 'human',
+      findings: [{ ...suggestionFinding, agentReviewed: true }]
+    })
+
+    assert.equal(raisedByPeople({ findings, reviews })[0].agentReviewed, true)
   })
 })
 

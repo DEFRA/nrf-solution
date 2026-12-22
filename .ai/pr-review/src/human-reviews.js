@@ -478,6 +478,7 @@ async function mergedPullRequests({ owner, since, run }) {
  * @param {{ ref: string, node: CommentedPullRequest, found: HumanFinding[], files: InsightFiles, at: Date }} read - The PR, as GitHub has it, the findings, the logs, and the time now
  */
 async function saveFindings({ ref, node, found, files, at }) {
+  const agentReviewed = agentComments(node).length > 0
   const context = {
     ref,
     stage: /** @type {const} */ ('pr'),
@@ -489,7 +490,7 @@ async function saveFindings({ ref, node, found, files, at }) {
     records: found.flatMap(({ createdAt, ...finding }) =>
       findingRecords({
         ...context,
-        findings: [finding],
+        findings: [{ ...finding, agentReviewed }],
         date: localDateOf(new Date(createdAt)),
         at: at.toISOString()
       })
@@ -571,7 +572,7 @@ export function createHumanReviews({
     })
     await saveFindings({ ref, node, found, files, at: now() })
     logger.info(
-      `Read people's comments on ${pr.url}: ${found.length} raised something the agents' reviews missed`
+      `Read people's comments on ${pr.url}: ${found.length} raised something no agent's review had`
     )
   }
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, it, mock } from 'node:test'
 
@@ -331,6 +331,22 @@ describe('createHumanReviews', () => {
 
     const [{ comments }] = classify.mock.calls[0].arguments
     assert.deepEqual(comments[0].replies, [])
+  })
+
+  it('says whether an AI reviewer had commented on the PR too', async () => {
+    const person = commentNode()
+    const agent = commentNode({ body: '🤖 **Nit:** Name it.' })
+    for (const threads of [[[person]], [[person], [agent]]]) {
+      await rm(files().reviewsFile, { force: true })
+      await setUp({ node: prNode({ threads }) }).log()
+    }
+
+    assert.deepEqual(
+      (await readRecords(files().findingsFile)).map(
+        ({ agentReviewed }) => agentReviewed
+      ),
+      [false, true]
+    )
   })
 
   it('dates a finding by its comment, but times it as logged', async () => {

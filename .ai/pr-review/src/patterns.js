@@ -27,7 +27,7 @@ const MAX_EXAMPLES = 5
  * @property {Partial<Record<import('./types.js').PreventableBy, number>>} preventableBy - By what would prevent it
  * @property {Partial<Record<import('./insights.js').Stage, number>>} stage - By whether it was caught while coding or in a PR
  * @property {number} ruleNotFollowed - How many broke an existing rule
- * @property {number} fromPeople - How many a person raised and the agents' reviews missed
+ * @property {number} fromPeople - How many a person raised and no agent's review had
  */
 
 /**

@@ -5,7 +5,7 @@ import { askModel } from './ask-model.js'
 import { config } from './config.js'
 import { localDateOf, readRecords, summariseInsights } from './insights.js'
 import { isAfter } from './insights-filters.js'
-import { collatePatterns } from './patterns.js'
+import { collatePatterns, isPrReview } from './patterns.js'
 import { loadPrompt } from './prompt.js'
 import { currentFindings } from './rule-renames.js'
 import { readAllRuleSections } from './rule-sections.js'
@@ -163,6 +163,42 @@ export function earlierCounts(earlier) {
     .sort((a, b) => b.findings - a.findings)
 }
 
+/** What the analysis reads of each problem a person raised. */
+const RAISED_FIELDS = [
+  'ref',
+  'file',
+  'severity',
+  'concern',
+  'category',
+  'preventableBy',
+  'rule',
+  'ruleStatus',
+  'summary'
+]
+
+/**
+ * A problem a person raised on a merged PR that no agent's review had: those
+ * RAISED_FIELDS of the finding, and whether an agent reviewed the PR too, so
+ * missed it.
+ * @typedef {Pick<import('./insights.js').LoggedFinding, 'ref' | 'file' | 'severity' | 'concern' | 'category' | 'preventableBy' | 'rule' | 'ruleStatus' | 'summary'> & { agentReviewed: boolean }} RaisedByPerson
+ */
+
+/**
+ * What people raised, one by one: patterns split alike problems by how each
+ * was classified, leave out one-offs, and show only a few examples.
+ * @param {import('./insights.js').InsightLogs} logs - The findings in the window, and every review
+ * @returns {RaisedByPerson[]} Each problem a person raised
+ */
+export function raisedByPeople({ findings, reviews }) {
+  const logged = new Set(reviews.filter(isPrReview).map(({ ref }) => ref))
+  return findings
+    .filter(({ source }) => source === 'human')
+    .map((finding) => ({
+      ...Object.fromEntries(RAISED_FIELDS.map((name) => [name, finding[name]])),
+      agentReviewed: Boolean(finding.agentReviewed) || logged.has(finding.ref)
+    }))
+}
+
 /**
  * @param {{ section: import('./rule-sections.js').RuleSection, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'> }} lookup - The rule's section, the nrf-solution checkout to look in, and where to say if git can't tell
  * @returns {Promise<string | null>} When the section's lines last changed (YYYY-MM-DD), or null if git can't tell
@@ -198,6 +234,7 @@ async function sectionLastChanged({ section, cwd, logger }) {
  * @property {import('./rules-updates.js').RulesUpdate | null} update - When the last applied analysis's rule changes merged to main, or null if none has
  * @property {Map<string, import('./rule-sections.js').RuleSection>} sections - The rules' headings
  * @property {import('./patterns.js').Patterns} patterns - The findings in the window, collated into patterns
+ * @property {RaisedByPerson[]} fromPeople - What people raised in the window
  * @property {ReturnType<typeof earlierCounts>} earlier - Each pattern's counts before the window
  * @property {import('./insights.js').InsightsSummary} outcomes - What authors did about every finding
  */
@@ -221,9 +258,10 @@ async function readInsights({ cwd, submodules, logger, onStep }) {
     submodules
   })
   onStep('Finding when each rule cited last changed')
+  const reviews = await readRecords(config.reviewsFile)
   const window = analysisWindow({
     findings,
-    reviews: await readRecords(config.reviewsFile),
+    reviews,
     update,
     lastChanged: await ruleChangeDates({ findings, sections, cwd, logger })
   })
@@ -233,6 +271,7 @@ async function readInsights({ cwd, submodules, logger, onStep }) {
     update,
     sections,
     patterns: collatePatterns(window),
+    fromPeople: raisedByPeople({ findings: window.findings, reviews }),
     earlier: earlierCounts(window.earlier),
     outcomes: summariseInsights({
       findings,
@@ -490,8 +529,16 @@ async function promptAudit({ cwd, tools, logger, onStep }) {
  * @returns {Promise<string>} The prompt
  */
 async function analysisPrompt({ insights, cwd, submodules, audit }) {
-  const { findings, lastRun, update, sections, patterns, earlier, outcomes } =
-    insights
+  const {
+    findings,
+    lastRun,
+    update,
+    sections,
+    patterns,
+    fromPeople,
+    earlier,
+    outcomes
+  } = insights
   const toJson = (value) => JSON.stringify(value, null, 2)
   return loadPrompt({
     name: 'update-rules',
@@ -500,6 +547,7 @@ async function analysisPrompt({ insights, cwd, submodules, audit }) {
         ? `since the last applied analysis's rule changes merged to main, at ${update.at}`
         : '(all of them, as no analysis has been applied yet)',
       patterns: toJson(patterns),
+      fromPeople: toJson(fromPeople),
       earlier: toJson(earlier),
       outcomes: toJson(outcomes),
       lastRun: lastRun ? toJson(lastRun) : 'null (this is the first run)',
