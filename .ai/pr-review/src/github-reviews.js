@@ -552,6 +552,7 @@ export async function fetchMyLogin() {
  * @property {string} title - Its title
  * @property {string} author - Its author's login
  * @property {string} [openedAt] - When it was opened (ISO)
+ * @property {string | null} [readyAt] - When it was last ready for review (ISO): when it was opened, unless it was marked ready later; null while it's a draft; left out when not known, as gh pr view doesn't say when it was marked ready
  * @property {number} [linesChanged] - Lines it adds and removes, to compare reviews of different sizes
  * @property {PeerReview[]} reviews - Each reviewer's latest review
  * @property {string[]} dependsOn - PR URLs its description depends on
@@ -578,7 +579,7 @@ export async function fetchPullRequest({ url, myLogin }) {
         'view',
         url,
         '--json',
-        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,body,reviewDecision,mergeStateStatus,createdAt,additions,deletions'
+        'state,headRefOid,headRefName,baseRefName,isCrossRepository,title,author,reviews,body,reviewDecision,mergeStateStatus,createdAt,additions,deletions,isDraft'
       ]
     })
   )
@@ -601,8 +602,22 @@ const linesChangedOf = ({ additions, deletions }) =>
     : {}
 
 /**
+ * @typedef {{ nodes: Array<{ createdAt: string }> }} ReadyForReviewEvents - When a PR was last marked ready for review, as GitHub's timeline gives it: none if it never was
+ */
+
+/**
+ * @param {{ isDraft?: boolean, createdAt?: string, timelineItems?: ReadyForReviewEvents }} view - A PR's draft state, when it was opened, and when it was last marked ready, if read
+ * @returns {{ readyAt?: string | null }} When it was last ready for review, if that's known
+ */
+const readyAtOf = ({ isDraft, createdAt, timelineItems }) => {
+  if (isDraft) return { readyAt: null }
+  if (!timelineItems) return {}
+  return { readyAt: timelineItems.nodes[0]?.createdAt ?? createdAt }
+}
+
+/**
  * Builds what the bridge needs to know about a PR from GitHub's fields.
- * @param {{ view: { state: string, headRefOid: string, headRefName: string, baseRefName: string, isCrossRepository?: boolean, title: string, author?: { login?: string }, reviews?: GitHubReview[], comments?: ConversationComment[], body?: string, reviewDecision?: string | null, mergeStateStatus?: string | null, createdAt?: string, additions?: number, deletions?: number }, comments: InlineComment[], myLogin: string, threads?: import('./threads.js').ReviewThread[] }} pr - The PR's fields, who wrote each of its comments, your login, and its review threads if read (to count each reviewer's open ones)
+ * @param {{ view: { state: string, headRefOid: string, headRefName: string, baseRefName: string, isCrossRepository?: boolean, title: string, author?: { login?: string }, reviews?: GitHubReview[], comments?: ConversationComment[], body?: string, reviewDecision?: string | null, mergeStateStatus?: string | null, createdAt?: string, additions?: number, deletions?: number, isDraft?: boolean, timelineItems?: ReadyForReviewEvents }, comments: InlineComment[], myLogin: string, threads?: import('./threads.js').ReviewThread[] }} pr - The PR's fields, who wrote each of its comments, your login, and its review threads if read (to count each reviewer's open ones)
  * @returns {PullRequestView} The PR
  */
 export function toPullRequestView({ view, comments, myLogin, threads }) {
@@ -624,6 +639,7 @@ export function toPullRequestView({ view, comments, myLogin, threads }) {
     title: view.title,
     author,
     openedAt: view.createdAt,
+    ...readyAtOf(view),
     ...linesChangedOf(view),
     reviews: threads ? withOpenThreads({ reviews, threads, myLogin }) : reviews,
     dependsOn: parseDependsOn(view.body),

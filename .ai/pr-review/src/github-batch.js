@@ -16,7 +16,8 @@ const MAX_THREAD_COMMENTS = 30
 
 const PULL_REQUEST_FIELDS = `
   state headRefOid headRefName baseRefName isCrossRepository title body
-  reviewDecision mergeStateStatus createdAt additions deletions
+  reviewDecision mergeStateStatus createdAt additions deletions isDraft
+  timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) { nodes { ... on ReadyForReviewEvent { createdAt } } }
   author { login __typename }
   reviews(last: 100) { nodes { id author { login __typename } state body submittedAt commit { oid } } }
   comments(last: 100) { nodes { id author { login __typename } body createdAt url } }
@@ -44,6 +45,8 @@ const PULL_REQUEST_FIELDS = `
  * @property {string} title - Its title
  * @property {string} body - Its description
  * @property {string} createdAt - When it was opened (ISO)
+ * @property {boolean} isDraft - Whether it's a draft
+ * @property {import('./github-reviews.js').ReadyForReviewEvents} timelineItems - When it was last marked ready for review, if it was ever a draft
  * @property {number} additions - Lines it adds
  * @property {number} deletions - Lines it removes
  * @property {string | null} reviewDecision - APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED

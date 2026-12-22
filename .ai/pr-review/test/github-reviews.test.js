@@ -105,6 +105,30 @@ describe('peerReviews', () => {
     )
   })
 
+  it('reads when the PR was last ready for review: when it was marked ready, when it was opened, or null while a draft', () => {
+    const view = {
+      state: 'OPEN',
+      headRefOid: headSha,
+      title: 'A PR',
+      createdAt: prOpenedAt,
+      isDraft: false
+    }
+    const readyAt = (fields) =>
+      toPullRequestView({ view: { ...view, ...fields }, comments: [], myLogin })
+        .readyAt
+
+    assert.equal(
+      readyAt({
+        timelineItems: { nodes: [{ createdAt: '2026-12-21T10:00:00Z' }] }
+      }),
+      '2026-12-21T10:00:00Z'
+    )
+    assert.equal(readyAt({ timelineItems: { nodes: [] } }), prOpenedAt)
+    assert.equal(readyAt({ isDraft: true }), null)
+    // gh pr view doesn't say when a PR was marked ready.
+    assert.equal(readyAt({}), undefined)
+  })
+
   it('counts the lines the PR adds and removes, when GitHub says both', () => {
     const view = { state: 'OPEN', headRefOid: headSha, title: 'A PR' }
 

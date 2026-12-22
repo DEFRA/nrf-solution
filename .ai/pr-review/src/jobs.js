@@ -22,6 +22,8 @@ import { randomUUID } from 'node:crypto'
  * @property {JobStatus} status - Where it's got to
  * @property {string} [createdAt] - When the link was seen (ISO)
  * @property {string} [openedAt] - When the PR was opened on GitHub (ISO)
+ * @property {string | null} [readyAt] - When the PR was last ready for review (ISO), null while it's a draft
+ * @property {number} [waitingHours] - Working hours since it was ready for review, worked out when the list is sent
  * @property {number} [linesChanged] - Lines the PR adds and removes, as GitHub last said
  * @property {string} [startedAt] - When the review started (ISO)
  * @property {string} [finishedAt] - When it finished, was skipped or expired (ISO)
@@ -76,6 +78,18 @@ import { randomUUID } from 'node:crypto'
 const OPEN_STATUSES = new Set(['pending', 'queued', 'running'])
 
 /** @typedef {ReturnType<typeof createJobStore>} JobStore */
+
+/**
+ * When a PR was last ready for review: what GitHub said, or what its job
+ * already knew when GitHub didn't say (gh pr view doesn't say when a PR was
+ * marked ready, only the batched checks do).
+ * @param {{ view: import('./github-reviews.js').PullRequestView, job?: Job }} known - What GitHub said of the PR, and its job, if it has one
+ * @returns {{ readyAt?: string | null }} When it was last ready, if known
+ */
+export function keptReadyAt({ view, job }) {
+  if (view.readyAt !== undefined) return { readyAt: view.readyAt }
+  return job?.readyAt === undefined ? {} : { readyAt: job.readyAt }
+}
 
 /**
  * What the review page shows, held in memory only. Finished reviews come from

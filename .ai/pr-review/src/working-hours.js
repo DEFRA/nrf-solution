@@ -1,8 +1,8 @@
 const HOUR_MS = 60 * 60 * 1000
 const ZONE = 'Europe/London'
 
-/** The working day, UK time, in hours from midnight: 09:00 to 17:30. */
-export const WORKING_DAY = { start: 9, end: 17.5 }
+/** The working day, UK time, in hours from midnight: 09:00 to 17:00. */
+export const WORKING_DAY = { start: 9, end: 17 }
 
 /** GOV.UK's list of UK bank holidays, by nation. */
 const BANK_HOLIDAYS_URL = 'https://www.gov.uk/bank-holidays.json'
@@ -76,8 +76,8 @@ const isWeekend = (date) => {
 }
 
 /**
- * Counts time in the working day only: Monday to Friday, 09:00 to 17:30 UK
- * time, leaving out bank holidays. A PR raised at 17:00 on a Friday and
+ * Counts time in the working day only: Monday to Friday, 09:00 to 17:00 UK
+ * time, leaving out bank holidays. A PR raised at 16:30 on a Friday and
  * reviewed at 09:30 on the Monday waited an hour.
  * @param {Set<string>} holidays - Bank holidays (YYYY-MM-DD)
  * @returns {(span: { start: string, end: string }) => number} The working hours between two times (ISO); 0 if the end is first
@@ -116,4 +116,46 @@ export async function readBankHolidays({ fetch = globalThis.fetch } = {}) {
   }
   const { 'england-and-wales': nation } = await response.json()
   return new Set(nation.events.map(({ date }) => date))
+}
+
+/**
+ * @typedef {object} BankHolidays
+ * @property {() => Promise<Set<string> | undefined>} load - Reads the bank holidays once, sharing a read under way; undefined, and read again next time, if GOV.UK couldn't be read
+ * @property {() => Set<string> | undefined} known - The bank holidays, if read yet, without waiting
+ */
+
+/**
+ * The bank holidays, read from GOV.UK once and kept: its list covers a year
+ * or so ahead. Without it, working hours leave out weekends only, which is
+ * still closer than counting every hour.
+ * @param {{ read?: () => Promise<Set<string>>, logger?: Pick<import('./types.js').Logger, 'warn'> }} [options] - How to read them, and where to say a read failed
+ * @returns {BankHolidays} The bank holidays
+ */
+export function createBankHolidays({
+  read = readBankHolidays,
+  logger = console
+} = {}) {
+  let known
+  let loading
+  const load = () => {
+    if (known) return Promise.resolve(known)
+    loading ??= read()
+      .then(
+        (holidays) => {
+          known = holidays
+          return holidays
+        },
+        (error) => {
+          logger.warn(
+            `Couldn't read the bank holidays from GOV.UK, so working hours leave out weekends only: ${error.message}`
+          )
+          return undefined
+        }
+      )
+      .finally(() => {
+        loading = undefined
+      })
+    return loading
+  }
+  return { load, known: () => known }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { createJobStore } from '../src/jobs.js'
+import { createJobStore, keptReadyAt } from '../src/jobs.js'
 import {
   commentedAt,
   headSha,
@@ -109,5 +109,27 @@ describe('createJobStore', () => {
     now = new Date(createdAt.getTime() + hours(25))
     store.expirePending(hours(24))
     assert.equal(store.get(job.id).status, 'expired')
+  })
+})
+
+describe('keptReadyAt', () => {
+  const readyAt = '2026-12-21T10:00:00Z'
+
+  it('takes when GitHub said the PR was ready, or that it is a draft', () => {
+    assert.deepEqual(keptReadyAt({ view: { readyAt }, job: {} }), { readyAt })
+    assert.deepEqual(
+      keptReadyAt({ view: { readyAt: null }, job: { readyAt } }),
+      {
+        readyAt: null
+      }
+    )
+  })
+
+  it("keeps what the job knew when GitHub didn't say", () => {
+    assert.deepEqual(keptReadyAt({ view: {}, job: { readyAt } }), { readyAt })
+    assert.deepEqual(keptReadyAt({ view: {}, job: { readyAt: null } }), {
+      readyAt: null
+    })
+    assert.deepEqual(keptReadyAt({ view: {} }), {})
   })
 })

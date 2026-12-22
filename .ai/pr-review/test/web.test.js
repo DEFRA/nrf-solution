@@ -131,6 +131,7 @@ describe('startWebServer', () => {
       recentTokens: async () => tokensUsedRecently,
       tokenWindowHours: tokenWindow,
       isLoading: () => loading,
+      now: () => new Date('2026-12-22T12:00:00Z'),
       logger
     })
     const page = await (await fetch(`${base}/`)).text()
@@ -366,6 +367,19 @@ describe('startWebServer', () => {
     const body = await (await authed({ path: '/api/jobs' })).json()
 
     assert.equal(body.loading, true)
+  })
+
+  it("gives each PR's working hours since it was ready for review, and none for a draft", async () => {
+    // Ready at 16:00 on Friday 18 Dec: an hour that day, then Monday's 8
+    // and 3 so far on Tuesday 22 Dec.
+    store.update({ id: job.id, readyAt: '2026-12-18T16:00:00Z' })
+    const ready = await (await authed({ path: '/api/jobs' })).json()
+    store.update({ id: job.id, readyAt: null })
+    const draft = await (await authed({ path: '/api/jobs' })).json()
+    store.update({ id: job.id, readyAt: undefined })
+
+    assert.equal(ready.jobs[0].waitingHours, 12)
+    assert.equal(draft.jobs[0].waitingHours, undefined)
   })
 
   it('says the job list has loaded once startup has finished', async () => {

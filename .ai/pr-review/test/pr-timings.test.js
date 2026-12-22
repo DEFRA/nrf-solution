@@ -24,7 +24,8 @@ const hoursAgo = (hours) =>
 const calendarHours = ({ start, end }) =>
   Math.max(0, Date.parse(end) - Date.parse(start)) / HOUR_MS
 
-const noHolidays = async () => new Set()
+/** Bank holidays already read: none. */
+const noHolidays = { load: async () => new Set(), known: () => new Set() }
 
 const person = (login) => ({ login, __typename: 'User' })
 
@@ -327,7 +328,7 @@ describe('createPullRequestTimings', () => {
 
     const timings = await createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       run: gh,
       now: () => now
     })()
@@ -343,7 +344,7 @@ describe('createPullRequestTimings', () => {
     const gh = fakeGh()
     const read = createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       run: gh,
       now: () => now
     })
@@ -359,7 +360,7 @@ describe('createPullRequestTimings', () => {
     let time = now
     const read = createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       run: gh,
       now: () => time
     })
@@ -380,7 +381,7 @@ describe('createPullRequestTimings', () => {
     let time = now
     const read = createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       logger,
       run: gh,
       now: () => time
@@ -406,7 +407,7 @@ describe('createPullRequestTimings', () => {
     let time = now
     const read = createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       run: gh,
       now: () => time
     })
@@ -423,7 +424,7 @@ describe('createPullRequestTimings', () => {
     const gh = fakeGh()
     const read = createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       run: gh,
       now: () => now
     })
@@ -438,7 +439,7 @@ describe('createPullRequestTimings', () => {
     const gh = fakeGh()
     const read = createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       isStarted: () => false,
       run: gh,
       now: () => now
@@ -454,7 +455,7 @@ describe('createPullRequestTimings', () => {
     const points = { resetAt: undefined }
     const read = createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       pointsLow: () => points.resetAt,
       run: gh,
       now: () => time
@@ -471,7 +472,7 @@ describe('createPullRequestTimings', () => {
     const gh = fakeGh()
     const read = createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: noHolidays,
+      bankHolidays: noHolidays,
       pointsLow: () => hoursAgo(-1),
       run: gh,
       now: () => now
@@ -481,7 +482,7 @@ describe('createPullRequestTimings', () => {
     assert.equal(gh.mock.callCount(), 0)
   })
   it('counts times in working hours, leaving out bank holidays', async () => {
-    // Opened at 17:00 on Thursday 24 Dec, merged at 10:00 on Tuesday 29 Dec:
+    // Opened at 16:00 on Thursday 24 Dec, merged at 10:00 on Tuesday 29 Dec:
     // past Christmas Day, the weekend and the Boxing Day holiday.
     const gh = mock.fn(async ({ args }) =>
       args.some((arg) => arg.includes('in:name'))
@@ -491,7 +492,7 @@ describe('createPullRequestTimings', () => {
               pageInfo: { hasNextPage: false, endCursor: null },
               nodes: [
                 pullRequest({
-                  openedAt: '2026-12-24T17:00:00Z',
+                  openedAt: '2026-12-24T16:00:00Z',
                   mergedAt: '2026-12-29T10:00:00Z'
                 })
               ]
@@ -501,47 +502,26 @@ describe('createPullRequestTimings', () => {
 
     const timings = await createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: async () => new Set(['2026-12-25', '2026-12-28']),
+      bankHolidays: {
+        load: async () => new Set(['2026-12-25', '2026-12-28']),
+        known: () => undefined
+      },
       run: gh,
       now: () => new Date('2026-12-29T12:00:00Z')
     })()
 
-    assert.equal(timings.periods.month.summary.merge.medianHours, 1.5)
-    assert.equal(timings.workingDayHours, 8.5)
+    assert.equal(timings.periods.month.summary.merge.medianHours, 2)
+    assert.equal(timings.workingDayHours, 8)
   })
 
-  it('reads the bank holidays once, not on every read', async () => {
-    const readHolidays = mock.fn(async () => new Set())
-    let time = now
-    const read = createPullRequestTimings({
-      owner: 'DEFRA',
-      readHolidays,
-      run: fakeGh(),
-      now: () => time
-    })
-    await read()
-    time = new Date(now.getTime() + 61 * 60 * 1000)
-
-    await read()
-    await new Promise((resolve) => setImmediate(resolve))
-
-    assert.equal(readHolidays.mock.callCount(), 1)
-  })
-
-  it("leaves out weekends only, and says so, when GOV.UK's bank holidays can't be read", async () => {
-    const logger = { warn: mock.fn() }
-
+  it("leaves out weekends only when GOV.UK's bank holidays couldn't be read", async () => {
     const timings = await createPullRequestTimings({
       owner: 'DEFRA',
-      readHolidays: async () => {
-        throw new Error('HTTP 503')
-      },
-      logger,
+      bankHolidays: { load: async () => undefined, known: () => undefined },
       run: fakeGh(),
       now: () => now
     })()
 
     assert.equal(timings.periods.month.summary.merge.count, 1)
-    assert.match(logger.warn.mock.calls[0].arguments[0], /bank holidays.*503/)
   })
 })

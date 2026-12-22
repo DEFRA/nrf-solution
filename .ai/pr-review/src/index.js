@@ -31,7 +31,7 @@ import {
   severityCounts,
   withIds
 } from './insights.js'
-import { createJobStore } from './jobs.js'
+import { createJobStore, keptReadyAt } from './jobs.js'
 import {
   OUTCOME_REACTIONS,
   outcomeReaction,
@@ -54,6 +54,7 @@ import { pruneTokens, tokensInWindow } from './claude.js'
 import { followedJob } from './ready.js'
 import { currentInsightsReport } from './insights-report.js'
 import { createPullRequestTimings, TIMINGS_FRESH_MS } from './pr-timings.js'
+import { createBankHolidays, workingHoursOf } from './working-hours.js'
 import { readSettings, writeSettings } from './saved-settings.js'
 import { withoutRepeats } from './repeats.js'
 import {
@@ -761,6 +762,7 @@ const linkedJobDetails = ({ view, groupId, messageTs, threadTs, status }) => ({
   title: view.title,
   author: view.author,
   openedAt: view.openedAt,
+  ...keptReadyAt({ view }),
   linesChanged: view.linesChanged,
   reviews: view.reviews,
   mergeDanger: view.mergeDanger,
@@ -859,6 +861,7 @@ async function refreshPullRequest({ snapshot, group }) {
       branch: view.branch,
       baseBranch: view.baseBranch,
       openedAt: view.openedAt,
+      ...keptReadyAt({ view, job }),
       linesChanged: view.linesChanged,
       ...(view.state === 'OPEN'
         ? reviewedChanges({ job, view })
@@ -1538,6 +1541,11 @@ app.event('message', async ({ event, context }) => {
   offerAll(event)
 })
 
+// The bank holidays, for working hours on the dashboard and PR stats: read
+// now, so they're known by the time a page asks.
+const bankHolidays = createBankHolidays({ logger: app.logger })
+bankHolidays.load()
+
 // How long PRs take, for the PR timings page: read once the bridge has
 // started, then again in the background once an hour, so the page doesn't
 // wait for GitHub.
@@ -1551,6 +1559,7 @@ const pullRequestTimings = createPullRequestTimings({
     Date.parse(latestRateLimit.resetAt) > Date.now()
       ? latestRateLimit.resetAt
       : undefined,
+  bankHolidays,
   logger: app.logger
 })
 
@@ -1589,6 +1598,8 @@ await startWebServer({
   pullRequestTimings,
   rulesAnalysis: createRulesAnalyser({ enqueue, logger: app.logger }),
   isLoading: () => loading,
+  // Weekends only until the bank holidays are read.
+  workingHours: () => workingHoursOf(bankHolidays.known() ?? new Set()),
   logger: app.logger
 })
 setInterval(

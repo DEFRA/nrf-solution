@@ -2,7 +2,7 @@ import { AGENT_MARK } from './github-reviews.js'
 import { localDateOf } from './insights.js'
 import { run as runCommand } from './run.js'
 import {
-  readBankHolidays,
+  createBankHolidays,
   WORKING_DAY,
   workingHoursOf
 } from './working-hours.js'
@@ -414,7 +414,7 @@ async function updatedPullRequests({ owner, repo, since, run }) {
  * background once they're TIMINGS_FRESH_MS old, unless GitHub's points are
  * low, so only the first read is waited for.
  * Times are in working hours: see workingHoursOf.
- * @param {{ owner: string, isStarted?: () => boolean, pointsLow?: () => string | undefined, logger?: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand, readHolidays?: () => Promise<Set<string>>, now?: () => Date }} options - The repos' owner, whether the bridge has finished starting (no read starts before, so it doesn't add to startup's own GitHub calls), when GitHub's points reset if they're low (otherwise undefined), where to say a read in the background failed, how to run gh, how to read the bank holidays, and the clock
+ * @param {{ owner: string, isStarted?: () => boolean, pointsLow?: () => string | undefined, logger?: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand, bankHolidays?: import('./working-hours.js').BankHolidays, now?: () => Date }} options - The repos' owner, whether the bridge has finished starting (no read starts before, so it doesn't add to startup's own GitHub calls), when GitHub's points reset if they're low (otherwise undefined), where to say a read in the background failed, how to run gh, the bank holidays, and the clock
  * @returns {() => Promise<PullRequestTimings>} Gives the timings; fails with TimingsWaiting if none have been read and none can be yet, or with why a read just failed
  */
 export function createPullRequestTimings({
@@ -423,7 +423,7 @@ export function createPullRequestTimings({
   pointsLow = () => undefined,
   logger = console,
   run = runCommand,
-  readHolidays = readBankHolidays,
+  bankHolidays = createBankHolidays({ logger }),
   now = () => new Date()
 }) {
   // The last timings read, and when; the read under way, if one is; and
@@ -432,23 +432,9 @@ export function createPullRequestTimings({
   let reading
   let failedAt
 
-  // The bank holidays, once read: GOV.UK's list covers a year or so ahead,
-  // so it's read again only after it couldn't be. Without it, only weekends
-  // are left out, which is still closer than counting every hour.
-  let holidays
-  const holidaysOrNone = async () => {
-    holidays ??= await readHolidays().catch((error) => {
-      logger.warn(
-        `Couldn't read the bank holidays from GOV.UK, so PR timings leave out weekends only: ${error.message}`
-      )
-      return undefined
-    })
-    return holidays
-  }
-
   const read = async () => {
     const today = now()
-    const known = await holidaysOrNone()
+    const known = await bankHolidays.load()
     const hoursBetween = workingHoursOf(known ?? new Set())
     const since = new Date(today.getTime() - READ_DAYS * DAY_MS)
     const repos = await nrfRepos({ owner, run })
