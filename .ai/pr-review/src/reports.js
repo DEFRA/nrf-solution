@@ -18,6 +18,7 @@ const HEADER_PATTERN = /^<!-- pr-review (\{.*\}) -->\n/
  * @property {number} suggestions - Suggestion count
  * @property {number} [nits] - Nit count (not in reports saved before nits)
  * @property {import('./types.js').Finding[]} [findings] - What the review found, kept so comments not yet posted can be posted later
+ * @property {string} [model] - The exact model that reviewed, if known, to say so when the findings are posted later
  * @property {boolean} [posted] - Whether the findings, or the note that there are none, are on the PR; left out by reviews from before comments were posted
  * @property {number} [alreadyRaised] - How many findings weren't posted because someone had already raised them on the PR
  * @property {string} [checkedSha] - The commit a follow-up check last looked at

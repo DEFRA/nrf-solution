@@ -106,6 +106,15 @@ describe('withoutRepeatedFindings', () => {
       [first, orphan]
     )
   })
+
+  it("counts a person's comment once when two bridges logged it", () => {
+    const comment = recordOf({ finding: blockerFinding, id: findingId })
+
+    assert.deepEqual(
+      withoutRepeatedFindings({ findings: [comment, comment], repeats: [] }),
+      [comment]
+    )
+  })
 })
 
 describe('localDateOf', () => {

@@ -7,6 +7,7 @@ import {
   summariseTimings,
   toTiming
 } from '../src/pr-timings.js'
+import { person } from './fixtures.js'
 
 const HOUR_MS = 60 * 60 * 1000
 
@@ -26,8 +27,6 @@ const calendarHours = ({ start, end }) =>
 
 /** Bank holidays already read: none. */
 const noHolidays = { load: async () => new Set(), known: () => new Set() }
-
-const person = (login) => ({ login, __typename: 'User' })
 
 const review = ({
   login = 'reviewer',

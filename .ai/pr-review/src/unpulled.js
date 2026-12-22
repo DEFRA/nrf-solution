@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { relative } from 'node:path'
 
 import { config } from './config.js'
+import { isFullReview } from './insights.js'
 import { run } from './run.js'
 
 /** How long origin's main is trusted before it's fetched again. */
@@ -9,13 +10,13 @@ const FETCH_MAX_AGE_MS = 10 * 60 * 1000
 
 /**
  * @param {string} text - A log, one JSON record a line
- * @returns {string[]} Its reviews of PRs and while coding, leaving out follow-up checks
+ * @returns {string[]} Its reviews of PRs and while coding, leaving out follow-up checks and people's comments
  */
 const reviewLines = (text) =>
   text
     .split('\n')
     .filter(Boolean)
-    .filter((line) => JSON.parse(line).source !== 'recheck')
+    .filter((line) => isFullReview(JSON.parse(line)))
 
 /**
  * How many reviews main's log holds that this checkout's doesn't. Reviews

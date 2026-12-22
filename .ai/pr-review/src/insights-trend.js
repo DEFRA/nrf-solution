@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { isFullReview } from './insights.js'
+
 /** Past this many days of reviews, findings are counted by week, not by day. */
 const DAILY_SPAN_DAYS = 60
 
@@ -51,21 +53,15 @@ const mondayOf = (day) => {
 const rateOf = ({ count, over }) => Math.round((count / over) * 100) / 100
 
 /**
- * @param {{ source: string }} record - A review or finding
- * @returns {boolean} Whether it counts: follow-up checks don't, as they only look at new commits
- */
-const counts = ({ source }) => source !== 'recheck'
-
-/**
  * Blockers and suggestions per review in each day with a review, or each
  * week once the reviews span more than DAILY_SPAN_DAYS. Reviews while coding
  * and of PRs count together; follow-up checks don't count, as they only look
- * at new commits.
+ * at new commits, nor do people's comments, as they aren't a review's findings.
  * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }} logs - Every finding and review
  * @returns {Pick<FindingsTrend, 'bucket' | 'points'>} The points, and what each counts
  */
 export function findingsTrend({ findings, reviews }) {
-  const counted = reviews.filter(counts)
+  const counted = reviews.filter(isFullReview)
   const days = counted.map(({ date }) => date).sort()
   const span = days.length
     ? (Date.parse(days.at(-1)) - Date.parse(days[0])) / DAY_MS
@@ -73,7 +69,7 @@ export function findingsTrend({ findings, reviews }) {
   const bucket = span > DAILY_SPAN_DAYS ? 'week' : 'day'
   const bucketOf = bucket === 'week' ? mondayOf : (day) => day
   const reviewsIn = Map.groupBy(counted, ({ date }) => bucketOf(date))
-  const findingsIn = Map.groupBy(findings.filter(counts), ({ date }) =>
+  const findingsIn = Map.groupBy(findings.filter(isFullReview), ({ date }) =>
     bucketOf(date)
   )
   const points = [...reviewsIn.keys()].sort().map((date) => {

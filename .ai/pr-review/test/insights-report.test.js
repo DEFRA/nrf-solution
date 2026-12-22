@@ -63,6 +63,18 @@ describe('insightsReport', () => {
     )
   })
 
+  it('counts what people raised, without counting it as a review', () => {
+    const report = reportOf(
+      logsOf([
+        bothStages,
+        loggedReview({ source: 'human', findings: [nitFinding] })
+      ])
+    )
+
+    assert.equal(report.byReviewer.people.findings, 1)
+    assert.equal(report.reviews, 1)
+  })
+
   it('shows only the stage asked for, and how many findings each stage has', () => {
     const report = reportOf({ ...bothStages, filters: { stage: 'pr' } })
 

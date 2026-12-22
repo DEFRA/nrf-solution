@@ -1,5 +1,5 @@
 import { config } from './config.js'
-import { BREAKDOWN_KEYS, readRecords } from './insights.js'
+import { BREAKDOWN_KEYS, isFullReview, readRecords } from './insights.js'
 import { currentFindings } from './rule-renames.js'
 
 const MAX_EXAMPLES = 5
@@ -27,13 +27,14 @@ const MAX_EXAMPLES = 5
  * @property {Partial<Record<import('./types.js').PreventableBy, number>>} preventableBy - By what would prevent it
  * @property {Partial<Record<import('./insights.js').Stage, number>>} stage - By whether it was caught while coding or in a PR
  * @property {number} ruleNotFollowed - How many broke an existing rule
+ * @property {number} fromPeople - How many a person raised and the agents' reviews missed
  */
 
 /**
  * The findings of every review, grouped into patterns. Worked out from the
  * findings and reviews logs whenever it's needed, never saved.
  * @typedef {object} Patterns
- * @property {number} reviews - PR reviews collated (follow-up checks aren't counted)
+ * @property {number} reviews - PR reviews collated (follow-up checks and people's comments aren't counted)
  * @property {number} codingReviews - Review skill runs while coding collated
  * @property {number} oneOffs - Findings left out as one-off
  * @property {{ findings: number } & Breakdown} totals - Every finding, one-offs included
@@ -44,7 +45,8 @@ const MAX_EXAMPLES = 5
 const emptyBreakdown = () =>
   /** @type {Breakdown} */ ({
     ...Object.fromEntries(BREAKDOWN_KEYS.map((key) => [key, {}])),
-    ruleNotFollowed: 0
+    ruleNotFollowed: 0,
+    fromPeople: 0
   })
 
 /** @returns {Patterns} No patterns yet */
@@ -66,6 +68,7 @@ const countIn = ({ breakdown, finding }) => {
     breakdown[key][value] = (breakdown[key][value] ?? 0) + 1
   }
   breakdown.ruleNotFollowed += finding.ruleNotFollowed ? 1 : 0
+  breakdown.fromPeople += finding.source === 'human' ? 1 : 0
 }
 
 /**
@@ -103,15 +106,16 @@ const addToPattern = ({ pattern, finding }) => {
 
 /**
  * @param {import('./insights.js').ReviewRecord} review - A review recorded
- * @returns {boolean} Whether it was a review of a PR, not a follow-up check or a review while coding
+ * @returns {boolean} Whether it was an agent's review of a PR, not a follow-up check, people's comments or a review while coding
  */
-export const isPrReview = ({ source, stage }) =>
-  source !== 'recheck' && stage === 'pr'
+export const isPrReview = (review) =>
+  isFullReview(review) && review.stage === 'pr'
 
 /**
  * Groups every finding into patterns: findings with the same category, rule
  * and rule status are one pattern. One-off findings aren't patterns, so
- * they're only counted. Follow-up checks aren't counted as reviews.
+ * they're only counted. Follow-up checks and people's comments aren't counted as
+ * reviews.
  * @param {import('./insights.js').InsightLogs} logs - Every finding and review recorded. Their order doesn't matter: git's union merge can mix up dates.
  * @returns {Patterns} The patterns, seen on the most PRs or branches first
  */
@@ -119,7 +123,7 @@ export function collatePatterns({ findings, reviews }) {
   const collated = emptyPatterns()
   collated.reviews = reviews.filter(isPrReview).length
   collated.codingReviews = reviews.filter(
-    ({ source, stage }) => source !== 'recheck' && stage === 'coding'
+    (review) => isFullReview(review) && review.stage === 'coding'
   ).length
   const byKind = new Map()
 

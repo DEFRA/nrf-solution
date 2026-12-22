@@ -79,7 +79,7 @@ const MAX_PAUSE_MS = 10 * 60 * 1000
 const GITHUB_CALL_TIMEOUT_MS = 2 * 60 * 1000
 
 /** What gh prints when GitHub refuses a call for a rate limit, hourly or abuse. */
-const RATE_LIMITED = /rate limit/i
+export const RATE_LIMITED = /rate limit/i
 
 /** The longest a pause until GitHub's hourly reset can be, in case its reset time is wrong. */
 const MAX_RESET_WAIT_MS = 60 * 60 * 1000

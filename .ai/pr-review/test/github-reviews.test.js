@@ -17,6 +17,7 @@ import {
   botLogin,
   commentUrl,
   findingsSummaryBody,
+  fourthReviewerLogin,
   frontendRepo,
   headSha,
   myLogin,
@@ -27,8 +28,8 @@ import {
   pushedSha,
   questionBody,
   reviewerLogin,
-  riskyMergeDanger,
   reviewSubmittedAt,
+  riskyMergeDanger,
   riskyMergeDangerBody,
   thirdReviewerLogin
 } from './fixtures.js'
@@ -304,12 +305,12 @@ describe('peerReviews', () => {
       review({ login: 'github-actions[bot]', state: 'COMMENTED' }),
       review({ login: otherReviewerLogin, state: 'DISMISSED' }),
       review({ login: thirdReviewerLogin, state: 'PENDING' }),
-      review({ login: 'dave', state: 'COMMENTED' })
+      review({ login: fourthReviewerLogin, state: 'COMMENTED' })
     ]
 
     assert.deepEqual(peerReviews({ reviews, author, myLogin }), [
       {
-        reviewer: 'dave',
+        reviewer: fourthReviewerLogin,
         kind: 'human',
         state: 'COMMENTED',
         commit: headSha,

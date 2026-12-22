@@ -51,10 +51,11 @@ describe('findingsTrend', () => {
     })
   })
 
-  it('leaves out follow-up checks, as they only look at new commits', () => {
+  it("leaves out follow-up checks and people's comments, as neither is a full review", () => {
     const logs = logsOf([
       loggedReview({ findings: [] }),
-      loggedReview({ source: 'recheck', findings: [blockerFinding] })
+      loggedReview({ source: 'recheck', findings: [blockerFinding] }),
+      loggedReview({ source: 'human', findings: [blockerFinding] })
     ])
 
     assert.deepEqual(findingsTrend(logs).points, [

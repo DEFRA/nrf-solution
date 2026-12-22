@@ -10,21 +10,21 @@ import {
   toSnapshot
 } from '../src/github-batch.js'
 import {
-  headCommittedAt,
   botLogin,
   branchName,
   commentedAt,
+  headCommittedAt,
   headSha,
   journeyTestsCheck,
   myLogin,
   passingChecks,
+  person,
   pullRequest,
   questionBody,
   refreshedAt,
   reviewerLogin
 } from './fixtures.js'
 
-const person = (login) => ({ login, __typename: 'User' })
 const bot = (login) => ({ login, __typename: 'Bot' })
 
 const node = {

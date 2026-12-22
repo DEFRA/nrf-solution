@@ -13,7 +13,7 @@ import {
   modelOf,
   tokensUsed
 } from '../src/claude.js'
-import { invalidJson } from './fixtures.js'
+import { haikuModel, invalidJson, opusModel } from './fixtures.js'
 import { useTempDir } from './helpers.js'
 
 const HOUR = 60 * 60 * 1000
@@ -213,11 +213,11 @@ describe('the token log', () => {
 describe('modelOf', () => {
   it('gives the model that wrote the most, as a run can use a small one too', () => {
     const modelUsage = {
-      'claude-haiku-5-5': { outputTokens: 40 },
-      'claude-opus-5-5': { outputTokens: 2100 }
+      [haikuModel]: { outputTokens: 40 },
+      [opusModel]: { outputTokens: 2100 }
     }
 
-    assert.equal(modelOf({ modelUsage }), 'claude-opus-5-5')
+    assert.equal(modelOf({ modelUsage }), opusModel)
   })
 
   it("gives nothing when the output doesn't say", () => {

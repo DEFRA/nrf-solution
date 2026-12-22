@@ -73,7 +73,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
 
 /**
  * @typedef {'fixed' | 'disputed' | 'ignored'} Outcome
- * @typedef {'review' | 'recheck' | 'skill' | 'migrated'} FindingSource - Which run found a finding: the bridge's first review, its follow-up check, the review skill run by hand or by a coding agent, or a review collated before findings were logged one by one (whose file and commit weren't kept)
+ * @typedef {'review' | 'recheck' | 'skill' | 'human' | 'migrated'} FindingSource - Which run found a finding: the bridge's first review, its follow-up check, the review skill run by hand or by a coding agent, a person's comments on a merged PR (only what the agents' reviews missed), or a review collated before findings were logged one by one (whose file and commit weren't kept)
  * @typedef {typeof STAGES[number]} Stage - Whether a finding was caught while the code was being written, or once it was in a PR
  */
 
@@ -198,10 +198,20 @@ export const repeatRecords = ({ links, pr, date }) =>
       pr: prRefOf(pr)
     }))
 
+/** Runs that aren't a review of the whole PR or branch: follow-up checks only look at new commits, and people's comments are only what the agents missed. */
+const PARTIAL_SOURCES = new Set(['recheck', 'human'])
+
+/**
+ * @param {{ source: string }} record - A review or finding
+ * @returns {boolean} Whether it's from an agent's full review, so counts towards how many reviews there were and what each found
+ */
+export const isFullReview = ({ source }) => !PARTIAL_SOURCES.has(source)
+
 /**
  * Leaves out findings that repeat one posted before, when that one is
  * recorded too. If it isn't (its reviewer never committed their insights),
- * the repeat is the only record of the problem, so it's kept.
+ * the repeat is the only record of the problem, so it's kept. A person's
+ * comment logged by two people's bridges has the same ID, so it's kept once.
  * @template {LoggedFinding} T
  * @param {{ findings: T[], repeats: RepeatRecord[] }} logs - Every finding and repeat recorded
  * @returns {T[]} The findings, each problem once
@@ -213,7 +223,12 @@ export const withoutRepeatedFindings = ({ findings, repeats }) => {
       .filter(({ repeatOf }) => ids.has(repeatOf))
       .map(({ findingId }) => findingId)
   )
-  return findings.filter(({ id }) => !repeated.has(id))
+  const seen = new Set()
+  return findings.filter(({ id }) => {
+    if (repeated.has(id) || seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
 }
 
 /** Repos whose reviews the insights leave out: tooling, such as this bridge, not production code. */
@@ -273,6 +288,22 @@ export const findingMarker = (id) => `<!-- nrf-finding:${id} -->`
  * @returns {string | null} The ID of the finding it was posted from, if any
  */
 export const findingIdOf = (body) => body.match(FINDING_MARKER)?.[1] ?? null
+
+const MODEL_MARKER = /<!-- nrf-model:([\w.:/[\]-]+) -->/
+
+/**
+ * Says which model reviewed, hidden at the end of a posted review, so another
+ * person's bridge comparing its own review of the commit knows.
+ * @param {string} model - The exact model, such as claude-opus-5-5
+ * @returns {string} The marker
+ */
+export const modelMarker = (model) => `<!-- nrf-model:${model} -->`
+
+/**
+ * @param {string} body - A posted review
+ * @returns {string | undefined} The model that reviewed, if it says
+ */
+export const modelIn = (body) => body.match(MODEL_MARKER)?.[1]
 
 /**
  * @param {string | null} rule - e.g. "tests.md > Fixtures"

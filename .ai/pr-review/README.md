@@ -32,10 +32,16 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - The Insights page breaks every finding down, at both stages together, including by repo. Open a row to see what's under it. A toggle counts every review, or only those since the rules were last updated from an analysis.
   - **Effect of rule changes** charts blockers and suggestions per review over time (by day, or by week once the reviews span more than 60 days), at both stages together, with a dashed line when each applied analysis's rule changes merged to main. Small edits to the rules by hand aren't marked. Follow-up checks are left out, as they only look at new commits. A table under the chart gives the same figures.
   - **PR timings** (its own page) charts, for the last 3 months by week or the last month by day, the median time from ready for review to first review and to approval, and from opened to merged. Every PR in the DEFRA `nrf-*` repos is read from GitHub once the bridge has started (about 20 searches of a point or so each, two at a time), then again in the background once an hour, unless GitHub's points are low, so the page doesn't wait. Both periods come from the one 3-month read. Nothing is saved. Reviews by the author, bots and AI reviewers don't count, nor do Dependabot's PRs: a review starting with 🤖 is an AI reviewer's, and so is a review with no text from an account that has posted one (its replies in threads). Times are elapsed hours, so weekends count.
+  - **People's comments:** once an hour, the bridge reads the comments people left on the team's PRs merged in the last 14 days, each PR once, and logs the problems the agents' reviews missed, with `"source": "human"`. The rules analysis gives them more weight.
+    - Bots, the PR's author, people who can't push to the repo, and AI reviewers' comments are left out. Teammates' AI reviewers post from their own accounts, so they're told apart by their labels and signatures, then by Sonnet's judgement: a few may be misjudged either way.
+    - Nobody's name or words are logged, only a general summary of the problem.
+    - They aren't counted as reviews, or in the chart of findings per review.
+    - It waits while GitHub's query points are low, and stops until the next hour if GitHub refuses a request for a rate limit.
+  - **Who catches the blockers** gives each model's reviews, blockers, blockers per review, and how many were fixed or disputed, grouped by model name with its versions under it. The logs keep the exact model ID, such as `claude-opus-5-5`, and the page works the name out from it (`src/by-reviewer.js`). What people caught is given apart: it's only what the agents missed, so isn't comparable.
   - Only production code counts: reviews of nrf-solution (tooling such as this bridge) aren't recorded.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
   - The `review-nrf-code` skill logs its findings there too. See [How findings are counted](#how-findings-are-counted).
-  - When a teammate's agent has already reviewed the same commit, the two reviews' blockers are compared (`insights/overlaps.jsonl`). The Insights page shows how many only one review caught, to judge whether more than one AI review is worth it. The earlier review counts only what it posted, after leaving out points already raised, so the share is an upper bound.
+  - When a teammate's agent has already reviewed the same commit, the two reviews' blockers are compared (`insights/overlaps.jsonl`), with the model each ran on, read from a marker hidden in the posted review. The Insights page shows how many only one review caught, to judge whether more than one AI review is worth it. The earlier review counts only what it posted, after leaving out points already raised, so the share is an upper bound.
 
 ## How findings are counted
 
@@ -73,7 +79,7 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
 
 - Slack tags: someone is tagged when the name on their GitHub profile matches their Slack name. Anyone who can't be matched is named by their GitHub login, and the Slack reply asks them to set their GitHub name.
 - Changing the bridge: `npm test`, `npm run lint` and `npm run format`. Lint and format use the frontend's ESLint and Prettier and their configs, so run `npm ci` in `frontend` first. On top of the frontend's lint, it checks two of the team's rules: one object param on named functions, and functions under 40 lines of their own (functions inside them are counted on their own, so a factory passes). They're in `eslint-rules/`.
-- Optional environment variables: `REVIEW_WEB_PORT` (4747), `REVIEW_CACHE_DIR` (`~/.cache/nrf-pr-review`), `REVIEW_MODEL` (`opus`), `REVIEW_REPEATS_MODEL` (`haiku`).
+- Optional environment variables: `REVIEW_WEB_PORT` (4747), `REVIEW_CACHE_DIR` (`~/.cache/nrf-pr-review`), `REVIEW_MODEL` (`opus`), `REVIEW_REPEATS_MODEL` (`haiku`), `REVIEW_HUMAN_COMMENTS_MODEL` (`sonnet`).
 
 ## How it works
 

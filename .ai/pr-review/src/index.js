@@ -32,6 +32,7 @@ import {
   severityCounts,
   withIds
 } from './insights.js'
+import { createHumanReviews } from './human-reviews.js'
 import { createJobStore, keptReadyAt } from './jobs.js'
 import {
   OUTCOME_REACTIONS,
@@ -257,10 +258,10 @@ async function reviewGroup(members) {
  * someone has already raised there, checked against the PR's comments as
  * they are now. A review with no findings posts a note that it found nothing
  * to raise; one whose findings were all raised already posts nothing.
- * @param {import('./types.js').ReviewToPost} review - The PR, the commit reviewed and the findings
+ * @param {import('./types.js').ReviewToPost} review - The PR, the commit reviewed, the findings and the model
  * @returns {Promise<number>} How many findings were left out as already raised
  */
-async function postFindings({ pr, headSha, findings }) {
+async function postFindings({ pr, headSha, findings, model }) {
   const { toPost, repeated, links } =
     findings.length === 0
       ? { toPost: [], repeated: [], links: [] }
@@ -272,7 +273,12 @@ async function postFindings({ pr, headSha, findings }) {
     )
   }
   if (toPost.length > 0 || findings.length === 0) {
-    const { inline } = await postReview({ pr, headSha, findings: toPost })
+    const { inline } = await postReview({
+      pr,
+      headSha,
+      findings: toPost,
+      model
+    })
     app.logger.info(
       `Posted the review on ${pr.url}${inline ? '' : ' (comments in the review body: GitHub rejected the line numbers)'}`
     )
@@ -333,16 +339,21 @@ async function sayReviewed({ job, found, alreadyRaised }) {
  * away if auto-review is on, since it posts too. A failure only leaves them
  * unposted, with Post comments to try again: other PRs in the group may
  * already have theirs.
- * @param {{ job: import('./jobs.js').Job, headSha: string, findings: import('./types.js').Finding[] }} review - The PR's job, the commit reviewed and the findings
+ * @param {{ job: import('./jobs.js').Job, headSha: string, findings: import('./types.js').Finding[], model?: string }} review - The PR's job, the commit reviewed, the findings and the model
  * @returns {Promise<{ posted: boolean, alreadyRaised?: number }>} Whether they were posted, and how many were left out as already raised
  */
-async function postIfAuto({ job, headSha, findings }) {
+async function postIfAuto({ job, headSha, findings, model }) {
   if (!settings.autoReview) {
     return { posted: false }
   }
   let alreadyRaised
   try {
-    alreadyRaised = await postFindings({ pr: job.pr, headSha, findings })
+    alreadyRaised = await postFindings({
+      pr: job.pr,
+      headSha,
+      findings,
+      model
+    })
   } catch (error) {
     app.logger.error(
       `Couldn't post the review on ${job.pr.url}. Use the Post button to try again`,
@@ -415,6 +426,7 @@ function summarise({ job, startedAt, headSha, review, posted, alreadyRaised }) {
     suggestions: counts.suggestion,
     nits: counts.nit,
     findings: review.findings,
+    ...(review.model && { model: review.model }),
     posted,
     alreadyRaised,
     startedAt,
@@ -519,9 +531,9 @@ const comparedCommits = new Set()
  * commit, and records which blockers each caught, to learn whether more than
  * one AI review of a PR is worth it. Best effort: it only logs a failure.
  * Each commit is compared once, so reviewing it again adds no records.
- * @param {import('./types.js').ReviewToPost} reviewed - The PR, the commit reviewed and its findings
+ * @param {import('./types.js').ReviewToPost} reviewed - The PR, the commit reviewed, its findings and the model
  */
-async function saveOverlaps({ pr, headSha, findings }) {
+async function saveOverlaps({ pr, headSha, findings, model }) {
   const commit = `${pr.url}@${headSha}`
   if (comparedCommits.has(commit)) {
     return
@@ -537,7 +549,13 @@ async function saveOverlaps({ pr, headSha, findings }) {
     const counts = await compareWithOthers({ findings, others })
     await appendRecords({
       file: config.overlapsFile,
-      records: counts.map((compared) => ({ date, ref, headSha, ...compared }))
+      records: counts.map((compared) => ({
+        date,
+        ref,
+        headSha,
+        ...(model && { model }),
+        ...compared
+      }))
     })
   } catch (error) {
     app.logger.warn(
@@ -579,7 +597,8 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
     const { posted, alreadyRaised } = await postIfAuto({
       job,
       headSha,
-      findings
+      findings,
+      model: review.model
     })
     await recordReview({
       job,
@@ -592,7 +611,12 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
     results.push(
       pullRequestFindings({ job, findings, headSha, model: review.model })
     )
-    await saveOverlaps({ pr: job.pr, headSha, findings })
+    await saveOverlaps({
+      pr: job.pr,
+      headSha,
+      findings,
+      model: review.model
+    })
   }
   await saveInsights({ results, source: 'review' })
   return results
@@ -1238,7 +1262,8 @@ async function buildFollowUp(job) {
     checkedAt,
     summary: result.summary,
     actions: followUpActions({ decisions: result.threads, threads }),
-    findings
+    findings,
+    ...(result.model && { model: result.model })
   }
 }
 
@@ -1336,8 +1361,8 @@ async function postFollowUp({ id }) {
       done[action.resolve ? 'resolved' : 'notAddressed']++
     }
     if (followUp.findings.length > 0) {
-      const { headSha, findings } = followUp
-      await postFindings({ pr, headSha, findings })
+      const { headSha, findings, model } = followUp
+      await postFindings({ pr, headSha, findings, model })
       followUp.findings = []
     }
     await recordCheck({ job, ...followUp })
@@ -1553,19 +1578,25 @@ app.event('message', async ({ event, context }) => {
 const bankHolidays = createBankHolidays({ logger: app.logger })
 bankHolidays.load()
 
+/**
+ * Whether other reads of GitHub should wait, as the bridge's own checks would
+ * soon have to.
+ * @returns {string | undefined} When GitHub's query points reset (ISO), if they're low
+ */
+const pointsLow = () =>
+  latestRateLimit &&
+  latestRateLimit.remaining < config.refreshPointsReserve &&
+  Date.parse(latestRateLimit.resetAt) > Date.now()
+    ? latestRateLimit.resetAt
+    : undefined
+
 // How long PRs take, for the PR timings page: read once the bridge has
 // started, then again in the background once an hour, so the page doesn't
 // wait for GitHub.
 const pullRequestTimings = createPullRequestTimings({
   owner: config.githubOwner,
   isStarted: () => !loading,
-  // Waits while the bridge's checks would soon have to.
-  pointsLow: () =>
-    latestRateLimit &&
-    latestRateLimit.remaining < config.refreshPointsReserve &&
-    Date.parse(latestRateLimit.resetAt) > Date.now()
-      ? latestRateLimit.resetAt
-      : undefined,
+  pointsLow,
   bankHolidays,
   logger: app.logger
 })
@@ -1713,6 +1744,22 @@ const readPullRequestTimings = () =>
   )
 readPullRequestTimings()
 setInterval(readPullRequestTimings, TIMINGS_FRESH_MS / 4).unref()
+
+/** How often to look for people's comments on newly merged PRs. */
+const LOG_HUMAN_REVIEWS_MS = 60 * 60 * 1000
+
+const logHumanReviews = createHumanReviews({
+  owner: config.githubOwner,
+  pointsLow,
+  logger: app.logger
+})
+// Each look starts an hour after the last finished, so two never overlap: the
+// first may have two weeks of PRs to read.
+const keepLoggingHumanReviews = async () => {
+  await logHumanReviews()
+  setTimeout(keepLoggingHumanReviews, LOG_HUMAN_REVIEWS_MS).unref()
+}
+keepLoggingHumanReviews()
 
 /** How often to look for your PRs' worktrees left after their PRs closed. */
 const SWEEP_WORKTREES_MS = 60 * 60 * 1000

@@ -27,11 +27,10 @@ describe('unpulledCount', () => {
     )
   })
 
-  it('leaves out follow-up checks', () => {
-    assert.equal(
-      unpulledCount({ main: log(review({ source: 'recheck' })), local: '' }),
-      0
-    )
+  it("leaves out follow-up checks and people's comments", () => {
+    const partial = ['recheck', 'human'].map((source) => review({ source }))
+
+    assert.equal(unpulledCount({ main: log(...partial), local: '' }), 0)
   })
 })
 

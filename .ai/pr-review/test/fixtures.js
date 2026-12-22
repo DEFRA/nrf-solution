@@ -27,6 +27,10 @@ export const pullRequest = {
 /** A conversation comment on pullRequest. */
 export const commentUrl = `${pullRequest.url}#issuecomment-1`
 
+/** The exact model a review ran on. */
+export const opusModel = 'claude-opus-5-5'
+export const haikuModel = 'claude-haiku-5-5'
+
 export const headSha = '3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a'
 
 export const messageTs = '1765880000.000100'
@@ -304,6 +308,7 @@ export const refusedWith = (reason) => (error) =>
 /** Other people who review or comment on PRs. */
 export const otherReviewerLogin = 'bob'
 export const thirdReviewerLogin = 'carol'
+export const fourthReviewerLogin = 'dave'
 /** Someone who can't push to the repo. */
 export const strangerLogin = 'stranger'
 export const botLogin = 'copilot[bot]'
@@ -438,3 +443,60 @@ export const checksCompletedAt = '2026-12-18T21:05:02Z'
 
 /** When a PR's head commit was made: after its checks finished. */
 export const headCommittedAt = '2026-12-18T21:07:43Z'
+
+/**
+ * @param {string} login - A GitHub login
+ * @returns {import('../src/github-batch.js').GraphqlAuthor} The person, as GraphQL returns an author
+ */
+export const person = (login) => ({ login, __typename: 'User' })
+
+/** What a person asks in a PR comment. */
+export const libraryQuestion = 'is this available from nrf-library?'
+
+/** The diff a line comment is on. */
+export const diffHunk = '+const a = 1'
+
+const lineCommentNumber = 255
+/** The finding ID a comment on a line gets, from its number. */
+export const lineCommentId = '1ff'
+
+/**
+ * @param {{ body?: string, login?: string, id?: number, review?: string }} left - What it says, who left it, its number, and its review's summary
+ * @returns {import('../src/human-reviews.js').CommentNode} A comment as GitHub returns it
+ */
+export const commentNode = ({
+  body = libraryQuestion,
+  login = otherReviewerLogin,
+  id = lineCommentNumber,
+  review = ''
+} = {}) => ({
+  databaseId: id,
+  author: person(login),
+  body,
+  createdAt: commentedAt,
+  diffHunk,
+  pullRequestReview: { body: review }
+})
+
+/**
+ * @param {{ threads?: import('../src/human-reviews.js').CommentNode[][], reviews?: import('../src/human-reviews.js').CommentNode[], conversation?: import('../src/human-reviews.js').CommentNode[] }} comments - Each thread's comments, the review summaries, and the conversation
+ * @returns {import('../src/human-reviews.js').CommentedPullRequest} A PR with them, as GitHub returns it
+ */
+export const prNode = ({ threads = [], reviews = [], conversation = [] }) => ({
+  author: person(prDetails.author),
+  headRefOid: headSha,
+  additions: 3,
+  deletions: 1,
+  reviewThreads: {
+    nodes: threads.map((nodes) => ({
+      isResolved: true,
+      isOutdated: true,
+      path: blockerFinding.file,
+      line: null,
+      originalLine: blockerFinding.line,
+      comments: { nodes }
+    }))
+  },
+  reviews: { nodes: reviews },
+  comments: { nodes: conversation }
+})

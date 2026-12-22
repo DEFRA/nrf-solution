@@ -3,12 +3,13 @@ import { describe, it, mock } from 'node:test'
 
 import { buildReview, postReview } from '../src/github-post.js'
 import { AGENT_REVIEW_PREFIX } from '../src/github-reviews.js'
-import { findingMarker } from '../src/insights.js'
+import { findingMarker, modelIn, modelMarker } from '../src/insights.js'
 import {
   blockerFinding,
   findingId,
   headSha,
   nitFinding,
+  opusModel,
   pullRequest,
   suggestionFinding
 } from './fixtures.js'
@@ -79,6 +80,20 @@ describe('buildReview', () => {
     )
   })
 
+  it('says which model reviewed, hidden at the end, even with nothing to raise', () => {
+    for (const found of [findings, []]) {
+      const { body } = buildReview({
+        headSha,
+        findings: found,
+        inline: true,
+        model: opusModel
+      })
+
+      assert.ok(body.endsWith(`\n\n${modelMarker(opusModel)}`))
+      assert.equal(modelIn(body), opusModel)
+    }
+  })
+
   it('puts a finding with a line on that line', () => {
     const { comments } = buildReview({ headSha, findings, inline: true })
 
@@ -127,6 +142,26 @@ describe('buildReview', () => {
 describe('postReview', () => {
   const postedReviews = (run) =>
     run.mock.calls.map((call) => JSON.parse(call.arguments[0].input))
+
+  it('says which model reviewed, on the lines and when posting again without them', async () => {
+    const run = mock.fn(async () => '{}')
+    run.mock.mockImplementationOnce(async () => {
+      throw new Error('HTTP 422')
+    })
+
+    await postReview({
+      pr: pullRequest,
+      headSha,
+      findings,
+      model: opusModel,
+      run
+    })
+
+    assert.deepEqual(
+      postedReviews(run).map(({ body }) => modelIn(body)),
+      [opusModel, opusModel]
+    )
+  })
 
   it("posts the comments on their lines to the PR's reviews", async () => {
     const run = mock.fn(async () => '{}')

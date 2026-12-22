@@ -12,12 +12,13 @@ import {
 } from '../src/review.js'
 import {
   backendPath,
+  feedbackItem,
   frontendPath,
+  opusModel,
   pullRequest,
   review,
-  reviewThread,
-  feedbackItem,
-  reviewerLogin
+  reviewerLogin,
+  reviewThread
 } from './fixtures.js'
 
 describe('parseClaudeOutput', () => {
@@ -56,12 +57,12 @@ describe('answerOf', () => {
 
   it('gives the answer and the exact model that gave it, from the last line of the output', () => {
     const stdout = `${JSON.stringify({ type: 'progress' })}\n${output({
-      modelUsage: { 'claude-opus-5-5': { outputTokens: 10 } }
+      modelUsage: { [opusModel]: { outputTokens: 10 } }
     })}`
 
     assert.deepEqual(answerOf(stdout), {
       answer: review,
-      model: 'claude-opus-5-5'
+      model: opusModel
     })
   })
 

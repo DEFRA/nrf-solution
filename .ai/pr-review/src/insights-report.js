@@ -1,3 +1,4 @@
+import { reviewerBreakdown } from './by-reviewer.js'
 import { config } from './config.js'
 import { filterOptions, filterRecords, repoOf } from './insights-filters.js'
 import { readRecords, summariseInsights } from './insights.js'
@@ -20,11 +21,12 @@ import { createUnpulledCounter } from './unpulled.js'
 /**
  * What the Insights page shows, for the filters it asks for: what kinds of
  * problem reviews find and how many reviews that's from, what the page
- * counts of each finding, how blockers and suggestions per review have
+ * counts of each finding, which models catch the most blockers and what people
+ * caught that they missed, how blockers and suggestions per review have
  * changed over time and when the rules changed, when the rules are next due
  * an update, whether agent reviews of the same commit caught the same
  * blockers, and how many reviews on main aren't pulled yet.
- * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, prs: number, codingReviews: number, items: ListedFinding[], trend: import('./insights-trend.js').FindingsTrend, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, prs: number, codingReviews: number, byReviewer: import('./by-reviewer.js').ReviewerBreakdown, items: ListedFinding[], trend: import('./insights-trend.js').FindingsTrend, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
  */
 
 /**
@@ -116,6 +118,7 @@ export function insightsReport({
     prs: prsReviewedSince({ reviews: counted.reviews, update: null }),
     codingReviews: counted.reviews.filter(({ stage }) => stage === 'coding')
       .length,
+    byReviewer: reviewerBreakdown({ ...counted, outcomes }),
     ...summariseInsights({ findings: counted.findings, outcomes }),
     items: counted.findings.map(listed),
     trend: { ...findingsTrend(shown), appliedAnalyses: applied },

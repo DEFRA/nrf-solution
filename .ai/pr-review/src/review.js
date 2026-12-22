@@ -98,7 +98,7 @@ export function allowedTools(paths) {
  * @param {string[]} categories - Categories already in use
  * @returns {Promise<string>} The instructions
  */
-const classification = (categories) =>
+export const classification = (categories) =>
   loadPrompt({
     name: 'classify',
     values: {

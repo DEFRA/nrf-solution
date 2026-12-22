@@ -22,7 +22,8 @@ const blockerBreakdown = {
   area: { javascript: 1 },
   preventableBy: { rule: 1 },
   stage: { pr: 1 },
-  ruleNotFollowed: 1
+  ruleNotFollowed: 1,
+  fromPeople: 0
 }
 const otherPrRef = prRefOf({ ...pullRequest, repo: backendRepo, number: 99 })
 const oneOff = {
@@ -66,7 +67,8 @@ describe('collatePatterns', () => {
       area: { javascript: 1, tests: 1 },
       preventableBy: { rule: 2 },
       stage: { pr: 2 },
-      ruleNotFollowed: 1
+      ruleNotFollowed: 1,
+      fromPeople: 0
     })
   })
 
@@ -88,6 +90,19 @@ describe('collatePatterns', () => {
     assert.equal(collated.codingReviews, 1)
     assert.deepEqual(collated.patterns[0].prs, [branchRef])
     assert.deepEqual(collated.patterns[0].breakdown.stage, { coding: 1 })
+  })
+
+  it("counts what people raised with the agents' findings, but not as a review", () => {
+    const collated = collatePatterns(
+      logsOf([
+        loggedReview({ findings: [blockerFinding] }),
+        loggedReview({ source: 'human', findings: [blockerFinding] })
+      ])
+    )
+
+    assert.equal(collated.reviews, 1)
+    assert.equal(collated.patterns[0].count, 2)
+    assert.equal(collated.patterns[0].breakdown.fromPeople, 1)
   })
 
   it('adds findings of the same kind to one pattern, and ranks patterns by how many PRs show them', () => {

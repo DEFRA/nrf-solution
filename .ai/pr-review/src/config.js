@@ -86,5 +86,12 @@ export const config = {
   // The quick check, just before posting, for findings someone has already
   // raised on the PR. A small model is enough to compare comments.
   repeatsModel: process.env.REVIEW_REPEATS_MODEL ?? 'haiku',
-  repeatsTimeoutMs: 5 * 60 * 1000
+  repeatsTimeoutMs: 5 * 60 * 1000,
+  // Classifying what people raised in their reviews. It needs more judgement
+  // than comparing comments: whether a person wrote it, and which rule covers it.
+  humanCommentsModel: process.env.REVIEW_HUMAN_COMMENTS_MODEL || 'sonnet',
+  humanCommentsTimeoutMs: 10 * 60 * 1000,
+  // How far back to look for merged PRs whose comments haven't been logged,
+  // so none are missed while the bridge is off.
+  humanCommentsDays: 14
 }

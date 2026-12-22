@@ -17,20 +17,22 @@ import {
   feedbackActions
 } from '../src/own-prs.js'
 import {
-  commentUrl,
   approvedReview,
   backendRepo,
   blockerFinding,
   branchName,
   checksCompletedAt,
+  commentUrl,
   conflictFile,
   failedLog,
+  feedbackItem,
+  fourthReviewerLogin,
   frontendPath,
-  libraryRepo,
-  headSha,
   headCommittedAt,
+  headSha,
   heldQueue,
   journeyTestsCheck,
+  libraryRepo,
   mainSha,
   messageTs,
   myLogin,
@@ -40,8 +42,8 @@ import {
   pullRequest,
   pushedSha,
   repoPaths,
-  reviewThread,
   reviewerLogin,
+  reviewThread,
   riskyMergeDanger,
   secondForkLog,
   signedOffReview,
@@ -50,8 +52,7 @@ import {
   sonarIssue,
   sonarProject,
   staticChecks,
-  strangerLogin,
-  feedbackItem
+  strangerLogin
 } from './fixtures.js'
 
 // The thread the PR was linked in, which a reply in it isn't.
@@ -465,7 +466,7 @@ describe('commentsStatus', () => {
           }),
           feedbackItem({
             id: 'R3',
-            reviewer: 'dave',
+            reviewer: fourthReviewerLogin,
             findings: [1, 2],
             status: 'settled'
           })

@@ -67,6 +67,7 @@
  * @property {string} summary - Where the PR stands now
  * @property {import('./threads.js').ThreadAction[]} actions - Replies still to post
  * @property {Finding[]} findings - New findings still to post
+ * @property {string} [model] - The exact model that checked, if known
  * @property {{ resolved: number, notAddressed: number }} [done] - Replies posted so far
  */
 
@@ -75,6 +76,7 @@
  * @property {PullRequest} pr - The PR
  * @property {string} headSha - The commit reviewed
  * @property {Finding[]} findings - What the review found
+ * @property {string} [model] - The exact model that reviewed, if known, such as claude-opus-5-5
  */
 
 /**

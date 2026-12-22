@@ -114,7 +114,11 @@
         padding-left: 0;
         text-align: left;
       }
-      .label button.toggle {
+      .reviewers {
+        margin-bottom: 12px;
+      }
+      .label button.toggle,
+      .reviewers button.toggle {
         text-align: left;
         text-decoration: none;
       }
@@ -177,6 +181,17 @@
     </fieldset>
     <p id="overview" class="overview muted">Loading…</p>
     <div id="breakdowns" class="breakdowns"></div>
+
+    <section id="reviewers" aria-labelledby="reviewers-heading">
+      <h2 id="reviewers-heading">Who catches the blockers</h2>
+      <p class="muted">
+        Blockers raised by each model's full reviews. Open a model to see its
+        versions. Models mostly review different PRs, so compare them with care;
+        a blocker counts under the review that raised it first.
+      </p>
+      <table id="reviewers-table" class="trend reviewers"></table>
+      <p id="reviewers-people"></p>
+    </section>
 
     <section id="trend" aria-labelledby="trend-heading">
       <h2 id="trend-heading">Effect of rule changes</h2>
@@ -517,7 +532,7 @@
       const overviewText = (report) => {
         const prReviews = `${plural({ count: report.reviews, noun: 'PR review' })} of ${plural({ count: report.prs, noun: 'PR' })}`
         const codingReviews = `${plural({ count: report.codingReviews, noun: 'review' })} while coding`
-        return `${plural({ count: report.findings, noun: 'finding' })} from ${prReviews} and ${codingReviews}`
+        return `${plural({ count: report.findings, noun: 'finding' })} from ${prReviews} and ${codingReviews}${report.byReviewer.people.findings ? `, including ${report.byReviewer.people.findings} that people raised in PRs and the agents missed` : ''}`
       }
 
       const showBreakdowns = (report) => {
@@ -571,8 +586,105 @@
           : ''
         showSinceFilter(report)
         showBreakdowns(report)
+        showReviewers(report.byReviewer)
         showTrend(report.trend)
         showOverlap(report.overlap)
+      }
+
+      const REVIEWER_COLUMNS = [
+        'Reviewer',
+        'Reviews',
+        'Blockers',
+        'Blockers per review',
+        'Fixed',
+        'Disputed'
+      ]
+
+      // A model's figures, or those of one of its versions, which are hidden
+      // until the model's row is opened.
+      const reviewerRow = ({ row, label, parent }) => {
+        const node = el({
+          tag: 'tr',
+          children: [
+            el({
+              tag: 'td',
+              attrs: parent ? { style: 'padding-left: 1.2em' } : {},
+              children: [
+                label,
+                ...(row.tooFew
+                  ? [
+                      el({
+                        tag: 'span',
+                        className: 'muted',
+                        text: ' (too few reviews to judge)'
+                      })
+                    ]
+                  : [])
+              ]
+            }),
+            ...[
+              row.reviews,
+              row.blockers,
+              row.blockersPerReview?.toFixed(1) ?? '–',
+              row.fixed,
+              row.disputed
+            ].map((value) => el({ tag: 'td', text: String(value) }))
+          ]
+        })
+        if (parent) node.dataset.parent = parent
+        return node
+      }
+
+      // What people raised isn't a row beside the models: it's only what the
+      // agents missed, so a rate would look worse than it is.
+      const peopleText = ({ findings, blockers, prs }) =>
+        findings === 0
+          ? "People: nothing logged yet that the agents missed. People's comments are read once a PR merges."
+          : `People: ${plural({ count: findings, noun: 'problem' })} the agents missed, on ${plural({ count: prs, noun: 'merged PR' })}. ${blockers} of them ${blockers === 1 ? 'was a blocker' : 'were blockers'}.`
+
+      const showReviewers = ({ models, people }) => {
+        const table = document.getElementById('reviewers-table')
+        table.hidden = models.length === 0
+        table.replaceChildren(
+          el({
+            tag: 'caption',
+            className: 'visually-hidden',
+            text: 'Blockers raised by each model'
+          }),
+          el({
+            tag: 'thead',
+            children: [
+              el({
+                tag: 'tr',
+                children: REVIEWER_COLUMNS.map((text) =>
+                  el({ tag: 'th', text, attrs: { scope: 'col' } })
+                )
+              })
+            ]
+          }),
+          el({
+            tag: 'tbody',
+            children: models.flatMap(({ versions, ...row }) => {
+              const id = `reviewer:${row.name}`
+              // Nothing to open if its only version is the row itself.
+              if (versions.length === 1 && versions[0].name === row.name) {
+                return [reviewerRow({ row, label: row.name })]
+              }
+              return [
+                reviewerRow({
+                  row,
+                  label: toggleLabel({ label: row.name, id, table })
+                }),
+                ...versions.map((version) =>
+                  reviewerRow({ row: version, label: version.name, parent: id })
+                )
+              ]
+            })
+          })
+        )
+        showOpened(table)
+        document.getElementById('reviewers-people').textContent =
+          peopleText(people)
       }
 
       const MIN_OVERLAP_COMPARISONS = 10

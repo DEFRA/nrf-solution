@@ -358,7 +358,7 @@ const mergedWorkOf = (timings) => ({
  * @param {{ query: string, variables: Record<string, string>, run: typeof runCommand }} request - The query, its variables, and how to run gh
  * @returns {Promise<any>} The answer's data
  */
-async function graphql({ query, variables, run }) {
+export async function graphql({ query, variables, run }) {
   const args = ['api', 'graphql', '-f', `query=${query}`]
   for (const [name, value] of Object.entries(variables)) {
     args.push('-f', `${name}=${value}`)
@@ -371,7 +371,7 @@ async function graphql({ query, variables, run }) {
  * @param {{ owner: string, run: typeof runCommand }} lookup - The owner, and how to run gh
  * @returns {Promise<string[]>} Its nrf-* repos, by name
  */
-async function nrfRepos({ owner, run }) {
+export async function nrfRepos({ owner, run }) {
   const data = await graphql({
     query: REPOS_QUERY,
     variables: { q: `org:${owner} nrf- in:name` },

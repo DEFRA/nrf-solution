@@ -73,7 +73,17 @@ const PUSH_PERMISSIONS = new Set(['admin', 'maintain', 'write'])
  * @param {{ pr: import('./types.js').PullRequest, login: string, run?: typeof runCommand }} lookup - The PR, the person's login, and how to run gh
  * @returns {Promise<boolean>} Whether they have write access
  */
-export async function canPush({ pr, login, run = runCommand }) {
+export async function canPush(lookup) {
+  // Not knowing counts as no, so nothing is acted on by mistake.
+  return hasPushAccess(lookup).catch(() => false)
+}
+
+/**
+ * As canPush, but fails if GitHub can't say, for callers that can try again.
+ * @param {{ pr: import('./types.js').PullRequest, login: string, run?: typeof runCommand }} lookup - The PR, the person's login, and how to run gh
+ * @returns {Promise<boolean>} Whether they have write access
+ */
+export async function hasPushAccess({ pr, login, run = runCommand }) {
   try {
     const permission = await run({
       command: 'gh',
@@ -85,9 +95,10 @@ export async function canPush({ pr, login, run = runCommand }) {
       ]
     })
     return PUSH_PERMISSIONS.has(permission.trim())
-  } catch {
-    // gh api fails for someone who isn't a collaborator at all.
-    return false
+  } catch (error) {
+    // GitHub's answer for someone with no account or access.
+    if (/HTTP 404/.test(error.message)) return false
+    throw error
   }
 }
 

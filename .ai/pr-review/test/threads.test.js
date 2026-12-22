@@ -7,6 +7,7 @@ import {
   followUpActions,
   followUpReason,
   canPush,
+  hasPushAccess,
   incomingComments,
   isFromTeam,
   replyToThread
@@ -312,6 +313,34 @@ describe('canPush', () => {
     assert.equal(
       await canPush({ pr: pullRequest, login: strangerLogin, run }),
       false
+    )
+  })
+})
+
+describe('hasPushAccess', () => {
+  const failingWith = (message) => async () => {
+    throw new Error(message)
+  }
+
+  it("is false for someone GitHub doesn't know", async () => {
+    assert.equal(
+      await hasPushAccess({
+        pr: pullRequest,
+        login: strangerLogin,
+        run: failingWith('gh api exited with 1: HTTP 404')
+      }),
+      false
+    )
+  })
+
+  it("fails when GitHub can't say, rather than give no access", async () => {
+    await assert.rejects(
+      hasPushAccess({
+        pr: pullRequest,
+        login: reviewerLogin,
+        run: failingWith('gh api exited with 1: HTTP 502')
+      }),
+      /502/
     )
   })
 })

@@ -7,6 +7,7 @@ import {
   overlapCounts,
   overlapSummary
 } from '../src/overlap.js'
+import { modelMarker } from '../src/insights.js'
 import {
   approvalComment,
   blockerFinding,
@@ -14,6 +15,7 @@ import {
   headSha,
   myLogin,
   nextDay,
+  opusModel,
   otherReviewerLogin,
   prRef,
   pullRequest,
@@ -53,7 +55,7 @@ describe('fetchOtherAgentReviews', () => {
           id: 1,
           author: otherReviewerLogin,
           commit: headSha,
-          body: `${agentSummary}\n\n- \`README.md\`: ${otherSuggestion.body}`
+          body: `${agentSummary}\n\n- \`README.md\`: ${otherSuggestion.body}\n\n${modelMarker(opusModel)}`
         },
         { id: 2, author: myLogin, commit: headSha, body: agentSummary },
         {
@@ -83,14 +85,17 @@ describe('fetchOtherAgentReviews', () => {
     })
 
     assert.deepEqual(reviews, [
-      [
-        otherBlocker,
-        {
-          where: 'review summary',
-          body: `- \`README.md\`: ${otherSuggestion.body}`,
-          blocker: false
-        }
-      ]
+      {
+        model: opusModel,
+        comments: [
+          otherBlocker,
+          {
+            where: 'review summary',
+            body: `- \`README.md\`: ${otherSuggestion.body}`,
+            blocker: false
+          }
+        ]
+      }
     ])
   })
 
@@ -121,13 +126,16 @@ describe('fetchOtherAgentReviews', () => {
     })
 
     assert.deepEqual(reviews, [
-      [
-        {
-          where: 'review summary',
-          body: `- \`README.md\`: ${otherBlocker.body}\n\nA second paragraph.`,
-          blocker: true
-        }
-      ]
+      {
+        model: undefined,
+        comments: [
+          {
+            where: 'review summary',
+            body: `- \`README.md\`: ${otherBlocker.body}\n\nA second paragraph.`,
+            blocker: true
+          }
+        ]
+      }
     ])
   })
 
@@ -208,15 +216,22 @@ describe('compareWithOthers', () => {
 
     const counts = await compareWithOthers({
       findings: [blockerFinding],
-      others: [[otherBlocker], []],
+      others: [
+        { model: opusModel, comments: [otherBlocker] },
+        { comments: [] }
+      ],
       run
     })
 
     assert.deepEqual(
-      counts.map(({ both, onlyThis }) => ({ both, onlyThis })),
+      counts.map(({ both, onlyThis, otherModel }) => ({
+        both,
+        onlyThis,
+        otherModel
+      })),
       [
-        { both: 1, onlyThis: 0 },
-        { both: 0, onlyThis: 1 }
+        { both: 1, onlyThis: 0, otherModel: opusModel },
+        { both: 0, onlyThis: 1, otherModel: undefined }
       ]
     )
     assert.equal(run.mock.callCount(), 1)

@@ -1,5 +1,5 @@
 import { AGENT_NOTHING_RAISED, AGENT_REVIEW_PREFIX } from './github-reviews.js'
-import { findingMarker, severityCounts } from './insights.js'
+import { findingMarker, modelMarker, severityCounts } from './insights.js'
 import { run as runCommand } from './run.js'
 
 const SEVERITY_LABELS = {
@@ -56,15 +56,19 @@ const UNPROCESSABLE = /HTTP 422/
  * it's just a note in the body that the PR was reviewed, which adds no
  * comments to the PR's counts. Always a plain comment review, never an
  * approval or change request.
- * @param {{ headSha: string, findings: import('./types.js').Finding[], inline: boolean }} review - The commit reviewed, the findings, and whether to anchor comments to lines
+ * @param {{ headSha: string, findings: import('./types.js').Finding[], inline: boolean, model?: string }} review - The commit reviewed, the findings, whether to anchor comments to lines, and the model that reviewed, if known
  * @returns {{ commit_id: string, event: 'COMMENT', body: string, comments: Array<{ path: string, line: number, side: 'RIGHT', start_line?: number, start_side?: 'RIGHT', body: string }> }} The request body for GitHub's create-review API
  */
-export function buildReview({ headSha, findings, inline }) {
+export function buildReview({ headSha, findings, inline, model }) {
+  const marker = model ? [modelMarker(model)] : []
   if (findings.length === 0) {
     return {
       commit_id: headSha,
       event: 'COMMENT',
-      body: `${AGENT_NOTHING_RAISED} at \`${headSha.slice(0, 7)}\`.`,
+      body: [
+        `${AGENT_NOTHING_RAISED} at \`${headSha.slice(0, 7)}\`.`,
+        ...marker
+      ].join('\n\n'),
       comments: []
     }
   }
@@ -78,7 +82,7 @@ export function buildReview({ headSha, findings, inline }) {
   return {
     commit_id: headSha,
     event: 'COMMENT',
-    body: [summary, ...listed].join('\n\n'),
+    body: [summary, ...listed, ...marker].join('\n\n'),
     comments: anchored.map((f) => ({
       path: f.file,
       line: f.line,
@@ -97,10 +101,16 @@ export function buildReview({ headSha, findings, inline }) {
  * review with a 422), it posts again with every finding in the review's body.
  * Any other failure is thrown, so a post that may have gone through is never
  * repeated.
- * @param {import('./types.js').ReviewToPost & { run?: typeof runCommand }} review - The PR, the commit reviewed, the findings, and how to run gh
+ * @param {import('./types.js').ReviewToPost & { run?: typeof runCommand }} review - The PR, the commit reviewed, the findings, the model, and how to run gh
  * @returns {Promise<{ inline: boolean }>} Whether the comments went on their lines
  */
-export async function postReview({ pr, headSha, findings, run = runCommand }) {
+export async function postReview({
+  pr,
+  headSha,
+  findings,
+  model,
+  run = runCommand
+}) {
   const endpoint = `repos/${pr.owner}/${pr.repo}/pulls/${pr.number}/reviews`
   const post = (review) =>
     run({
@@ -109,13 +119,13 @@ export async function postReview({ pr, headSha, findings, run = runCommand }) {
       input: JSON.stringify(review)
     })
   try {
-    await post(buildReview({ headSha, findings, inline: true }))
+    await post(buildReview({ headSha, findings, inline: true, model }))
     return { inline: true }
   } catch (error) {
     if (!UNPROCESSABLE.test(error.message)) {
       throw error
     }
-    await post(buildReview({ headSha, findings, inline: false }))
+    await post(buildReview({ headSha, findings, inline: false, model }))
     return { inline: false }
   }
 }
