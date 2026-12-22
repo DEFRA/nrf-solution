@@ -90,9 +90,12 @@ services:
       - mongodb-data:/data/db
     restart: always
     healthcheck:
-      test: ['CMD', 'mongosh', '--eval', 'db.adminCommand("ping")']
-      interval: 5s
-      start_period: 10s
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping")']
+      # mongosh is a full Node process, so checking every 5s keeps a CPU core
+      # busy. Check fast while starting, then every 30s once healthy.
+      interval: 30s
+      start_period: 30s
+      start_interval: 2s
       retries: 5
     networks:
       - cdp-tenant
@@ -618,6 +621,9 @@ services:
   ################################################################################
 
   performance-tests:
+    # defradigital/cdp-perf-test-docker is published for amd64 only, so on
+    # Apple Silicon the build fails with "no match for platform in manifest".
+    platform: linux/amd64
     build:
       context: ./performance-tests
     entrypoint: ['tail', '-f', '/dev/null']
