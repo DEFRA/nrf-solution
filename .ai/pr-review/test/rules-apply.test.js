@@ -281,6 +281,32 @@ describe('applying an analysis', () => {
     )
   })
 
+  it("doesn't save the renames in a submodule it left alone, whose rules keep their old names", async () => {
+    config.ruleRenamesFile = join(tempDir(), 'skipped-renames.jsonl')
+    const inRepo = (repo) => ({
+      from: `${repo}.md > Old`,
+      to: `${repo}.md > New`,
+      repo
+    })
+
+    await applyRuleChanges({
+      analysis: {
+        ...savedAnalysis,
+        renames: [inRepo(frontendPath), inRepo(backendPath)]
+      },
+      onStep: () => {},
+      edit: async () => ({
+        ...changes,
+        skipped: [{ path: frontendPath, reason: 'it has uncommitted changes' }]
+      }),
+      now: new Date(2026, 11, 17, 9)
+    })
+
+    assert.deepEqual(await readRecords(config.ruleRenamesFile), [
+      { date: nextDay, from: 'backend.md > Old', to: 'backend.md > New' }
+    ])
+  })
+
   it('refuses one applied already', async () => {
     await assert.rejects(
       prepareToApply({
@@ -317,7 +343,7 @@ describe('appliedReport', () => {
         `- Made ${savedAnalysis.generatedAt}, from 15 PR reviews`,
         '- Read the rules at main abc123',
         `- Applied on ${nextDay}`,
-        '- Lint changes in backend, each in its own PR',
+        '- Lint or rule changes in backend, each in its own PR',
         '- Left frontend alone: it has uncommitted changes on main',
         '',
         '## Changes made',

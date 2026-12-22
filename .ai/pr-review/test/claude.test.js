@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, mock } from 'node:test'
 
@@ -107,11 +108,33 @@ describe('the token log', () => {
     assert.equal(result, stdout)
     const [options] = run.mock.calls[0].arguments
     assert.equal(options.command, 'claude')
+    assert.equal(options.args.at(-1), '--print')
     assert.deepEqual(options.env, claudeEnv(process.env))
     assert.equal(
       await tokensInWindow({ file: usageFile, windowMs: fiveHours }),
       15
     )
+  })
+
+  it('leaves your own CLAUDE.md and rules out of the run', async () => {
+    const run = mock.fn(async () => '{}')
+
+    await runClaudeCode({
+      args: ['--print'],
+      cwd: tempDir(),
+      input: 'prompt',
+      timeoutMs: 1000,
+      usageFile: join(tempDir(), 'instructions.jsonl'),
+      run
+    })
+
+    const { args } = run.mock.calls[0].arguments[0]
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1])
+    const yours = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
+    assert.deepEqual(settings.claudeMdExcludes, [
+      join(yours, 'CLAUDE.md'),
+      join(yours, 'rules', '**')
+    ])
   })
 
   it('records the tokens of a run that fails, then passes the failure on', async () => {

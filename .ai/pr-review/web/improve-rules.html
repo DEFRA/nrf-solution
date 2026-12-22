@@ -404,7 +404,7 @@
                 ? [
                     el({
                       tag: 'p',
-                      text: `Lint changes are in ${changes.repos.join(', ')}: run each repo's tests, then raise a PR for each. A setting that needed code fixes may be easier to review in a PR of its own; Changes made says which ones did.`
+                      text: `Lint or rule changes are in ${changes.repos.join(', ')}: run each repo's tests, then raise a PR for each. A setting that needed code fixes may be easier to review in a PR of its own; Changes made says which ones did.`
                     })
                   ]
                 : []),
@@ -673,7 +673,7 @@
       document.getElementById('apply').onclick = async () => {
         if (
           !confirm(
-            "Have the model make this report's changes? It edits the rules in .ai/rules/ and AGENTS.md. It switches each submodule with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. Review the changes with git diff, commit .ai/rules and AGENTS.md with .ai/pr-review/insights, and raise a PR for each repo it changed."
+            "Have the model make this report's changes? It edits the rules in .ai/rules/ and AGENTS.md. It switches each submodule with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag, and edits impact-assessor's own Python rules. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. Review the changes with git diff, commit .ai/rules and AGENTS.md with .ai/pr-review/insights, and raise a PR for each repo it changed."
           )
         ) {
           return

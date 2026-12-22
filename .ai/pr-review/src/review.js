@@ -164,6 +164,15 @@ export const ALWAYS_DISALLOWED = [
   // abbreviation of it, such as --outp), so text planted in a PR could get
   // the read-only reviewer to overwrite files.
   'Bash(git * --out*)',
+  // git blame reads any file on disk with these, in full or in its error
+  // message, such as this bridge's .env. Only for blame, as --con* is also
+  // how a merge continues.
+  'Bash(git *blame* --con*)',
+  'Bash(git *blame* --ignore-revs*)',
+  'Bash(git *blame* -S*)',
+  // The same -S, grouped with other short options, such as -wS.
+  'Bash(git *blame* -*S *)',
+  'Bash(git *blame* -*S/*)',
   // Commits run the repo's hooks. git takes a shortened --no-verify, and a
   // grouped -n (-an) can't be told apart here from a message, so the bridge
   // also runs the pre-commit checks itself before pushing your PR.

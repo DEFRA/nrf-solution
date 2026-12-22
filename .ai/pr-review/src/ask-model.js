@@ -60,7 +60,10 @@ const modelArgs = ({ schema, tools, effort }) => [
  */
 function warnOfRefusals({ refused = [], logger }) {
   for (const { tool_name: tool, tool_input: input = {} } of refused) {
-    const detail = input.command ?? input.file_path ?? input.pattern
+    const detail =
+      input.command ??
+      input.file_path ??
+      [input.pattern, input.path].filter(Boolean).join(' in ')
     logger.warn(
       `The model wasn't allowed to use ${tool}${detail ? `: ${detail}` : ''}`
     )

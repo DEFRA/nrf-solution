@@ -96,6 +96,10 @@ describe('askModel', () => {
       structured_output: { report: '' },
       permission_denials: [
         { tool_name: 'Bash', tool_input: { command: 'npm ls' } },
+        {
+          tool_name: 'Grep',
+          tool_input: { pattern: 'logger', path: '/elsewhere' }
+        },
         { tool_name: 'WebFetch', tool_input: {} }
       ]
     }
@@ -115,6 +119,7 @@ describe('askModel', () => {
       logger.warn.mock.calls.map(({ arguments: [message] }) => message),
       [
         "The model wasn't allowed to use Bash: npm ls",
+        "The model wasn't allowed to use Grep: logger in /elsewhere",
         "The model wasn't allowed to use WebFetch"
       ]
     )

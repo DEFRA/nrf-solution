@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { askModel } from './ask-model.js'
@@ -7,10 +8,11 @@ import { isAfter } from './insights-filters.js'
 import { collatePatterns } from './patterns.js'
 import { loadPrompt } from './prompt.js'
 import { currentFindings } from './rule-renames.js'
-import { readRuleSections } from './rule-sections.js'
+import { readAllRuleSections } from './rule-sections.js'
 import { readLastRulesRun, rulesRunSnapshot } from './rules-run.js'
 import { rulesUpdates } from './rules-updates.js'
 import { run } from './run.js'
+import { parseSubmodules } from './workspace.js'
 
 export const RULES_PATH = join('.ai', 'rules')
 
@@ -28,12 +30,20 @@ const ANALYSIS_SCHEMA = {
         required: ['from', 'to'],
         properties: {
           from: { type: 'string' },
-          to: { type: ['string', 'null'] }
+          to: { type: ['string', 'null'] },
+          // The submodule whose rules it's in, if not nrf-solution's.
+          repo: { type: ['string', 'null'] }
         }
       }
     }
   }
 }
+
+/**
+ * A rename an analysis proposes, and the submodule whose rules it's in, if
+ * they aren't nrf-solution's.
+ * @typedef {Omit<import('./rule-renames.js').RuleRename, 'date'> & { repo?: string | null }} ProposedRename
+ */
 
 /**
  * One analysis of the findings for rule changes.
@@ -43,7 +53,7 @@ const ANALYSIS_SCHEMA = {
  * @property {number} reviews - PR reviews it was made from
  * @property {string} [mainSha] - The commit of main whose rules it read; missing from analyses made before it was saved
  * @property {string} report - The proposals, in markdown
- * @property {Array<Omit<import('./rule-renames.js').RuleRename, 'date'>>} renames - The rules its proposals move, rename, merge or drop
+ * @property {ProposedRename[]} renames - The rules its proposals move, rename, merge or drop
  * @property {import('./rules-run.js').RulesRunSnapshot} snapshot - The insights it was made from, saved as the last rules run once it's applied
  * @property {string | null} appliedOn - When its proposals were applied (YYYY-MM-DD), or null if not yet
  * @property {RuleChanges | null} [changes] - What applying it changed, and what it left; null or missing until it's applied
@@ -53,7 +63,7 @@ const ANALYSIS_SCHEMA = {
  */
 
 /**
- * What the model changed when it applied an analysis's proposals: the rules, and lint settings in submodules.
+ * What the model changed when it applied an analysis's proposals: the rules, and lint settings and any rules of their own in submodules.
  * @typedef {object} RuleChanges
  * @property {string} made - The changes it made, in markdown
  * @property {string} notDone - The proposals it didn't make, and why (a lint setting in a submodule with work in progress, for example), in markdown
@@ -169,7 +179,7 @@ async function sectionLastChanged({ section, cwd, logger }) {
         '--date=short',
         '--no-patch'
       ],
-      cwd
+      cwd: join(cwd, section.repo ?? '')
     })
     return date.trim() || null
   } catch (error) {
@@ -198,14 +208,18 @@ async function sectionLastChanged({ section, cwd, logger }) {
  * applied. Teammates' reviews are included once main is pulled. Patterns are
  * collated from the findings since the last rules update (see
  * analysisWindow).
- * @param {{ cwd: string, logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} read - The workspace's checkout of main, where to report problems it works around, and what to call with each step
+ * @param {{ cwd: string, submodules: string[], logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} read - The workspace's checkout of main, its submodules' paths, where to report problems it works around, and what to call with each step
  * @returns {Promise<Insights>} The insights
  */
-async function readInsights({ cwd, logger, onStep }) {
+async function readInsights({ cwd, submodules, logger, onStep }) {
   const findings = await currentFindings()
   const lastRun = await readLastRulesRun(config.lastRulesRunFile)
   const { latest: update } = await rulesUpdates()
-  const sections = await readRuleSections(join(cwd, RULES_PATH))
+  const sections = await readAllRuleSections({
+    cwd,
+    rulesPath: RULES_PATH,
+    submodules
+  })
   onStep('Finding when each rule cited last changed')
   const window = analysisWindow({
     findings,
@@ -228,26 +242,38 @@ async function readInsights({ cwd, logger, onStep }) {
 }
 
 /**
- * @param {{ lastRun: import('./rules-run.js').RulesRunSnapshot | null, cwd: string }} since - The last run, and the checkout of main
+ * @param {{ since: string, cwd: string, repo?: string }} changes - The day to start from (YYYY-MM-DD), the checkout of main, and the submodule to look in (nrf-solution itself if not given)
+ * @returns {Promise<string[]>} The commits to the repo's rules since then, a submodule's starting with its path
+ */
+async function rulesCommits({ since, cwd, repo = '' }) {
+  const log = await run({
+    command: 'git',
+    args: [
+      'log',
+      `--since=${since}`,
+      '--date=short',
+      `--format=${repo && `${repo}: `}%h %ad %s`,
+      '--',
+      RULES_PATH
+    ],
+    cwd: join(cwd, repo)
+  })
+  return log.split('\n').filter(Boolean)
+}
+
+/**
+ * @param {{ lastRun: import('./rules-run.js').RulesRunSnapshot | null, cwd: string, submodules: string[] }} since - The last run, the checkout of main, and its submodules' paths
  * @returns {Promise<string>} The commits to the rules since the last run, one a line, or none if there's been no run
  */
-const rulesChangesSince = async ({ lastRun, cwd }) =>
-  lastRun
-    ? (
-        await run({
-          command: 'git',
-          args: [
-            'log',
-            `--since=${lastRun.date}`,
-            '--date=short',
-            '--format=%h %ad %s',
-            '--',
-            RULES_PATH
-          ],
-          cwd
-        })
-      ).trim()
-    : ''
+async function rulesChangesSince({ lastRun, cwd, submodules }) {
+  if (!lastRun) return ''
+  const commits = await Promise.all(
+    [undefined, ...submodules].map((repo) =>
+      rulesCommits({ since: lastRun.date, cwd, repo })
+    )
+  )
+  return commits.flat().join('\n')
+}
 
 /**
  * @param {{ findings: import('./insights.js').LoggedFinding[], sections: Map<string, import('./rule-sections.js').RuleSection>, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'> }} lookup - The findings, the rules' headings, the checkout of main, and where to say if git can't tell
@@ -267,18 +293,32 @@ async function ruleChangeDates({ findings, sections, cwd, logger }) {
   )
 }
 
-/** The tools the analysis may use: reading, and seeing rules' history. */
-const ANALYSIS_TOOLS = [
+/**
+ * The tools the analysis may use: reading, and seeing the history of
+ * nrf-solution and its submodules.
+ * @param {string[]} submodules - The submodules' paths
+ * @returns {string[]} Allowed tool patterns
+ */
+export const analysisTools = (submodules) => [
   'Read(./**)',
   'Grep(./**)',
   'Glob(./**)',
   // Read-only, to see what a rule commit changed, what a rule said when a
   // finding cited it, and when each line of it last changed.
-  'Bash(git show:*)',
-  'Bash(git log:*)',
-  'Bash(git diff:*)',
-  'Bash(git blame:*)'
+  ...['git', ...submodules.map((path) => `git -C ${path}`)].flatMap((git) =>
+    ['show', 'log', 'diff', 'blame', 'ls-files'].map(
+      (command) => `Bash(${git} ${command}:*)`
+    )
+  )
 ]
+
+/**
+ * Asks for Claude Code's prompt audit of the team's instructions only: left
+ * to itself it also looks for yours, outside the workspace, and lists files
+ * with shell commands, all of which are refused.
+ */
+const AUDIT_PROMPT =
+  "/doctor prompt-audit Audit only the instruction files in this checkout, which the team shares. Don't look for user-level ones in ~/.claude, managed ones, or any in parent folders. Find and read files with the Glob, Grep and Read tools; the only shell commands allowed are git show, log, diff, blame and ls-files, run one at a time."
 
 /**
  * Refuses an analysis with no PR reviews to read.
@@ -291,6 +331,35 @@ function refuseEmptyWindow({ patterns, update }) {
       ? 'No PR reviews since the rules were last updated from the insights.'
       : 'No reviews collated yet.'
   )
+}
+
+/**
+ * @param {string} cwd - An nrf-solution checkout
+ * @returns {Promise<string[]>} Its submodules' paths, e.g. frontend
+ */
+const submodulePaths = async (cwd) => [
+  ...parseSubmodules(await readFile(join(cwd, '.gitmodules'), 'utf8')).values()
+]
+
+/**
+ * Audits the instructions, then asks the model for its analysis.
+ * @param {{ insights: Insights, cwd: string, submodules: string[], logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} ask - What it reads from the insights, the workspace's checkout of main, its submodules' paths, where to say what got in its way, and what to call with each step
+ * @returns {Promise<Pick<RulesAnalysis, 'report' | 'renames' | 'notes'>>} Its answer
+ */
+async function askForAnalysis({ insights, cwd, submodules, logger, onStep }) {
+  const tools = analysisTools(submodules)
+  const audit = await promptAudit({ cwd, tools, logger, onStep })
+  const prompt = await analysisPrompt({ insights, cwd, submodules, audit })
+  onStep('Starting the analysis')
+  return askModel({
+    cwd,
+    schema: ANALYSIS_SCHEMA,
+    tools,
+    onStep,
+    effort: config.rulesAnalysisEffort,
+    logger,
+    prompt
+  })
 }
 
 /**
@@ -310,21 +379,21 @@ export async function analyseRules({
   const { logger: noted, issues } = notingLogger(logger)
   onStep('Checking out the latest rules on main')
   const mainSha = await checkOutLatestMain({ cwd })
-  const insights = await readInsights({ cwd, logger: noted, onStep })
+  const submodules = await submodulePaths(cwd)
+  const insights = await readInsights({
+    cwd,
+    submodules,
+    logger: noted,
+    onStep
+  })
   const { patterns, outcomes, update } = insights
   refuseEmptyWindow({ patterns, update })
-  const audit = await promptAudit({ cwd, logger: noted, onStep })
-  const prompt = await analysisPrompt({ insights, cwd, audit })
-  onStep('Starting the analysis')
-  /** @type {Pick<RulesAnalysis, 'report' | 'renames' | 'notes'>} */
-  const { report, renames, notes } = await askModel({
+  const { report, renames, notes } = await askForAnalysis({
+    insights,
     cwd,
-    schema: ANALYSIS_SCHEMA,
-    tools: ANALYSIS_TOOLS,
-    onStep,
-    effort: config.rulesAnalysisEffort,
+    submodules,
     logger: noted,
-    prompt
+    onStep
   })
   const generatedAt = now.toISOString()
   return {
@@ -393,16 +462,16 @@ async function checkOutLatestMain({ cwd }) {
  * (CLAUDE.md, AGENTS.md, skills and agents) for what current models no
  * longer need, run on the team's model, for the analysis to weigh. Read-only,
  * like the analysis. The analysis goes ahead without it if it fails.
- * @param {{ cwd: string, logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} audit - The workspace's checkout of main, where to say if it fails, and what to call with each step
+ * @param {{ cwd: string, tools: string[], logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} audit - The workspace's checkout of main, the tools it may use, where to say if it fails, and what to call with each step
  * @returns {Promise<string | null>} What it found, or null if it couldn't run
  */
-async function promptAudit({ cwd, logger, onStep }) {
+async function promptAudit({ cwd, tools, logger, onStep }) {
   onStep('Auditing the instructions with /doctor prompt-audit')
   try {
     return await askModel({
-      prompt: '/doctor prompt-audit',
+      prompt: AUDIT_PROMPT,
       cwd,
-      tools: ANALYSIS_TOOLS,
+      tools,
       onStep,
       logger
     })
@@ -417,10 +486,10 @@ async function promptAudit({ cwd, logger, onStep }) {
 /**
  * The analysis prompt: the patterns since the last applied analysis, with
  * their counts before it, what's changed since, and the prompt audit.
- * @param {{ insights: Insights, cwd: string, audit: string | null }} analysis - What it reads from the insights, the workspace's checkout of main, and what the prompt audit found
+ * @param {{ insights: Insights, cwd: string, submodules: string[], audit: string | null }} analysis - What it reads from the insights, the workspace's checkout of main, its submodules' paths, and what the prompt audit found
  * @returns {Promise<string>} The prompt
  */
-async function analysisPrompt({ insights, cwd, audit }) {
+async function analysisPrompt({ insights, cwd, submodules, audit }) {
   const { findings, lastRun, update, sections, patterns, earlier, outcomes } =
     insights
   const toJson = (value) => JSON.stringify(value, null, 2)
@@ -434,7 +503,8 @@ async function analysisPrompt({ insights, cwd, audit }) {
       earlier: toJson(earlier),
       outcomes: toJson(outcomes),
       lastRun: lastRun ? toJson(lastRun) : 'null (this is the first run)',
-      rulesChanges: (await rulesChangesSince({ lastRun, cwd })) || 'none',
+      rulesChanges:
+        (await rulesChangesSince({ lastRun, cwd, submodules })) || 'none',
       missingRules: toJson(missingRules({ findings, sections })),
       promptAudit: audit || "none: it couldn't be run this time"
     }

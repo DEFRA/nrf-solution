@@ -1,6 +1,7 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 
 import { config } from './config.js'
 import { run as runCommand, childEnv } from './run.js'
@@ -140,6 +141,22 @@ async function recordRunTokens({ stdout, usageFile }) {
   }
 }
 
+/** Your own instructions and rules for Claude Code, for every project. */
+const YOUR_INSTRUCTIONS = ['CLAUDE.md', join('rules', '**')].map((path) =>
+  join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), path)
+)
+
+/**
+ * Leaves your own instructions out of a run, so it works from the team's
+ * alone, whosever bridge it is. --setting-sources can't do this: the
+ * bridge's workspace is in your home folder, so Claude Code would still find
+ * them there as a parent folder's.
+ */
+const TEAM_INSTRUCTIONS_ONLY = [
+  '--settings',
+  JSON.stringify({ claudeMdExcludes: YOUR_INSTRUCTIONS })
+]
+
 /**
  * Runs headless Claude Code with your login, never an API key, and records
  * the tokens it used, including when it fails or times out after using some.
@@ -159,7 +176,8 @@ export async function runClaudeCode({
   try {
     stdout = await run({
       command: 'claude',
-      args,
+      // First, as the arguments may end with a list of tools.
+      args: [...TEAM_INSTRUCTIONS_ONLY, ...args],
       cwd,
       input,
       timeoutMs,

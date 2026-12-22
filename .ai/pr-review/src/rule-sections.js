@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -5,6 +6,7 @@ import { join } from 'node:path'
  * A heading in a rules file, with the lines its section covers.
  * @typedef {object} RuleSection
  * @property {string} file - The rules file, e.g. tests.md
+ * @property {string} [repo] - The submodule the file is in, e.g. impact-assessor; missing for nrf-solution's own
  * @property {number} start - The heading's line, from 1
  * @property {number} end - The section's last line, before the next heading at the same level or higher
  */
@@ -59,4 +61,27 @@ export async function readRuleSections(rulesDir) {
       }))
     )
   )
+}
+
+/**
+ * Every rule's section in a checkout: nrf-solution's, then any submodule's
+ * own, such as impact-assessor's Python rules. Findings name a rule by its
+ * file alone, or by its path, so a submodule's is found by either; where
+ * both have a file and heading of the same name, the file alone means
+ * nrf-solution's.
+ * @param {{ cwd: string, rulesPath: string, submodules: string[] }} checkout - The checkout, where a repo's rules are in it, and its submodules' paths
+ * @returns {Promise<Map<string, RuleSection>>} Every heading's section
+ */
+export async function readAllRuleSections({ cwd, rulesPath, submodules }) {
+  const sections = await readRuleSections(join(cwd, rulesPath))
+  for (const repo of submodules) {
+    const rulesDir = join(cwd, repo, rulesPath)
+    if (!existsSync(rulesDir)) continue
+    for (const [key, section] of await readRuleSections(rulesDir)) {
+      const found = { ...section, repo }
+      sections.set(`${join(repo, rulesPath)}/${key}`, found)
+      if (!sections.has(key)) sections.set(key, found)
+    }
+  }
+  return sections
 }

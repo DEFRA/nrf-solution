@@ -202,8 +202,8 @@ const applyPrompt = ({ analysis, clean, skipped, categories }) =>
 
 /**
  * Has the model make an analysis's proposals: the rules in the checkout,
- * and lint settings, with the code they flag fixed, in each submodule once
- * it's on the latest main. Makes sure it changed nothing else, including
+ * and lint settings, with the code they flag fixed, and any rules of its own
+ * in each submodule once it's on the latest main. Makes sure it changed nothing else, including
  * submodules it couldn't switch to main.
  * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, ask?: typeof askModel, repos?: typeof applyRepos, outside?: typeof changesOutsideRules, inRepos?: typeof changesIn, changed?: typeof changedRepos, categories?: () => Promise<string[]> }} edit - The analysis, what to call with each step the model takes, how to ask the model, switch the submodules to the latest main, see changes outside them, the rules and AGENTS.md, see changes in submodules, see which submodules changed, and list the findings' categories
  * @returns {Promise<import('./rules-analysis.js').RuleChanges>} What it changed, where, and what it left
@@ -252,6 +252,17 @@ export async function editRules({
 }
 
 /**
+ * The renames applying an analysis made: not those in a submodule it left
+ * alone, whose rules still have their old names.
+ * @param {{ renames: import('./rules-analysis.js').ProposedRename[], changes?: import('./rules-analysis.js').RuleChanges | null }} applied - The renames proposed, and what applying changed
+ * @returns {import('./rules-analysis.js').ProposedRename[]} Those made
+ */
+const renamesMade = ({ renames, changes }) => {
+  const skipped = new Set((changes?.skipped ?? []).map(({ path }) => path))
+  return renames.filter(({ repo }) => !repo || !skipped.has(repo))
+}
+
+/**
  * Records an analysis as applied: saves its snapshot as the last rules run,
  * so the next analysis compares with it and the reminder counts from today,
  * and its renames, so findings citing an old rule count under the new one.
@@ -269,7 +280,9 @@ export async function recordApplied({ analysis, changes, now = new Date() }) {
   )
   await appendRecords({
     file: config.ruleRenamesFile,
-    records: analysis.renames.map(({ from, to }) => ({ date, from, to }))
+    records: renamesMade({ renames: analysis.renames, changes }).map(
+      ({ from, to }) => ({ date, from, to })
+    )
   })
   const applied = { ...analysis, appliedOn: date, changes }
   await mkdir(config.appliedAnalysesDir, { recursive: true })
@@ -305,7 +318,7 @@ const underHeading = (report) => {
 export function appliedReport(analysis) {
   const { changes } = analysis
   const repos = changes?.repos ?? []
-  const renames = analysis.renames.map(
+  const renames = renamesMade(analysis).map(
     ({ from, to }) => `- \`${from}\` → ${to ? `\`${to}\`` : 'dropped'}`
   )
   return [
@@ -316,7 +329,7 @@ export function appliedReport(analysis) {
       analysis.mainSha && `- Read the rules at main ${analysis.mainSha}`,
       `- Applied on ${analysis.appliedOn}`,
       repos.length &&
-        `- Lint changes in ${repos.join(', ')}, each in its own PR`,
+        `- Lint or rule changes in ${repos.join(', ')}, each in its own PR`,
       ...(changes?.skipped ?? []).map(
         ({ path, reason }) => `- Left ${path} alone: ${reason}`
       )

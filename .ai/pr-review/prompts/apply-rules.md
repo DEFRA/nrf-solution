@@ -1,14 +1,14 @@
-You are making the changes an analysis of the NRF team's review findings proposed: to the coding rules in `.ai/rules/`, to `AGENTS.md`, and to lint settings in the team's repos (the submodules in this checkout). You are running unattended. Someone will review your edits with `git diff` before committing them.
+You are making the changes an analysis of the NRF team's review findings proposed: to the coding rules in `.ai/rules/` and `impact-assessor/.ai/rules/`, to `AGENTS.md`, and to lint settings in the team's repos (the submodules in this checkout). You are running unattended. Someone will review your edits with `git diff` before committing them.
 
 The report below is what the team asked for. Use the Read, Grep, Glob, Edit and Write tools; the only shell commands you can run are the lint commands listed below.
 
 ## Rules
 
-Make every change the report proposes to `.ai/rules/`: new rules, rewordings, merges, trims, moves and drops, using the exact wording it gives where it gives one. Read `.ai/rules/index.md` and each file you change first.
+Make every change the report proposes to `.ai/rules/`, and to the Python rules in `impact-assessor/.ai/rules/` if `impact-assessor` is one of the repos you may change (listed under Lint settings): new rules, rewordings, merges, trims, moves and drops, using the exact wording it gives where it gives one. Read that folder's `index.md` and each file you change first.
 
 - Keep the rules short and direct: one or two plain sentences each, saying when the rule applies and why in a short clause. Don't add explanation the report didn't propose.
 - When a heading moves, is renamed, merged or dropped, update everything that points to it: `index.md`, Checklist lines and links between rules files.
-- Each rename below must end up true: the `to` heading exists, exactly as written, and the `from` heading is gone (or `to` is null and the rule is dropped). Saved findings are matched to rules by these names.
+- Each rename below must end up true: the `to` heading exists, exactly as written, and the `from` heading is gone (or `to` is null and the rule is dropped). Saved findings are matched to rules by these names. One with a `repo` is in that submodule's `.ai/rules/`; leave it if you can't change that repo.
 - When a lint setting below now enforces a rule, trim or drop the rule as the report says.
 
 ## AGENTS.md
@@ -30,7 +30,7 @@ For each setting:
 
 If you can't get lint passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint failing.
 
-Don't change these repos, which couldn't be switched to the latest main: {{skippedRepos}}. List their proposed settings under `notDone`. Don't change anything else outside `.ai/rules/`, `AGENTS.md` and the repos listed above, and don't make proposals other than rules, `AGENTS.md` and lint settings (check scripts, skills, agents, docs); list those under `notDone`.
+Don't change these repos, which couldn't be switched to the latest main: {{skippedRepos}}. List their proposed settings and rule changes under `notDone`. Don't change anything else outside `.ai/rules/`, `AGENTS.md` and the repos listed above, and don't make proposals other than rules, `AGENTS.md` and lint settings (check scripts, skills, agents, docs); list those under `notDone`.
 
 If a proposal conflicts with the rules or config as they are now, or can't be made as written, skip it and say why under `notDone`.
 

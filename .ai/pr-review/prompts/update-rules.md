@@ -19,7 +19,7 @@ Below are the findings from reviews of the team's code {{window}}, grouped into 
 - `unclear`: a rule exists but is too vague to have prevented it.
 - `missing`: no rule covers it.
 
-The rules are in `.ai/rules/` (start at `.ai/rules/index.md`). Read them before deciding anything. The submodules (the team's repos) are checked out at their latest main, so their lint config and docs are current. Read files with the Read, Grep and Glob tools; the only shell commands you can run are `git show`, `git log`, `git diff` and `git blame`.
+The rules are in `.ai/rules/` (start at `.ai/rules/index.md`); the Python ones are in `impact-assessor/.ai/rules/`, and findings name either by file alone (`python-fastapi.md > Testing`). You can propose changes to both: applying makes them, the Python ones in a PR of their own in that repo, so give the path of the file each one changes. Read them before deciding anything. The submodules (the team's repos) are checked out at their latest main, so their lint config and docs are current. Read files with the Read, Grep and Glob tools; the only shell commands you can run are `git show`, `git log`, `git diff`, `git blame` and `git ls-files`, each on its own, with `git -C <submodule>` first for a submodule.
 
 ```json
 {{patterns}}
@@ -43,13 +43,13 @@ What the insights looked like at the last applied analysis, to compare with: its
 {{lastRun}}
 ```
 
-Commits to `.ai/rules/` since then (read any with `git show` if you need to see what changed; the rules you read now include them):
+Commits to either rules folder since then (the rules you read now include them). Read any with `git show` if you need to see what changed, or `git -C <submodule> show` for one that starts with a submodule's path:
 
 ```
 {{rulesChanges}}
 ```
 
-Rules findings cite that no heading in `.ai/rules/` matches any more: probably renamed, moved or merged without a rename being saved. For each, work out where the rule is now and add it to `renames`.
+Rules findings cite that no heading in either rules folder matches any more: probably renamed, moved or merged without a rename being saved. For each, work out where the rule is now and add it to `renames`.
 
 ```json
 {{missingRules}}
@@ -63,7 +63,7 @@ Claude Code's prompt audit (`/doctor prompt-audit`) of the instructions in this 
 
 Weigh its findings in Rule reductions, Proposed skill changes and Docs & AGENTS.md changes: include those you agree with, in the form those sections ask for, and say briefly where you disagree. It could only read this checkout, so ignore what it says it couldn't audit.
 
-Judge the rules as they are now, on the findings in this window. Look for improvements to every rule they touch, not only the biggest themes. Before proposing a rule for a `missing` pattern, check whether a rule in `.ai/rules/` now covers it; if one does, say so and treat the pattern as `covered`. Before proposing a lint setting, read the repo's current lint config: if the setting is already on, don't propose it.
+Judge the rules as they are now, on the findings in this window. Look for improvements to every rule they touch, not only the biggest themes. Before proposing a rule for a `missing` pattern, check whether a rule in either rules folder now covers it; if one does, say so and treat the pattern as `covered`. Before proposing a lint setting, read the repo's current lint config: if the setting is already on, don't propose it.
 
 Your job is to find the bigger themes, not to patch the rules one finding at a time. Rules written from single findings pile up as edge cases. Prefer one change that addresses a theme over several narrow ones, and prefer lint over rules: lint is deterministic, runs in seconds and catches every case, while a rule depends on the agent remembering it and the reviewer spotting it. Reach for a written rule only when no lint setting can catch the problem. A smaller, clearer rule set is a good outcome.
 
@@ -98,4 +98,4 @@ If there's too little to show a theme yet, say so in one line and skip to Rule r
 
 In `notes`, say briefly anything about this analysis itself that got in your way or could be better: a tool you needed but weren't allowed, input that was missing or confusing, or instructions here that were unclear or conflicting. Leave it empty if nothing did.
 
-In `renames`, list every rule your proposals would move, rename, merge into another or drop, and every missing rule above you can place, as `{ "from": "<file> > <heading>", "to": "<file> > <heading>" }`, with `to` null for a rule that's dropped. Write each heading exactly as it reads, or would read, in the file. Saved findings cite rules by these names, so once the proposals are applied the renames keep each rule's findings together. Leave `renames` empty if nothing moves.
+In `renames`, list every rule your proposals would move, rename, merge into another or drop, and every missing rule above you can place, as `{ "from": "<file> > <heading>", "to": "<file> > <heading>" }`, with `to` null for a rule that's dropped, and `"repo": "impact-assessor"` as well for one in that repo's rules (`from` and `to` still name the file alone). Write each heading exactly as it reads, or would read, in the file. Saved findings cite rules by these names, so once the proposals are applied the renames keep each rule's findings together. Leave `renames` empty if nothing moves.

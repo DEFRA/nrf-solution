@@ -129,6 +129,16 @@ describe('addressTools in your worktree', () => {
 })
 
 describe('disallowedFor', () => {
+  it('never lets git blame read files outside the workspace', () => {
+    const refused = disallowedFor(backendPath)
+
+    assert.ok(refused.includes('Bash(git *blame* --con*)'))
+    assert.ok(refused.includes('Bash(git *blame* --ignore-revs*)'))
+    assert.ok(refused.includes('Bash(git *blame* -S*)'))
+    assert.ok(refused.includes('Bash(git *blame* -*S *)'))
+    assert.ok(refused.includes('Bash(git *blame* -*S/*)'))
+  })
+
   it("never lets a run skip the repo's hooks, or edit them in your worktree", () => {
     const worktree = '/repos/nrf-solution/.worktrees/backend-443'
     const refused = disallowedFor(worktree)

@@ -6,7 +6,8 @@ import { config } from './config.js'
 import { run } from './run.js'
 
 /**
- * A submodule applying can change: its lint settings, and the code they flag.
+ * A submodule applying can change: its lint settings, the code they flag, and
+ * any rules of its own.
  * @typedef {object} ApplyRepo
  * @property {string} path - Its folder in the checkout, e.g. frontend
  * @property {string[]} lint - The lint commands it may run there, as --allowedTools takes them
@@ -20,8 +21,8 @@ import { run } from './run.js'
  */
 
 /**
- * Switches each submodule in the checkout to the latest main, so lint
- * changes start from it and go in a PR of their own. A submodule with
+ * Switches each submodule in the checkout to the latest main, so lint and
+ * rule changes start from it and go in a PR of their own. A submodule with
  * uncommitted changes, or whose main can't fast-forward, is left as it is.
  * @param {{ cwd?: string, git?: typeof run }} [checkout] - The checkout, and how to run git
  * @returns {Promise<{ clean: ApplyRepo[], skipped: SkippedRepo[] }>} The submodules now on the latest main, which applying may change, and those it couldn't switch

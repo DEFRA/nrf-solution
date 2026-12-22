@@ -1,24 +1,30 @@
 import assert from 'node:assert/strict'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import {
+  analysisTools,
   analysisWindow,
   earlierCounts,
   missingRules
 } from '../src/rules-analysis.js'
-import { ruleSections } from '../src/rule-sections.js'
+import { readAllRuleSections, ruleSections } from '../src/rule-sections.js'
 import {
   blockerFinding,
   branchRef,
+  frontendPath,
   loggedReview,
   logsOf,
   nextDay,
   previousDay,
+  pythonRepoPath,
   renamedRule,
   reviewDate,
   rulesFile,
   rulesUpdate
 } from './fixtures.js'
+import { useTempDir } from './helpers.js'
 
 const rulesText = [
   '# JavaScript',
@@ -60,6 +66,59 @@ describe('ruleSections', () => {
   it('runs the last section to the end of the file, and skips lines in code blocks', () => {
     assert.equal(sections.get(`${rulesFile} > Naming`).end, 12)
     assert.equal(sections.has(`${rulesFile} > not a heading`), false)
+  })
+})
+
+describe('readAllRuleSections', () => {
+  const tempDir = useTempDir({ prefix: 'rule-sections-' })
+
+  it("finds a submodule's own rules by file alone or by path, nrf-solution's coming first", async () => {
+    const cwd = tempDir()
+    /**
+     * @param {{ repo: string, files: Record<string, string> }} rules - The repo's folder, and its rules files' text by name
+     * @returns {Promise<void>}
+     */
+    const writeRules = async ({ repo, files }) => {
+      const dir = join(cwd, repo, 'rules')
+      await mkdir(dir, { recursive: true })
+      for (const [file, text] of Object.entries(files)) {
+        await writeFile(join(dir, file), text)
+      }
+    }
+    await writeRules({ repo: '', files: { 'index.md': '# Rules' } })
+    await writeRules({
+      repo: pythonRepoPath,
+      files: { 'index.md': '# Rules', 'python.md': '# Testing' }
+    })
+
+    const sections = await readAllRuleSections({
+      cwd,
+      rulesPath: 'rules',
+      submodules: [pythonRepoPath, 'no-rules']
+    })
+
+    assert.equal(sections.get('python.md > Testing').repo, pythonRepoPath)
+    assert.equal(
+      sections.get(`${pythonRepoPath}/rules/python.md > Testing`).repo,
+      pythonRepoPath
+    )
+    assert.equal(sections.get('index.md > Rules').repo, undefined)
+  })
+})
+
+describe('analysisTools', () => {
+  it("reads history in nrf-solution and each submodule, and can't change either", () => {
+    const tools = analysisTools([frontendPath])
+
+    assert.ok(tools.includes('Bash(git show:*)'))
+    assert.ok(tools.includes('Bash(git -C frontend show:*)'))
+    assert.ok(
+      tools.every((tool) =>
+        /^(Read|Grep|Glob)\(\.\/|^Bash\(git (-C frontend )?(show|log|diff|blame|ls-files):/.test(
+          tool
+        )
+      )
+    )
   })
 })
 
