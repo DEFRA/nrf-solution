@@ -260,20 +260,6 @@ describe('summariseTimings', () => {
     assert.equal(points.at(-1).date, '2026-12-21')
   })
 
-  it('gives a point for each week of the last 6 months, from the Monday of the first', () => {
-    const { bucket, points } = summariseTimings({
-      hoursBetween: calendarHours,
-      period: 'sixMonths',
-      now,
-      timings: []
-    })
-
-    assert.equal(bucket, 'week')
-    assert.equal(points.length, 27)
-    assert.equal(points[0].date, '2026-06-22')
-    assert.equal(points.at(-1).date, '2026-12-21')
-  })
-
   it('gives a point for each day of the last month', () => {
     const { bucket, from, points } = summariseTimings({
       hoursBetween: calendarHours,
@@ -350,7 +336,7 @@ describe('createPullRequestTimings', () => {
     assert.equal(timings.periods.threeMonths.summary.merge.count, 1)
     assert.equal(timings.periods.month.summary.merge.count, 1)
     const searched = gh.mock.calls[1].arguments[0].args.at(-1)
-    assert.match(searched, /repo:DEFRA\/nrf-library updated:>=2026-06-22/)
+    assert.match(searched, /repo:DEFRA\/nrf-library updated:>=2026-09-21/)
   })
 
   it("keeps a period's timings for a while, rather than asking GitHub again", async () => {

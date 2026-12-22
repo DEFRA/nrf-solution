@@ -15,7 +15,6 @@ const DAY_MS = 24 * HOUR_MS
  * are worked out from one read of the longest.
  */
 export const TIMING_PERIODS = {
-  sixMonths: { days: 182, bucket: 'week' },
   threeMonths: { days: 91, bucket: 'week' },
   month: { days: 30, bucket: 'day' }
 }
@@ -27,8 +26,8 @@ const READ_DAYS = Math.max(
 
 /**
  * How long the timings are kept before they're read from GitHub again.
- * Reading 6 months takes about a minute and 20 or so query points, which
- * share GitHub's hourly points with the bridge's checks.
+ * Reading 3 months takes about half a minute and 10 or so query points,
+ * which share GitHub's hourly points with the bridge's checks.
  */
 export const TIMINGS_FRESH_MS = 60 * 60 * 1000
 
