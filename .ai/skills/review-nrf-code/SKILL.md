@@ -44,7 +44,7 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
    - **Suggestion** — improvement that would be good to address but is not a rule violation
    - **Nit** — minor and cosmetic (formatting, word choice, ordering)
 
-8. **Record the findings**, unless the caller says not to. Don't edit `.ai/rules/` or any lint config: rules are changed separately, from the findings of many reviews. Do this even when there are none: a clean review counts too.
+8. **Record the findings**, unless the caller says not to. Do this even when there are none: a clean review counts too. Don't edit `.ai/rules/` or any lint config: rules are changed separately, from the findings of many reviews.
    - Classify each finding as [classifying-findings.md](references/classifying-findings.md) describes.
    - From the nrf-solution root, pipe JSON to `node .ai/skills/review-nrf-code/scripts/record-findings.mjs`: `{ "repo": "<e.g. nrf-frontend>", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "model": "<your exact model ID, whoever provides it; leave out if you don't know it>", "effort": "<your reasoning effort; leave out if you don't know it>", "linesChanged": <added plus removed lines in what you reviewed>, "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
    - If it names invalid fields, fix them and run it again.
