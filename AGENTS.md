@@ -4,6 +4,7 @@ Guidance for AI coding agents working in this meta-repo. Keep this file **distil
 
 ## Always
 
+- **Never commit to `main` in any repo**, including the submodules. Create a branch before editing; changes reach `main` only through a PR.
 - Before making code changes, read [.ai/rules/index.md](./.ai/rules/index.md) for coding standards.
 - Before committing, re-check every changed file against the Checklist at the top of `.ai/rules/javascript.md` and `.ai/rules/tests.md`, and run `npm run lint` and `node .ai/skills/tools/check-fixture-literals.mjs <repo-dir>`.
 - After changing anything under `.ai/skills/`, run `node .ai/skills/tools/check-skill-links.mjs`.
