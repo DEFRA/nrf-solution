@@ -315,6 +315,7 @@ services:
       BACKEND_API_KEY: local-dev-backend-key
       IMPACT_ASSESSOR_API_KEY: local-dev-impact-assessor-key
       NOTIFY_SEND_RETRY_ENABLED: 'true'
+      NOTIFY_NATURAL_ENGLAND_OPERATIONS_EMAIL_ADDRESS: nrfnonprod+naturalengland@gmail.com
       # SSCL file exchange with the local sscl-sftp container. Keys come from
       # the sscl-keys env file above. The test route is allowed only when
       # ENVIRONMENT is local, dev or test.
