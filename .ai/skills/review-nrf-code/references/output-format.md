@@ -10,6 +10,9 @@ For each file with findings:
 
 **Suggestions**
 - Line 10: function `doThing` has 4 primitive params — consider using an object param
+
+**Nits**
+- Line 3: imports aren't grouped as the other files group them
 ```
 
 If a file has no findings, omit it from the report.
@@ -23,13 +26,13 @@ After the per-file findings, if the searches in step 6 of SKILL.md found matches
 
 If there are none, omit this section.
 
-Next, if any rules were updated in step 8 of SKILL.md, add a section:
+Next, if step 8 of SKILL.md found any rule gaps, add a section (omit it if there are none):
 
 ```
-### Rule updates
-- .ai/rules/javascript.md: added "<short rule summary>" (prevents: <finding>)
+### Rule gaps
+- Lint: nrf-frontend ESLint `import/order`: `error` (would prevent: <finding>)
+- Missing rule: tests.md > Fixtures: "<suggested wording>" (would prevent: <finding>)
+- Unclear rule: javascript.md > Logging: "<suggested rewording>" (would prevent: <finding>)
 ```
 
-If no rule changes were warranted, omit this section.
-
-End with a one-line summary: total files reviewed, total blockers, total suggestions, total rules updated.
+End with a one-line summary: total files reviewed, total blockers, total suggestions, total nits, total rule gaps.
