@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import {
   addressTools,
+  answerOf,
   disallowedFor,
   allowedTools,
   describeReviews,
@@ -41,6 +42,31 @@ describe('parseClaudeOutput', () => {
       () => parseClaudeOutput(stdout),
       /error_max_turns.*ran out of turns/
     )
+  })
+})
+
+describe('answerOf', () => {
+  const output = (fields) =>
+    JSON.stringify({
+      is_error: false,
+      subtype: 'success',
+      structured_output: review,
+      ...fields
+    })
+
+  it('gives the answer and the exact model that gave it, from the last line of the output', () => {
+    const stdout = `${JSON.stringify({ type: 'progress' })}\n${output({
+      modelUsage: { 'claude-opus-5-5': { outputTokens: 10 } }
+    })}`
+
+    assert.deepEqual(answerOf(stdout), {
+      answer: review,
+      model: 'claude-opus-5-5'
+    })
+  })
+
+  it("gives no model when the output doesn't say", () => {
+    assert.equal(answerOf(output({})).model, undefined)
   })
 })
 

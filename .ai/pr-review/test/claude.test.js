@@ -9,6 +9,7 @@ import {
   recordTokens,
   runClaudeCode,
   tokensInWindow,
+  modelOf,
   tokensUsed
 } from '../src/claude.js'
 import { invalidJson } from './fixtures.js'
@@ -183,5 +184,20 @@ describe('the token log', () => {
       await tokensInWindow({ file: usageFile, windowMs: fiveHours }),
       0
     )
+  })
+})
+
+describe('modelOf', () => {
+  it('gives the model that wrote the most, as a run can use a small one too', () => {
+    const modelUsage = {
+      'claude-haiku-5-5': { outputTokens: 40 },
+      'claude-opus-5-5': { outputTokens: 2100 }
+    }
+
+    assert.equal(modelOf({ modelUsage }), 'claude-opus-5-5')
+  })
+
+  it("gives nothing when the output doesn't say", () => {
+    assert.equal(modelOf({}), undefined)
   })
 })

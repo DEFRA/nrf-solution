@@ -44,6 +44,19 @@ export const tokensUsed = ({ usage = {} }) =>
   (usage.cache_creation_input_tokens ?? 0)
 
 /**
+ * The exact model a run used, such as claude-opus-5-5, from claude
+ * --output-format json: an alias such as opus says nothing of which version
+ * ran. A run can use more than one, such as a small one for housekeeping, so
+ * it's the one that wrote the most.
+ * @param {{ modelUsage?: Record<string, { outputTokens?: number }> }} output - The run's JSON output
+ * @returns {string | undefined} The model, if the output says
+ */
+export const modelOf = ({ modelUsage = {} }) =>
+  Object.entries(modelUsage).toSorted(
+    ([, a], [, b]) => (b.outputTokens ?? 0) - (a.outputTokens ?? 0)
+  )[0]?.[0]
+
+/**
  * Reads the runs recorded since a time.
  * @param {{ file: string, since: number }} read - Where runs are recorded, and the earliest time (ms) to count
  * @returns {Promise<Array<{ at: number, tokens: number }>>} The runs

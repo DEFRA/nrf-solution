@@ -39,6 +39,7 @@
  * @property {string} summary - One or two sentences
  * @property {string} report - Markdown report
  * @property {Finding[]} findings - Each finding, classified against the rules
+ * @property {string} [model] - The exact model that reviewed, such as claude-opus-5-5
  */
 
 /**
@@ -57,6 +58,7 @@
  * @property {string} [headSha] - The commit reviewed
  * @property {string} [openedAt] - When the PR was opened (ISO)
  * @property {number} [linesChanged] - Lines the PR adds and removes
+ * @property {string} [model] - The exact model that reviewed it, such as claude-opus-5-5
  */
 
 /**

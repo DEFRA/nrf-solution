@@ -10,7 +10,7 @@
 //
 // review.json: { "repo": "nrf-frontend", "branch": "NRF2-123-quote-email",
 //   "pr": "<PR URL, or null>", "headSha": "<commit reviewed>",
-//   "model": "<model the review ran on, e.g. opus>", "effort": "<if set>",
+//   "model": "<exact model the review ran on, e.g. claude-opus-5-5>", "effort": "<if set>",
 //   "linesChanged": <lines the branch or PR adds and removes>,
 //   "findings": [<classified as prompts/classify.md describes>] }
 //

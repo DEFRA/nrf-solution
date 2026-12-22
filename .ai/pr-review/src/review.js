@@ -4,7 +4,7 @@ import { config } from './config.js'
 import { STREAMED_OUTPUT, progressReader } from './analysis-progress.js'
 import { loadPrompt } from './prompt.js'
 import { SOLUTION_PATH } from './workspace.js'
-import { resultOf, runClaudeCode } from './claude.js'
+import { modelOf, resultOf, runClaudeCode } from './claude.js'
 import { FINDING_PROPERTIES } from './insights.js'
 
 /** A follow-up check's JSON schema: a decision per open thread, and new findings. */
@@ -202,23 +202,25 @@ export const disallowedFor = (path) => [
  * Runs a fresh, headless Claude Code reviewer in the workspace with the
  * read-only tool allowlist.
  * @param {{ prompt: string, schema: Record<string, unknown>, paths: string[] }} run - What to ask, the JSON schema to answer in, and where the PRs' repos are checked out
- * @returns {Promise<any>} The structured answer
+ * @returns {Promise<any>} The structured answer, with the exact model that gave it, if the run said
  */
-const runReviewer = ({ prompt, schema, paths }) =>
-  runClaude({
+const runReviewer = async ({ prompt, schema, paths }) => {
+  const { answer, model } = await runClaudeForModel({
     prompt,
     schema,
     allowed: allowedTools(paths),
     disallowed: ['Edit', 'Write', ...ALWAYS_DISALLOWED]
   })
+  return { ...answer, ...(model && { model }) }
+}
 
 /**
  * Runs a fresh, headless Claude Code session in the workspace. With
  * --permission-mode dontAsk, any tool not allowed is refused.
  * @param {{ prompt: string, schema: Record<string, unknown>, allowed: string[], disallowed: string[], dirs?: string[], onStep?: import('./analysis-progress.js').OnStep }} run - What to ask, the JSON schema to answer in, the tools allowed and refused, any folders outside the workspace it works in, and what to call with each step it takes, to show progress
- * @returns {Promise<any>} The structured answer
+ * @returns {Promise<{ answer: any, model?: string }>} The structured answer, and the exact model that gave it, if the run said
  */
-async function runClaude({
+async function runClaudeForModel({
   prompt,
   schema,
   allowed,
@@ -260,8 +262,27 @@ async function runClaude({
         }
       : {})
   })
-  return parseClaudeOutput(JSON.stringify(resultOf(stdout)))
+  return answerOf(stdout)
 }
+
+/**
+ * @param {string} stdout - A run's stdout
+ * @returns {{ answer: any, model?: string }} Its structured answer, and the exact model that gave it, if it said
+ */
+export const answerOf = (stdout) => {
+  const output = resultOf(stdout)
+  return {
+    answer: parseClaudeOutput(JSON.stringify(output)),
+    model: modelOf(output)
+  }
+}
+
+/**
+ * Runs a fresh, headless Claude Code session (see runClaudeForModel).
+ * @param {Parameters<typeof runClaudeForModel>[0]} run - What to run
+ * @returns {Promise<any>} The structured answer
+ */
+const runClaude = async (run) => (await runClaudeForModel(run)).answer
 
 const ADDRESS_STATUS = { enum: ['fixed', 'answered', 'needs-you'] }
 
@@ -608,6 +629,7 @@ export const describeReviews = (reviews) =>
  * @property {string} summary - Where the PR stands now
  * @property {import('./threads.js').ThreadDecision[]} threads - A decision for each open thread
  * @property {import('./types.js').Finding[]} findings - New problems in the commits since the last check
+ * @property {string} [model] - The exact model that checked, such as claude-opus-5-5
  */
 
 /**

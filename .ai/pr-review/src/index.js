@@ -447,16 +447,17 @@ async function recordReview(reviewed) {
 }
 
 /**
- * @param {{ job: import('./jobs.js').Job, findings: import('./types.js').Finding[], headSha: string }} reviewed - The reviewed PR's job, its findings, and the commit reviewed
+ * @param {{ job: import('./jobs.js').Job, findings: import('./types.js').Finding[], headSha: string, model?: string }} reviewed - The reviewed PR's job, its findings, the commit reviewed, and the exact model that reviewed it, if known
  * @returns {import('./types.js').PullRequestFindings} What the insights record of it
  */
-const pullRequestFindings = ({ job, findings, headSha }) => ({
+const pullRequestFindings = ({ job, findings, headSha, model }) => ({
   pr: job.pr,
   messageTs: job.messageTs,
   findings,
   headSha,
   openedAt: job.openedAt,
-  linesChanged: job.linesChanged
+  linesChanged: job.linesChanged,
+  ...(model && { model })
 })
 
 /**
@@ -474,7 +475,7 @@ async function saveInsights({ results: all, source }) {
   try {
     await appendRecords({
       file: config.findingsFile,
-      records: results.flatMap(({ pr, headSha, findings }) =>
+      records: results.flatMap(({ pr, headSha, findings, model }) =>
         findingRecords({
           findings,
           ref: prRefOf(pr),
@@ -483,14 +484,14 @@ async function saveInsights({ results: all, source }) {
           source,
           date,
           at,
-          model: config.reviewModel
+          model: model ?? config.reviewModel
         })
       )
     })
     await appendRecords({
       file: config.reviewsFile,
       records: results.map(
-        ({ pr, findings, headSha, openedAt, linesChanged }) =>
+        ({ pr, findings, headSha, openedAt, linesChanged, model }) =>
           reviewRecord({
             date,
             at,
@@ -498,7 +499,7 @@ async function saveInsights({ results: all, source }) {
             stage: 'pr',
             source,
             findings,
-            model: config.reviewModel,
+            model: model ?? config.reviewModel,
             headSha,
             linesChanged,
             prOpenedAt: openedAt
@@ -588,7 +589,9 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
       posted,
       alreadyRaised
     })
-    results.push(pullRequestFindings({ job, findings, headSha }))
+    results.push(
+      pullRequestFindings({ job, findings, headSha, model: review.model })
+    )
     await saveOverlaps({ pr: job.pr, headSha, findings })
   }
   await saveInsights({ results, source: 'review' })
@@ -1219,7 +1222,9 @@ async function buildFollowUp(job) {
     })
   )
   await saveInsights({
-    results: [pullRequestFindings({ job, findings, headSha })],
+    results: [
+      pullRequestFindings({ job, findings, headSha, model: result.model })
+    ],
     source: 'recheck'
   })
   await saveOutcomes({

@@ -14,7 +14,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  * @typedef {object} InsightsFilters
  * @property {'all' | 'coding' | 'pr'} stage - While coding, in PR reviews, or both
  * @property {string} [repo] - e.g. nrf-frontend
- * @property {string} [model] - e.g. opus, or UNKNOWN_MODEL for records saved before the model was
+ * @property {string} [model] - e.g. claude-opus-5-5, or UNKNOWN_MODEL for records saved before the model was
  * @property {string} [from] - The first day (YYYY-MM-DD)
  * @property {string} [to] - The last day (YYYY-MM-DD)
  * @property {'update'} [since] - Only reviews since the rules were last updated from an analysis, for the breakdown; the chart always shows every review
