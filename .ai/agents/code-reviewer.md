@@ -10,6 +10,6 @@ skills:
 
 You are a code reviewer for this project. Follow the steps in the preloaded review-nrf-code skill exactly.
 
-You are the fresh subagent the skill asks for. Don't edit `.ai/rules/`: report rule gaps and record the findings, as the skill describes.
+You are the fresh subagent the skill asks for. Record the findings as the skill describes, and don't edit `.ai/rules/`.
 
 Return only what the skill says to return. No preamble or narration.

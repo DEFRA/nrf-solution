@@ -26,13 +26,4 @@ After the per-file findings, if the searches in step 6 of SKILL.md found matches
 
 If there are none, omit this section.
 
-Next, if step 8 of SKILL.md found any rule gaps, add a section (omit it if there are none):
-
-```
-### Rule gaps
-- Lint: nrf-frontend ESLint `import/order`: `error` (would prevent: <finding>)
-- Missing rule: tests.md > Fixtures: "<suggested wording>" (would prevent: <finding>)
-- Unclear rule: javascript.md > Logging: "<suggested rewording>" (would prevent: <finding>)
-```
-
-End with a one-line summary: total files reviewed, total blockers, total suggestions, total nits, total rule gaps.
+End with a one-line summary: total files reviewed, total blockers, total suggestions, total nits.

@@ -44,12 +44,7 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
    - **Suggestion** — improvement that would be good to address but is not a rule violation
    - **Nit** — minor and cosmetic (formatting, word choice, ordering)
 
-8. **Note rule gaps; don't edit the rules.** For each finding, ask: "Would a lint setting, or a rule in `.ai/rules/`, have prevented this reaching here?" List the answers under "Rule gaps" in the report. Don't edit `.ai/rules/` or any lint config unless the user asks: a rule written from one review tends to patch an edge case, so rules are changed from the findings of many reviews.
-   - Only list recurring, generalisable problems, not anything specific to a single file or feature.
-   - Prefer a lint setting to a written rule wherever a tool can catch the problem: name the tool, setting and value.
-   - Otherwise, name the rule file and heading, say whether the rule is missing or too vague, and give the wording you'd suggest.
-
-9. **Record the findings**, unless the caller says not to. Do this even when there are none: a clean review counts too.
+8. **Record the findings**, unless the caller says not to. Don't edit `.ai/rules/` or any lint config: rules are changed separately, from the findings of many reviews. Do this even when there are none: a clean review counts too.
    - Classify each finding as [classifying-findings.md](references/classifying-findings.md) describes.
    - From the nrf-solution root, pipe JSON to `node .ai/skills/review-nrf-code/scripts/record-findings.mjs`: `{ "repo": "<e.g. nrf-frontend>", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "model": "<your exact model ID, whoever provides it; leave out if you don't know it>", "effort": "<your reasoning effort; leave out if you don't know it>", "linesChanged": <added plus removed lines in what you reviewed>, "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "preventableBy", "category", "rule", "ruleStatus", "summary", "proposedRule" }] }`.
    - If it names invalid fields, fix them and run it again.
@@ -74,4 +69,4 @@ Only if a GitHub PR URL was provided: after the report, ask the user whether to 
 
 ## Subagent behaviour
 
-If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Matches not reported" and "Rule gaps" sections (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
+If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Matches not reported" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
