@@ -33,7 +33,9 @@ dc_resource('mongodb',                  labels=['infra'])
 dc_resource('caddy',                    labels=['infra'])
 dc_resource('liquibase',                labels=['migrations'])
 dc_resource('impact-assessor-migration',labels=['migrations'])
-dc_resource('performance-tests',        labels=['perf'])
+# Only used by the "Run perf tests" button, and its amd64-only base image builds
+# under emulation on Apple Silicon, so build and start it on demand.
+dc_resource('performance-tests',        labels=['perf'], auto_init=False, trigger_mode=TRIGGER_MODE_MANUAL)
 
 # ── Stop / Start buttons for failure simulation ─────────────────────────────
 # Attaches inline buttons to each service card — no extra sidebar entries.
@@ -103,7 +105,8 @@ local_resource(
     auto_init=False,
     trigger_mode=TRIGGER_MODE_MANUAL,
     labels=['e2e'],
-    resource_deps=['frontend'],
+    # The journeys go through every service behind the frontend, not just the frontend.
+    resource_deps=['frontend', 'backend', 'impact-assessor', 'cdp-uploader', 'localstack'],
 )
 
 # Build the feature dropdown from the actual .feature files at Tiltfile-eval
@@ -125,10 +128,10 @@ cmd_button(
     'journey-tests:run',
     # Headless by default: a headed browser steals focus and runs slower. Tick
     # HEADED to watch it, in Playwright's bundled Chromium (real GPU, fast map load).
-    argv=['bash', '-c', '%s NOTIFY_API_KEY=%s E2E_HEADFUL="$HEADED" FEATURE="$FEATURE" PARALLEL="$PARALLEL" ./run-journey-tests.sh' % (
-        ' '.join(['%s=%s' % (k, shlex.quote(v)) for k, v in _defra_id_env.items()]),
-        _notify_api_key,
-    )],
+    # Secrets go in env, not the command string, so they stay out of the Tilt UI
+    # and the process list.
+    argv=['bash', '-c', 'E2E_HEADFUL="$HEADED" FEATURE="$FEATURE" PARALLEL="$PARALLEL" ./run-journey-tests.sh'],
+    env=['%s=%s' % (k, v) for k, v in dict({'NOTIFY_API_KEY': _notify_api_key}, **_defra_id_env).items()],
     resource='journey-tests',
     text='Run journey tests',
     icon_name='travel_explore',
@@ -210,7 +213,11 @@ local_resource(
 
 local_resource(
     'lint',
-    cmd='docker compose exec -T backend npm run lint && docker compose exec -T frontend npm run lint && docker compose exec -T impact-assessor uv run ruff check .',
+    # Runs every repo's lint even when one fails, then fails if any did.
+    cmd='rc=0; ' +
+        'for svc in backend frontend admin-frontend; do echo "── $svc"; docker compose exec -T $svc npm run lint || rc=1; done; ' +
+        'echo "── impact-assessor"; docker compose exec -T impact-assessor uv run ruff check . || rc=1; ' +
+        'exit $rc',
     auto_init=False,
     trigger_mode=TRIGGER_MODE_MANUAL,
     labels=['dev'],
@@ -250,9 +257,16 @@ local_resource(
 
 # ── debug: live log streams ──────────────────────────────────────────────────
 
+# `docker compose logs -f` only follows containers that exist when it starts, and
+# stops following one that Tilt recreates. So wait for the app services before
+# starting, and restart the follow whenever the stream ends. --since stops a
+# restart from replaying lines already shown.
+_debug_log_deps = ['backend', 'frontend', 'admin-frontend', 'impact-assessor']
+
 local_resource(
     'errors',
-    serve_cmd='docker compose logs -f --tail=100 2>&1 | grep --line-buffered "ERROR"',
+    serve_cmd='while true; do docker compose logs -f --since 5s 2>&1 | grep --line-buffered "ERROR"; sleep 2; done',
+    resource_deps=_debug_log_deps,
     auto_init=True,
     trigger_mode=TRIGGER_MODE_AUTO,
     labels=['debug'],
@@ -260,7 +274,8 @@ local_resource(
 
 local_resource(
     'warnings',
-    serve_cmd='docker compose logs -f --tail=100 2>&1 | grep --line-buffered "WARN"',
+    serve_cmd='while true; do docker compose logs -f --since 5s 2>&1 | grep --line-buffered "WARN"; sleep 2; done',
+    resource_deps=_debug_log_deps,
     auto_init=True,
     trigger_mode=TRIGGER_MODE_AUTO,
     labels=['debug'],
