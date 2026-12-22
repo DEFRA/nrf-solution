@@ -86,20 +86,29 @@ cmd_button(
 # from the frontend block of compose.override.yml for the same reason. Compose files escape a literal
 # `$` as `$$`, so undo that here.
 _notify_api_key = ''
-_defra_id_env = {}
+_journey_test_env = {}
 if os.path.exists('./compose.override.yml'):
     _override = read_yaml('./compose.override.yml')
     _notify_api_key = _override.get('services', {}).get('backend', {}).get('environment', {}).get('NOTIFY_API_KEY', '')
     _frontend_env = _override.get('services', {}).get('frontend', {}).get('environment', {})
     if _frontend_env.get('DEFRA_ID_USER_PASSWORD'):
-        _defra_id_env['DEFRA_ID_USER_PASSWORD'] = str(_frontend_env['DEFRA_ID_USER_PASSWORD']).replace('$$', '$')
+        _journey_test_env['DEFRA_ID_USER_PASSWORD'] = str(_frontend_env['DEFRA_ID_USER_PASSWORD']).replace('$$', '$')
     # Stub mode when the frontend is pointed at the defra-id-stub, else real.
-    _defra_id_env['DEFRA_ID_MODE'] = 'stub' if 'defra-id-stub' in str(_frontend_env.get('DEFRA_ID_BASE_URL', '')) else 'real'
+    _journey_test_env['DEFRA_ID_MODE'] = 'stub' if 'defra-id-stub' in str(_frontend_env.get('DEFRA_ID_BASE_URL', '')) else 'real'
+
+# The tests look for the Natural England operations email where the backend
+# sends it: the backend block of compose.override.yml, else of compose.yml.
+_ne_operations_key = 'NOTIFY_NATURAL_ENGLAND_OPERATIONS_EMAIL_ADDRESS'
+_ne_operations_email_address = read_yaml('./compose.yml').get('services', {}).get('backend', {}).get('environment', {}).get(_ne_operations_key, '')
+if os.path.exists('./compose.override.yml'):
+    _ne_operations_email_address = _override.get('services', {}).get('backend', {}).get('environment', {}).get(_ne_operations_key, _ne_operations_email_address)
+if _ne_operations_email_address:
+    _journey_test_env['NE_OPERATIONS_EMAIL_ADDRESS'] = str(_ne_operations_email_address)
 
 local_resource(
     'journey-tests',
     cmd='./run-journey-tests.sh',
-    env=dict({'NOTIFY_API_KEY': _notify_api_key}, **_defra_id_env),
+    env=dict({'NOTIFY_API_KEY': _notify_api_key}, **_journey_test_env),
     auto_init=False,
     trigger_mode=TRIGGER_MODE_MANUAL,
     labels=['e2e'],
@@ -126,7 +135,7 @@ cmd_button(
     # Headless by default: a headed browser steals focus and runs slower. Tick
     # HEADED to watch it, in Playwright's bundled Chromium (real GPU, fast map load).
     argv=['bash', '-c', '%s NOTIFY_API_KEY=%s E2E_HEADFUL="$HEADED" FEATURE="$FEATURE" PARALLEL="$PARALLEL" ./run-journey-tests.sh' % (
-        ' '.join(['%s=%s' % (k, shlex.quote(v)) for k, v in _defra_id_env.items()]),
+        ' '.join(['%s=%s' % (k, shlex.quote(v)) for k, v in _journey_test_env.items()]),
         _notify_api_key,
     )],
     resource='journey-tests',
