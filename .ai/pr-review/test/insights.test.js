@@ -7,17 +7,14 @@ import {
   findingIdOf,
   findingMarker,
   findingRecords,
-  invalidFields,
   isProductionRef,
   localDateOf,
   outcomeRecords,
   readRecords,
-  recordedIds,
   repeatRecords,
   reviewRecord,
   ruleFileOf,
   summariseInsights,
-  unrecordedFindings,
   withIds,
   withoutRepeatedFindings
 } from '../src/insights.js'
@@ -38,23 +35,6 @@ import {
 import { useTempDir } from './helpers.js'
 
 const date = reviewDate
-
-describe('invalidFields', () => {
-  it('accepts a classified finding without a comment', () => {
-    const { comment, startLine, ...uncommented } = blockerFinding
-
-    assert.deepEqual(invalidFields(uncommented), [])
-  })
-
-  it('names the fields that are missing or not one of their allowed values', () => {
-    const { area, ...withoutArea } = blockerFinding
-
-    assert.deepEqual(
-      invalidFields({ ...withoutArea, severity: 'major', line: 'twelve' }),
-      ['line', 'severity', 'area']
-    )
-  })
-})
 
 describe('reviewRecord', () => {
   const review = {
@@ -89,56 +69,6 @@ describe('reviewRecord', () => {
       Object.keys(reviewRecord({ ...review, model: undefined })),
       ['date', 'ref', 'stage', 'source', 'findings']
     )
-  })
-})
-
-describe('unrecordedFindings', () => {
-  const recordsOn = (ref) =>
-    findingRecords({
-      findings: [blockerFinding],
-      ref,
-      stage: 'coding',
-      headSha,
-      source: 'skill',
-      date
-    })
-
-  it('leaves out a finding already recorded on the same branch, but not one on another', () => {
-    const existing = recordsOn(branchRef)
-
-    assert.deepEqual(
-      unrecordedFindings({ records: recordsOn(branchRef), existing }),
-      []
-    )
-    assert.equal(
-      unrecordedFindings({ records: recordsOn(prRef), existing }).length,
-      1
-    )
-  })
-})
-
-describe('recordedIds', () => {
-  const recordOf = (finding) =>
-    findingRecords({
-      findings: [finding],
-      ref: prRef,
-      stage: 'pr',
-      headSha,
-      source: 'skill',
-      date
-    })
-
-  it("gives a finding recorded before the earlier record's ID, and a new one its own", () => {
-    const existing = recordOf(blockerFinding)
-    const records = [
-      ...recordOf(blockerFinding),
-      ...recordOf(suggestionFinding)
-    ]
-
-    assert.deepEqual(recordedIds({ records, existing }), [
-      existing[0].id,
-      records[1].id
-    ])
   })
 })
 

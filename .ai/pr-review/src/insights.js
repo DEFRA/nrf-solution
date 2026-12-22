@@ -8,8 +8,7 @@ import { repoOf } from './insights-filters.js'
 const FINDING_MARKER = /<!-- nrf-finding:([0-9a-f]+) -->/
 
 /**
- * A finding's JSON schema properties, as reviews return them and the
- * findings recorder checks them.
+ * A finding's JSON schema properties, as reviews return them.
  */
 export const FINDING_PROPERTIES = {
   file: { type: 'string' },
@@ -240,81 +239,6 @@ export const localDateOf = (date) =>
  * @returns {string} A short reference to it, e.g. nrf-frontend#665
  */
 export const prRefOf = (pr) => `${pr.repo}#${pr.number}`
-
-/**
- * @param {{ repo: string, branch: string }} branch - A repo, e.g. nrf-frontend, and a branch in it
- * @returns {string} A short reference to it, e.g. nrf-frontend@NRF2-123-quote-email
- */
-export const branchRefOf = ({ repo, branch }) => `${repo}@${branch}`
-
-/**
- * @param {{ value: unknown, property: { type?: string | string[], enum?: unknown[] } }} check - A finding's value for a property, and the property's schema
- * @returns {boolean} Whether the value fits it. A required string mustn't be empty.
- */
-const fitsProperty = ({ value, property }) => {
-  if (property.enum) {
-    return property.enum.includes(value)
-  }
-  const types = [property.type].flat()
-  return types.some(
-    (type) =>
-      (type === 'null' && value === null) ||
-      (type === 'integer' && Number.isInteger(value)) ||
-      (type === 'string' && typeof value === 'string' && value.trim() !== '') ||
-      (type === 'boolean' && typeof value === 'boolean')
-  )
-}
-
-/**
- * The fields of a finding that don't fit the findings schema. The comment
- * and its start line are optional: only reviews that post need them.
- * @param {unknown} finding - A finding, as given
- * @returns {string[]} The names of the fields that are missing or invalid
- */
-export const invalidFields = (finding) =>
-  Object.entries(FINDING_PROPERTIES)
-    .filter(([name]) => !['comment', 'startLine'].includes(name))
-    .filter(
-      ([name, property]) => !fitsProperty({ value: finding?.[name], property })
-    )
-    .map(([name]) => name)
-
-/**
- * What makes two findings the same problem on a PR or branch: the same file,
- * category and rule.
- * @param {Pick<FindingRecord, 'ref' | 'file' | 'category' | 'rule'>} finding - A finding
- * @returns {string} Its key
- */
-const sameProblemKey = ({ ref, file, category, rule }) =>
-  JSON.stringify([ref, file, category, rule])
-
-/**
- * Leaves out findings already recorded on the same PR or branch: the same
- * file, category and rule. The review skill runs again after fixes, so it
- * would otherwise count a problem it's still seeing once per run.
- * @param {{ records: FindingRecord[], existing: LoggedFinding[] }} findings - The new records, and those already in the findings log
- * @returns {FindingRecord[]} The new records not recorded before
- */
-export const unrecordedFindings = ({ records, existing }) => {
-  const seen = new Set(existing.map(sameProblemKey))
-  return records.filter((record) => !seen.has(sameProblemKey(record)))
-}
-
-/**
- * The ID each finding is recorded under: its own, or the earlier record's if
- * the same problem was recorded before, so a comment marked with it is
- * matched to the record that counts.
- * @param {{ records: FindingRecord[], existing: LoggedFinding[] }} findings - The new records, and those already in the findings log
- * @returns {string[]} The IDs, in the records' order
- */
-export const recordedIds = ({ records, existing }) => {
-  const earlier = new Map(
-    existing.map((finding) => [sameProblemKey(finding), finding.id])
-  )
-  return records.map(
-    (record) => earlier.get(sameProblemKey(record)) ?? record.id
-  )
-}
 
 /**
  * @param {import('./types.js').Finding[]} findings - What a review found

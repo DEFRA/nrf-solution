@@ -1,6 +1,5 @@
 import { AnalysisRefused } from '../src/rules-apply.js'
 import {
-  branchRefOf,
   findingMarker,
   findingRecords,
   prRefOf,
@@ -142,10 +141,7 @@ export const otherPrRef = prRefOf({
 })
 
 /** A branch reviewed while coding, as insights refer to it. */
-export const branchRef = branchRefOf({
-  repo: pullRequest.repo,
-  branch: 'NRF2-123-quote-email'
-})
+export const branchRef = `${pullRequest.repo}@NRF2-123-quote-email`
 
 /** The date of a review, as insights record it. */
 export const reviewDate = '2026-12-16'

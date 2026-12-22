@@ -136,8 +136,7 @@ export async function matchFindings({ findings, comments, run = runCommand }) {
       '--tools',
       ''
     ],
-    // It has no tools, so any folder will do; the bridge's workspace isn't
-    // there for a teammate running the review skill without the bridge.
+    // It has no tools, so any folder will do.
     cwd: tmpdir(),
     input: prompt,
     timeoutMs: config.repeatsTimeoutMs,
