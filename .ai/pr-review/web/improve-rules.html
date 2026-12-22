@@ -420,8 +420,10 @@
           : []
 
       // The rules the proposals move, rename, merge or drop, after the report.
-      const renamesSection = (renames) =>
-        renames.length === 0
+      // Applying doesn't save those in a submodule it left alone.
+      const renamesSection = ({ renames, changes }) => {
+        const leftAlone = new Set(changes?.skipped?.map(({ path }) => path))
+        return renames.length === 0
           ? []
           : [
               el({ tag: 'h3', text: 'Rule renames' }),
@@ -431,18 +433,22 @@
               }),
               el({
                 tag: 'ul',
-                children: renames.map(({ from, to }) =>
+                children: renames.map(({ from, to, repo }) =>
                   el({
                     tag: 'li',
                     children: [
                       el({ tag: 'code', text: from }),
                       ' → ',
-                      to ? el({ tag: 'code', text: to }) : 'dropped'
+                      to ? el({ tag: 'code', text: to }) : 'dropped',
+                      ...(leftAlone.has(repo)
+                        ? [` (not saved: ${repo} was left alone)`]
+                        : [])
                     ]
                   })
                 )
               })
             ]
+      }
 
       // The model and effort the analysis uses, e.g. "Opus with high effort".
       const describeUses = ({ model, effort }) =>
@@ -473,7 +479,7 @@
           ...foldSections(
             withRenames({
               blocks: renderMarkdown(withoutTitle(analysis.report)),
-              renames: renamesSection(analysis.renames)
+              renames: renamesSection(analysis)
             })
           )
         )

@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { currentRuleOf, withCurrentRules } from '../src/rule-renames.js'
-import { blockerFinding, loggedReview, reviewDate } from './fixtures.js'
+import {
+  currentRuleOf,
+  withCurrentRules,
+  withoutFolder
+} from '../src/rule-renames.js'
+import {
+  blockerFinding,
+  loggedReview,
+  pythonRepoPath,
+  reviewDate
+} from './fixtures.js'
 
 const firstRename = 'javascript.md > Logs'
 const secondRename = 'errors.md > Logging errors'
@@ -53,5 +62,31 @@ describe('withCurrentRules', () => {
       rule: secondRename,
       ruleFile: 'errors.md'
     })
+  })
+
+  it('counts a finding citing its rule by path with those naming its file alone', () => {
+    const cited = {
+      ...blockerFinding,
+      rule: `${pythonRepoPath}/.ai/rules/${blockerFinding.rule}`
+    }
+    const { findings } = loggedReview({ findings: [cited] })
+
+    assert.equal(withCurrentRules({ findings, renames })[0].rule, secondRename)
+    assert.equal(
+      withCurrentRules({ findings, renames: [] })[0].rule,
+      blockerFinding.rule
+    )
+  })
+})
+
+describe('withoutFolder', () => {
+  it('leaves a lint setting, no rule, or a rule named by its file alone as it is', () => {
+    for (const rule of [
+      'ESLint `import/order` > error',
+      null,
+      blockerFinding.rule
+    ]) {
+      assert.equal(withoutFolder(rule), rule)
+    }
   })
 })

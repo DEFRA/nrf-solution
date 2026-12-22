@@ -29,19 +29,29 @@ export function currentRuleOf({ rule, renames }) {
 }
 
 /**
+ * Names a rule by its file alone, as renames and most findings do, so a
+ * finding citing it by path (impact-assessor/.ai/rules/python-fastapi.md >
+ * Testing) counts with the rest.
+ * @param {string | null} rule - The rule a finding cites
+ * @returns {string | null} The rule without its file's folder; a lint setting, or no rule, as it is
+ */
+export function withoutFolder(rule) {
+  const file = ruleFileOf(rule)
+  return file ? rule.replace(/^[^>]*/, `${file} `).trim() : rule
+}
+
+/**
  * @template {import('./insights.js').LoggedFinding} T
  * @param {{ findings: T[], renames: RuleRename[] }} logs - Every finding recorded, and every rename applied
- * @returns {T[]} The findings, each citing its rule where it is now
+ * @returns {T[]} The findings, each citing its rule by its file alone, where it is now
  */
 export const withCurrentRules = ({ findings, renames }) =>
-  renames.length === 0
-    ? findings
-    : findings.map((finding) => {
-        const rule = currentRuleOf({ rule: finding.rule, renames })
-        return rule === finding.rule
-          ? finding
-          : { ...finding, rule, ruleFile: ruleFileOf(rule) }
-      })
+  findings.map((finding) => {
+    const rule = currentRuleOf({ rule: withoutFolder(finding.rule), renames })
+    return rule === finding.rule
+      ? finding
+      : { ...finding, rule, ruleFile: ruleFileOf(rule) }
+  })
 
 /**
  * @returns {Promise<import('./insights.js').LoggedFinding[]>} Every finding saved, each problem once (leaving out repeats of a finding posted before), and each citing its rule where it is now

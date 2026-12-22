@@ -98,10 +98,6 @@ describe('readAllRuleSections', () => {
     })
 
     assert.equal(sections.get('python.md > Testing').repo, pythonRepoPath)
-    assert.equal(
-      sections.get(`${pythonRepoPath}/rules/python.md > Testing`).repo,
-      pythonRepoPath
-    )
     assert.equal(sections.get('index.md > Rules').repo, undefined)
   })
 })

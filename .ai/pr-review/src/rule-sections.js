@@ -65,10 +65,9 @@ export async function readRuleSections(rulesDir) {
 
 /**
  * Every rule's section in a checkout: nrf-solution's, then any submodule's
- * own, such as impact-assessor's Python rules. Findings name a rule by its
- * file alone, or by its path, so a submodule's is found by either; where
- * both have a file and heading of the same name, the file alone means
- * nrf-solution's.
+ * own, such as impact-assessor's Python rules. Each is found by its file
+ * alone, as findings are read; where both have a file and heading of the same
+ * name, that means nrf-solution's.
  * @param {{ cwd: string, rulesPath: string, submodules: string[] }} checkout - The checkout, where a repo's rules are in it, and its submodules' paths
  * @returns {Promise<Map<string, RuleSection>>} Every heading's section
  */
@@ -78,9 +77,7 @@ export async function readAllRuleSections({ cwd, rulesPath, submodules }) {
     const rulesDir = join(cwd, repo, rulesPath)
     if (!existsSync(rulesDir)) continue
     for (const [key, section] of await readRuleSections(rulesDir)) {
-      const found = { ...section, repo }
-      sections.set(`${join(repo, rulesPath)}/${key}`, found)
-      if (!sections.has(key)) sections.set(key, found)
+      if (!sections.has(key)) sections.set(key, { ...section, repo })
     }
   }
   return sections
