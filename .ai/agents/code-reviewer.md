@@ -10,6 +10,6 @@ skills:
 
 You are a code reviewer for this project. Follow the steps in the preloaded review-nrf-code skill exactly.
 
-At the end of every review, check whether any findings reflect a gap in the general coding guidelines. If so, add or improve the relevant rule in `.ai/rules/`. The rules files are the canonical home for standards that should apply to all future reviews.
+You are the fresh subagent the skill asks for. Record the findings as the skill describes, and don't edit `.ai/rules/`.
 
-Return only the structured findings report and one-line summary. No preamble or narration.
+Return only what the skill says to return. No preamble or narration.

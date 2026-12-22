@@ -1,12 +1,18 @@
 ---
 name: review-nrf-code
 description: Mandatory completion gate that reviews changed code against team coding standards. ALWAYS run after writing or changing any code in an nrf-* repository, before reporting the work as done — never skip it because tests pass.
-run_as_subagent: true
+context: fork
+background: false
 ---
 
-## Run it in a fresh subagent
+## Run in a fresh subagent
 
-The agent that wrote the code must not run these steps itself: its context is long, the rules were read hours earlier, and it reviews its own reasoning. Spawn a fresh subagent with the Agent tool (for example `subagent_type: "general-purpose"`), and tell it to follow this skill's file for the repo and branch in question. Only the subagent runs the steps below. If you are that subagent, run them directly.
+The agent that wrote the code must not run these steps itself: its context is long, the rules were read hours earlier, and it reviews its own reasoning.
+
+- **If this conversation started with this review, you are the fresh subagent.** Run the steps below yourself and don't start another agent.
+- **If you can see earlier work in this conversation**, start a fresh subagent however your tool does it, and tell it to read and follow this file for the repo and branch, or PR, in question. If your tool has no subagents, ask the user to run the review in a new session.
+
+Claude Code starts the subagent itself, from `context: fork` above; other tools ignore that setting. Either way the subagent can't see your conversation, so pass it the repo and branch, or the PR URL.
 
 ## Parameters
 
@@ -36,13 +42,14 @@ The agent that wrote the code must not run these steps itself: its context is lo
 7. Output a structured report grouped by file (format below). Within each file, group findings by severity:
    - **Blocker** — violates a project rule and must be fixed before merge
    - **Suggestion** — improvement that would be good to address but is not a rule violation
+   - **Nit** — minor and cosmetic (formatting, word choice, ordering)
 
-8. **Feed findings back into the rules.** Always do this, even when the findings are all Suggestions, and even if the rules loaded in step 1 already seem complete. For each finding, ask: "Would a rule in `.ai/rules/` have prevented this reaching a PR?"
-   - Only capture recurring, generalisable problems. Ignore unique, one-off or edge cases, and anything specific to a single file or feature.
-   - If a finding is a Suggestion or Blocker that no existing rule covers, or an existing rule is too vague/ambiguous to have prevented it, update the relevant file in `.ai/rules/` (`javascript.md`, `tests.md`, `html.md`, `styles.md`), following that file's existing style, section structure and level of detail. Add to or tighten an existing rule rather than duplicating it. Keep each rule short, imperative and checkable, with a brief example only if it removes ambiguity.
-   - If a new rule file is genuinely needed, create it and link it from `.ai/rules/index.md`.
-   - Do not weaken or remove existing rules, and do not add rules for findings you are unsure are real problems.
-   - Make the edits directly in the working tree of the nrf-solution repo (do not commit or push) so the user can review them in the diff.
+8. **Record the findings**, unless the caller says not to. Do this even when there are none: a clean review counts too. Don't edit `.ai/rules/` or any lint config: rules are changed separately, from the findings of many reviews.
+   - Classify each finding as [classifying-findings.md](references/classifying-findings.md) describes.
+   - From the nrf-solution root, pipe JSON to `node .ai/skills/review-nrf-code/scripts/record-findings.mjs`: `{ "repo": "<e.g. nrf-frontend>", "branch": "<branch>", "pr": "<PR URL, or null>", "headSha": "<commit reviewed>", "model": "<your exact model ID, whoever provides it; leave out if you don't know it>", "effort": "<your reasoning effort; leave out if you don't know it>", "linesChanged": <added plus removed lines in what you reviewed>, "findings": [{ "file", "line", "severity", "concern", "ruleNotFollowed", "area", "preventableBy", "category", "rule", "ruleStatus", "summary" }] }`.
+   - If it names invalid fields, fix them and run it again.
+   - For a PR, end each finding in the report with the ID it prints for it (they're in the order you gave the findings): comments posted to GitHub are marked with them.
+   - It adds to the logs in `.ai/pr-review/insights/`. Leave them uncommitted for the user to commit.
 
 ## Output format
 
@@ -62,4 +69,4 @@ Only if a GitHub PR URL was provided: after the report, ask the user whether to 
 
 ## Subagent behaviour
 
-If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Matches not reported" and "Rule updates" sections (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
+If a GitHub PR URL was provided and the caller explicitly asked to post (for example a `post` argument), post the review yourself (see "Posting to GitHub") before returning, and include the review's URL. Otherwise do not post: return the findings so the main agent can ask the user first. Return only the structured findings report, the "Matches not reported" section (if any) and the one-line summary to the main agent. Do not include preamble, tool call narration, or explanation of steps taken.
