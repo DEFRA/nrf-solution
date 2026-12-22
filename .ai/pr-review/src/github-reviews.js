@@ -653,6 +653,29 @@ export function toPullRequestView({ view, comments, myLogin, threads }) {
 }
 
 /**
+ * @param {{ owner: string, repo: string, number: number }} pr - A PR
+ * @returns {Promise<string>} Its state on GitHub: OPEN, MERGED or CLOSED
+ */
+export async function fetchPullRequestState({ owner, repo, number }) {
+  return (
+    await run({
+      command: 'gh',
+      args: [
+        'pr',
+        'view',
+        String(number),
+        '--repo',
+        `${owner}/${repo}`,
+        '--json',
+        'state',
+        '--jq',
+        '.state'
+      ]
+    })
+  ).trim()
+}
+
+/**
  * Has GitHub merge a PR's base branch into it, as its Update branch button
  * does. Refused if the PR's head has moved on, or the merge would conflict.
  * @param {{ pr: import('./types.js').PullRequest, headSha: string }} update - The PR, and the head commit it's expected at

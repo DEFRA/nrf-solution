@@ -10,6 +10,7 @@ import { postReview } from './github-post.js'
 import {
   fetchMyLogin,
   fetchPullRequest,
+  fetchPullRequestState,
   isReviewedByYou,
   searchTrackedPullRequests,
   withOpenThreads
@@ -76,6 +77,7 @@ import {
   clearIdleRunMarks,
   createRepoLocator,
   ensureWorkspace,
+  removeClosedWorktrees,
   removeOwnWorktree
 } from './workspace.js'
 import { createWorkQueue } from './work-queue.js'
@@ -1706,3 +1708,36 @@ const readPullRequestTimings = () =>
   )
 readPullRequestTimings()
 setInterval(readPullRequestTimings, TIMINGS_FRESH_MS / 4).unref()
+
+/** How often to look for your PRs' worktrees left after their PRs closed. */
+const SWEEP_WORKTREES_MS = 60 * 60 * 1000
+
+// Removes your PRs' worktrees left after their PRs merged or closed, which
+// would otherwise stop you checking their branches out. Queued on its own,
+// so it never runs beside work in a worktree. A PR GitHub can't find, such
+// as a folder you named yourself, counts as open, so its worktree stays.
+const sweepWorktrees = () =>
+  enqueue(async () => {
+    const { removed, kept } = await removeClosedWorktrees({
+      repoPaths,
+      isClosed: async ({ repo, number }) =>
+        (await fetchPullRequestState({
+          owner: config.githubOwner,
+          repo,
+          number
+        }).catch((error) => {
+          app.logger.debug(
+            `Couldn't read ${repo}#${number}'s state, so its worktree stays: ${error.message}`
+          )
+          return 'OPEN'
+        })) !== 'OPEN'
+    })
+    for (const name of removed) {
+      app.logger.info(`Removed ${name}: its PR is merged or closed`)
+    }
+    for (const why of kept) {
+      app.logger.warn(`A merged or closed PR's worktree was kept: ${why}`)
+    }
+  })
+sweepWorktrees()
+setInterval(sweepWorktrees, SWEEP_WORKTREES_MS).unref()

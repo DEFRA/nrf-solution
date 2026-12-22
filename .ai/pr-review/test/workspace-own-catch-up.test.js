@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict'
-import { existsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { config } from '../src/config.js'
-import { finishRun, pushBranch, removeOwnWorktree } from '../src/workspace.js'
-import { conflictFile, frontendPath } from './fixtures.js'
+import {
+  finishRun,
+  pushBranch,
+  removeClosedWorktrees,
+  removeOwnWorktree
+} from '../src/workspace.js'
+import { conflictFile, frontendPath, frontendRepo } from './fixtures.js'
 import { git } from './git.js'
 import {
   checkOutOwn,
@@ -19,7 +30,7 @@ import {
 describe('checkOutBranch on your own PRs: catching up with GitHub, and removeOwnWorktree', () => {
   const { repos, pushFromElsewhere } = useOwnRepos()
 
-  it('adds a worktree on the branch the first time, and brings it up to date after', async () => {
+  it('adds a worktree detached at the branch the first time, so you can still switch to the branch, and brings it up to date after', async () => {
     const first = await checkOutOwn()
     pushFromElsewhere('three\n')
     const second = await checkOutOwn()
@@ -27,12 +38,28 @@ describe('checkOutBranch on your own PRs: catching up with GitHub, and removeOwn
     assert.equal(first.path, join(config.solutionDir, ownWorktree))
     assert.equal(
       git({ cwd: first.path, args: ['branch', '--show-current'] }),
-      ownBranch
+      ''
     )
     assert.equal(
       second.headSha,
       git({ cwd: repos.pusher, args: ['rev-parse', 'HEAD'] })
     )
+    git({ cwd: repos.yours, args: ['checkout', ownBranch] })
+    git({ cwd: repos.yours, args: ['checkout', 'main'] })
+  })
+
+  it('detaches a worktree made on the branch, so you can switch to the branch', async () => {
+    const { path } = await checkOutOwn()
+    git({
+      cwd: path,
+      args: ['checkout', '-B', ownBranch, `origin/${ownBranch}`]
+    })
+
+    await checkOutOwn()
+
+    assert.equal(git({ cwd: path, args: ['branch', '--show-current'] }), '')
+    git({ cwd: repos.yours, args: ['checkout', ownBranch] })
+    git({ cwd: repos.yours, args: ['checkout', 'main'] })
   })
 
   it('leaves a worktree with uncommitted changes for you', async () => {
@@ -249,10 +276,61 @@ describe('checkOutBranch on your own PRs: catching up with GitHub, and removeOwn
       /work not on GitHub/
     )
     git({ cwd: path, args: ['checkout', '.'] })
+    const exclude = git({
+      cwd: path,
+      args: [
+        'rev-parse',
+        '--path-format=absolute',
+        '--git-path',
+        'info/exclude'
+      ]
+    })
+    mkdirSync(dirname(exclude), { recursive: true })
+    appendFileSync(exclude, '.env\n')
+    writeFileSync(join(path, '.env'), 'SECRET=1\n')
+    assert.match(
+      await removeOwnWorktree({ pr: ownPr, repoPath: frontendPath }),
+      /\.env file/
+    )
+    rmSync(join(path, '.env'))
     assert.equal(
       await removeOwnWorktree({ pr: ownPr, repoPath: frontendPath }),
       undefined
     )
     assert.equal(existsSync(path), false)
+  })
+
+  it("removes the worktrees of closed PRs it finds, keeping open PRs' and folders it didn't name", async () => {
+    const { path } = await checkOutOwn()
+    const yours = join(
+      config.solutionDir,
+      '.worktrees',
+      `${frontendPath}-notes`
+    )
+    mkdirSync(yours, { recursive: true })
+    const asked = []
+    const sweep = (closed) =>
+      removeClosedWorktrees({
+        repoPaths: new Map([[frontendRepo, frontendPath]]),
+        isClosed: async (pr) => {
+          asked.push(pr)
+          return closed
+        }
+      })
+
+    try {
+      assert.deepEqual(await sweep(false), { removed: [], kept: [] })
+      assert.equal(existsSync(path), true)
+
+      assert.deepEqual(await sweep(true), { removed: [ownWorktree], kept: [] })
+      assert.equal(existsSync(path), false)
+      assert.equal(existsSync(yours), true)
+      assert.deepEqual(asked, [
+        { repo: frontendRepo, number: ownPr.number },
+        { repo: frontendRepo, number: ownPr.number }
+      ])
+    } finally {
+      rmSync(yours, { recursive: true, force: true })
+    }
   })
 })

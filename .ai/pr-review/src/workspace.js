@@ -377,18 +377,6 @@ const yourRepoDir = (path) =>
   path === SOLUTION_PATH ? config.solutionDir : join(config.solutionDir, path)
 
 /**
- * @param {{ repoDir: string, branch: string }} lookup - A repo, and a branch
- * @returns {Promise<boolean>} Whether the branch is checked out anywhere: in your checkout or a worktree
- */
-async function isCheckedOut({ repoDir, branch }) {
-  const list = await git({
-    cwd: repoDir,
-    args: ['worktree', 'list', '--porcelain']
-  })
-  return list.split('\n').includes(`branch refs/heads/${branch}`)
-}
-
-/**
  * Git's markers of an operation stopped part way in a worktree, which
  * detaches HEAD or leaves a commit to finish.
  */
@@ -621,10 +609,10 @@ async function setAside({ dir, branch, commits }) {
 /**
  * Moves a clean worktree to GitHub's branch, even after a force-push, with
  * its own commits rebased on top or set aside (see rebaseOntoGitHub).
- * @param {{ dir: string, branch: string, onBranch: boolean, stuck: (reason: string) => WorktreeNeedsYou }} worktree - The worktree, its PR's branch, whether it's on it (not detached), and how to say it needs you
+ * @param {{ dir: string, branch: string, stuck: (reason: string) => WorktreeNeedsYou }} worktree - The worktree, detached, its PR's branch, and how to say it needs you
  * @returns {Promise<CaughtUp>} What's on top, and what was set aside
  */
-async function catchUp({ dir, branch, onBranch, stuck }) {
+async function catchUp({ dir, branch, stuck }) {
   const upstream = `origin/${branch}`
   const base = await ownCommitsBase({ dir, branch })
   const ahead = await countCommits({ dir, range: `${base}..HEAD` })
@@ -633,12 +621,7 @@ async function catchUp({ dir, branch, onBranch, stuck }) {
     aside = await rebaseOntoGitHub({ dir, branch, base, ahead, stuck })
   } else {
     // None of its commits are yours, and it's clean, so nothing is lost.
-    await git({
-      cwd: dir,
-      args: onBranch
-        ? ['reset', '--hard', upstream]
-        : ['checkout', '--detach', upstream]
-    })
+    await git({ cwd: dir, args: ['checkout', '--detach', upstream] })
   }
   const localCommits = await countCommits({ dir, range: `${upstream}..HEAD` })
   return { localCommits, ...(aside && { setAside: aside }) }
@@ -664,42 +647,24 @@ async function refuseUninitialised(repoDir) {
 }
 
 /**
- * Adds a worktree for a branch: on your local branch if you have one, or a
- * new one tracking GitHub's. If the branch is checked out elsewhere, which git
- * allows in one place only, the worktree is detached at GitHub's branch
- * instead, and pushes go to the branch by commit; your checkout is untouched.
+ * Adds a worktree for a branch, detached at GitHub's branch: git lets a
+ * branch be checked out in one place only, so a worktree on it would stop
+ * you switching to it in your checkout. Pushes go to the branch by commit.
  * @param {{ repoDir: string, dir: string, branch: string }} add - Your repo, the worktree's path, and the branch
  */
 async function addWorktree({ repoDir, dir, branch }) {
-  if (await isCheckedOut({ repoDir, branch })) {
-    await git({
-      cwd: repoDir,
-      args: ['worktree', 'add', '--detach', dir, `origin/${branch}`]
-    })
-    return
-  }
-  const hasLocal = await git({
-    cwd: repoDir,
-    args: ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]
-  }).then(
-    () => true,
-    () => false
-  )
   await git({
     cwd: repoDir,
-    args: hasLocal
-      ? ['worktree', 'add', dir, branch]
-      : ['worktree', 'add', '--track', '-b', branch, dir, `origin/${branch}`]
+    args: ['worktree', 'add', '--detach', dir, `origin/${branch}`]
   })
 }
 
 /**
  * Brings one of your PRs' worktrees up to date with GitHub's branch (see
- * catchUp): on the branch, or detached at it. A detached worktree stays
- * detached even once you no longer have the branch checked out, as pushes go
- * to the branch by commit either way. Left for you if it's on another
- * branch, part way through an operation (such as a bisect), or has
- * uncommitted changes.
+ * catchUp), detached at it. One made on the branch, before worktrees were
+ * detached, is detached first, so you can switch to the branch in your
+ * checkout. Left for you if it's on another branch, part way through an
+ * operation (such as a bisect), or has uncommitted changes.
  * @param {{ dir: string, branch: string }} worktree - The worktree, and its PR's branch
  * @returns {Promise<CaughtUp>} Your commits not on GitHub on top, and any set aside
  */
@@ -718,7 +683,10 @@ async function bringUpToDate({ dir, branch }) {
   if ((await git({ cwd: dir, args: ['status', '--porcelain'] })).trim()) {
     throw stuck('it has uncommitted changes')
   }
-  return catchUp({ dir, branch, onBranch: Boolean(current), stuck })
+  if (current) {
+    await git({ cwd: dir, args: ['checkout', '--detach'] })
+  }
+  return catchUp({ dir, branch, stuck })
 }
 
 /**
@@ -974,8 +942,8 @@ async function checkOutInWorkspace({ path, branch }) {
 
 /**
  * Removes a closed PR's worktree, unless it holds work that isn't on GitHub:
- * uncommitted changes, or commits no remote branch has.
- * @param {{ pr: import('./types.js').PullRequest, repoPath: string }} closed - The PR, and its repo's path in nrf-solution
+ * uncommitted changes, commits no remote branch has, or a .env file.
+ * @param {{ pr: Pick<import('./types.js').PullRequest, 'number'>, repoPath: string }} closed - The PR, and its repo's path in nrf-solution
  * @returns {Promise<string | undefined>} Why it was kept, if it was
  */
 export async function removeOwnWorktree({ pr, repoPath }) {
@@ -992,11 +960,56 @@ export async function removeOwnWorktree({ pr, repoPath }) {
   if (uncommitted || !onGitHub) {
     return `${worktreeName(dir)} has work not on GitHub, so it was kept`
   }
+  // Removing a worktree deletes the files git ignores too, such as a .env
+  // you made to run it.
+  const ignored = await git({
+    cwd: dir,
+    args: ['ls-files', '--others', '--ignored', '--exclude-standard']
+  })
+  if (ignored.split('\n').some((file) => /(^|\/)\.env/.test(file))) {
+    return `${worktreeName(dir)} has a .env file, so it was kept`
+  }
   await git({
     cwd: yourRepoDir(repoPath),
     args: ['worktree', 'remove', dir]
   })
   return undefined
+}
+
+/**
+ * Removes your PRs' worktrees whose PRs are merged or closed, as
+ * removeOwnWorktree does, catching any the bridge missed when the PR
+ * closed: while it was stopped, or after it stopped tracking the PR. Only
+ * folders named as the bridge names them (.worktrees/<repo folder>-<number>)
+ * are looked at, so worktrees you made yourself are left alone.
+ * @param {{ repoPaths: Map<string, string>, isClosed: (pr: { repo: string, number: number }) => Promise<boolean> }} sweep - Repo name to submodule path (from ensureWorkspace), and whether a PR is merged or closed
+ * @returns {Promise<{ removed: string[], kept: string[] }>} The worktrees removed, and why closed PRs' worktrees were kept
+ */
+export async function removeClosedWorktrees({ repoPaths, isClosed }) {
+  const byFolder = new Map(
+    [...repoPaths]
+      .filter(([, path]) => !path.startsWith(OTHER_REPOS_DIR))
+      .map(([repo, path]) => [
+        path === SOLUTION_PATH ? SOLUTION_REPO : basename(path),
+        { repo, path }
+      ])
+  )
+  const names = await readdir(join(config.solutionDir, '.worktrees')).catch(
+    () => []
+  )
+  const removed = []
+  const kept = []
+  for (const name of names) {
+    const [, folder, number] = /^(.+)-(\d+)$/.exec(name) ?? []
+    const repo = byFolder.get(folder)
+    const pr = repo && { repo: repo.repo, number: Number(number) }
+    if (pr && (await isClosed(pr))) {
+      const why = await removeOwnWorktree({ pr, repoPath: repo.path })
+      if (why) kept.push(why)
+      else removed.push(`.worktrees/${name}`)
+    }
+  }
+  return { removed, kept }
 }
 
 /**
