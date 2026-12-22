@@ -48,7 +48,6 @@ describe('collatePatterns', () => {
         breakdown: blockerBreakdown,
         prs: [prRef],
         examples: [blockerFinding.summary],
-        proposedRules: [],
         firstSeen: reviewDate,
         lastSeen: reviewDate
       }
@@ -140,16 +139,6 @@ describe('collatePatterns', () => {
 
     assert.equal(collated.reviews, 1)
     assert.equal(collated.codingReviews, 0)
-  })
-
-  it('keeps distinct proposed rules', () => {
-    const collated = collatePatterns(
-      loggedReview({ findings: [suggestionFinding, suggestionFinding] })
-    )
-
-    assert.deepEqual(collated.patterns[0].proposedRules, [
-      suggestionFinding.proposedRule
-    ])
   })
 
   it('collates nothing from empty logs', () => {

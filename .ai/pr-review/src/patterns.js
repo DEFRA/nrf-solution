@@ -3,7 +3,6 @@ import { BREAKDOWN_KEYS, readRecords } from './insights.js'
 import { currentFindings } from './rule-renames.js'
 
 const MAX_EXAMPLES = 5
-const MAX_PROPOSED_RULES = 5
 
 /**
  * @typedef {object} Pattern
@@ -14,7 +13,6 @@ const MAX_PROPOSED_RULES = 5
  * @property {Breakdown} breakdown - How they were classified
  * @property {string[]} prs - The PRs or branches it was seen on, e.g. nrf-frontend#665 or nrf-frontend@NRF2-123-quote-email
  * @property {string[]} examples - A few generalised summaries
- * @property {string[]} proposedRules - Distinct rule wordings proposed for it
  * @property {string} firstSeen - Date first seen (YYYY-MM-DD)
  * @property {string} lastSeen - Date last seen (YYYY-MM-DD)
  */
@@ -82,7 +80,6 @@ const newPattern = ({ category, rule, ruleStatus, date }) => ({
   breakdown: emptyBreakdown(),
   prs: [],
   examples: [],
-  proposedRules: [],
   firstSeen: date,
   lastSeen: date
 })
@@ -101,12 +98,6 @@ const addToPattern = ({ pattern, finding }) => {
   }
   if (pattern.examples.length < MAX_EXAMPLES) {
     pattern.examples.push(finding.summary)
-  }
-  const isNewProposal =
-    finding.proposedRule &&
-    !pattern.proposedRules.includes(finding.proposedRule)
-  if (isNewProposal && pattern.proposedRules.length < MAX_PROPOSED_RULES) {
-    pattern.proposedRules.push(finding.proposedRule)
   }
 }
 

@@ -43,7 +43,6 @@ export const FINDING_PROPERTIES = {
   rule: { type: ['string', 'null'] },
   ruleStatus: { enum: ['covered', 'unclear', 'missing', 'one-off'] },
   summary: { type: 'string' },
-  proposedRule: { type: ['string', 'null'] },
   comment: { type: 'string' },
   startLine: { type: ['integer', 'null'] }
 }

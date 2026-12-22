@@ -18,6 +18,3 @@
   - `missing`: no rule covers it, and it's a general problem likely to come up again.
   - `one-off`: specific to this change and not worth a rule.
 - `summary`: one sentence describing the general problem, not this PR's feature (say "test retypes a value a fixture holds", not "quote-summary test retypes the developer's email").
-- `proposedRule`: for `unclear` or `missing`, what would prevent it, otherwise null:
-  - when `preventableBy` is `lint`, the tool, the setting and its value, for example ``ESLint `prefer-const`: `error` ``;
-  - otherwise, a short imperative rule you'd add or a rewording of the existing one, in the style of the rule file.

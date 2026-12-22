@@ -242,8 +242,7 @@ describe('findingRecords', () => {
       rule: blockerFinding.rule,
       ruleFile: rulesFile,
       ruleStatus: 'covered',
-      summary: blockerFinding.summary,
-      proposedRule: null
+      summary: blockerFinding.summary
     })
   })
 

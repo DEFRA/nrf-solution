@@ -27,7 +27,6 @@
  * @property {string | null} rule - Rule file and heading that covers it, e.g. "tests.md > Fixtures"
  * @property {RuleStatus} ruleStatus - How the rules relate to it
  * @property {string} summary - One generalised sentence
- * @property {string | null} proposedRule - Proposed rule text (or lint setting, when preventableBy is lint) when ruleStatus is unclear or missing
  * @property {string} comment - The comment to post on the PR, specific to this change
  * @property {number | null} startLine - First line of a multi-line comment, or null
  * @property {string} [pr] - URL of the PR it's on, in a review of several PRs

@@ -65,7 +65,6 @@ export const blockerFinding = {
   rule: `${rulesFile} > Logging`,
   ruleStatus: 'covered',
   summary: 'logger.error is given a string instead of an error',
-  proposedRule: null,
   comment: 'Pass the error itself, so its stack trace is logged.',
   startLine: null
 }
@@ -83,7 +82,6 @@ export const suggestionFinding = {
   rule: null,
   ruleStatus: 'missing',
   summary: 'test name describes the implementation rather than the behaviour',
-  proposedRule: 'Name tests after the behaviour they check.',
   comment: "Name this test after what the user sees, e.g. 'shows the quote'.",
   startLine: null
 }
@@ -101,7 +99,6 @@ export const nitFinding = {
   rule: null,
   ruleStatus: 'missing',
   summary: "imports aren't grouped as the other files group them",
-  proposedRule: 'ESLint `import/order`: `error`',
   comment: 'Put the node: imports first, as the other files do.',
   startLine: null
 }
