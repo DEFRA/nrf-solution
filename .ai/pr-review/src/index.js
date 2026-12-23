@@ -627,8 +627,8 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
  * Reviews a group of approved PRs together and, with auto-review on, posts each
  * PR's findings on it as one GitHub review of inline comments. With it
  * off, they wait on the review page for you to post them. It then marks each
- * Slack message that linked them: 💬 if any of its PRs has comments, ❌ if
- * the review failed, and no reaction if there was nothing to raise. Once a
+ * Slack message that linked them: 💬 if any of its PRs has comments, and no
+ * reaction if there was nothing to raise or the review failed. Once a
  * PR's review is on GitHub, a reply in the Slack thread says how many
  * comments it has. A failed review goes back to the open PRs, so it can be
  * tried again; nothing has been posted or saved by then.
@@ -656,6 +656,7 @@ async function runGroupReview(members) {
       checkouts,
       review
     })
+    // Clears the ❌ failed reviews were once marked with; drop after 30 Dec 2026 (catch-up window is a week).
     await reactAll({ action: 'remove', name: 'x' })
     for (const messageTs of messagesWithFindings(results)) {
       await slack.react({ action: 'add', messageTs, name: 'speech_balloon' })
@@ -671,7 +672,6 @@ async function runGroupReview(members) {
         error: error.message.slice(0, 500)
       })
     }
-    await reactAll({ action: 'add', name: 'x' })
   } finally {
     await reactAll({ action: 'remove', name: 'eyes' })
   }

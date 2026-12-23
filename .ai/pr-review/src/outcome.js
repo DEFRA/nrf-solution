@@ -3,8 +3,8 @@
  */
 
 /**
- * Reactions that mark a message as reviewed. ❌ isn't one: a failed review is
- * offered again, even after a restart.
+ * Reactions that mark a message as reviewed. A failed review gets none, so it
+ * is offered again, even after a restart.
  */
 export const OUTCOME_REACTIONS = [
   // Every PR the message linked is approved (or, from older reviews, there

@@ -10,7 +10,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
   - **Auto-review** reviews and posts without asking.
 - **Follow-ups:** after new commits or replies to its comments, it resolves fixed threads and replies on the rest. It reads the whole PR, focusing on the new commits and what they break elsewhere, and reviews the whole PR afresh when they rework much of it. It never raises what its open threads already cover.
 - **Slack reactions:**
-  - 👀 reviewing, 💬 comments, ❌ failed, nothing if there's nothing to raise.
+  - 👀 reviewing, 💬 comments, nothing if there's nothing to raise or the review failed (the error shows on the review page).
   - ✅ once every linked PR is approved and no reviewer still has comments open.
   - Back to 💬 if comments or a change request arrive after the ✅.
 - **Merge Danger:** each PR description has a `## Merge Danger` section (see the `manage-pull-requests` skill).
