@@ -3,6 +3,7 @@ import { describe, it, mock } from 'node:test'
 
 import {
   commentOnPullRequest,
+  agentThreads,
   fetchYourOpenThreads,
   followUpActions,
   followUpReason,
@@ -92,6 +93,20 @@ describe('fetchYourOpenThreads', () => {
     assert.deepEqual(
       open.map(({ id }) => id),
       ['agent', 'yours']
+    )
+  })
+})
+
+describe('agentThreads', () => {
+  it('keeps the threads your agent started, not ones you started yourself', () => {
+    const threads = [
+      { ...agentThread([]), id: 'agent' },
+      reviewThread({ id: 'yours', authors: [myLogin] })
+    ]
+
+    assert.deepEqual(
+      agentThreads(threads).map(({ id }) => id),
+      ['agent']
     )
   })
 })

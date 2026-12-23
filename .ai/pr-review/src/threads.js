@@ -1,3 +1,4 @@
+import { AGENT_MARK } from './github-reviews.js'
 import { run as runCommand } from './run.js'
 
 const THREADS_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
@@ -185,10 +186,18 @@ export const yourOpenThreads = ({ threads, myLogin }) =>
   )
 
 /**
+ * The threads your agent started: its comments start with 🤖. Follow-up
+ * checks only answer these; a comment you left yourself is for the PR's
+ * author to answer.
+ * @param {AgentThread[]} threads - Threads started from your account
+ * @returns {AgentThread[]} Those your agent started
+ */
+export const agentThreads = (threads) =>
+  threads.filter(({ comments: [first] }) => first?.body.startsWith(AGENT_MARK))
+
+/**
  * The unresolved review threads started from your account on a PR: by your
- * agent, a Claude session or you. They can't be told apart reliably (older
- * comments have no 🤖 marker), and a fixed point is worth closing whoever
- * raised it.
+ * agent, a Claude session or you.
  * @param {{ pr: import('./types.js').PullRequest, myLogin: string, run?: typeof runCommand }} lookup - The PR, your login, and how to run gh
  * @returns {Promise<AgentThread[]>} The open threads
  */
@@ -238,7 +247,7 @@ export function incomingComments({ threads, myLogin }) {
  * review (or the last check), or a thread where someone else has the last
  * word, with a reply since the last check. With no open threads, new commits
  * only count if watchCommits is set, for a PR your agent reviewed here.
- * @param {{ threads: AgentThread[], headSha: string, checkedSha: string, checkedAt: string, myLogin: string, watchCommits?: boolean }} state - The open threads from your account, the PR's head, the commit and time last checked, your login, and whether to review any new commits
+ * @param {{ threads: AgentThread[], headSha: string, checkedSha: string, checkedAt: string, myLogin: string, watchCommits?: boolean }} state - Your agent's open threads, the PR's head, the commit and time last checked, your login, and whether to review any new commits
  * @returns {FollowUpReason | undefined} The reason, or undefined if there's nothing to check
  */
 export function followUpReason({
@@ -352,7 +361,7 @@ export async function resolveThread({ thread, run = runCommand }) {
  * Turns a follow-up check's decisions into replies to post: a resolved thread
  * gets its reply and is resolved, a thread still not addressed gets its
  * reply, and an unchanged thread gets nothing. Decisions for threads that
- * aren't your open threads are ignored.
+ * aren't your agent's open threads are ignored.
  * @param {{ decisions: ThreadDecision[], threads: AgentThread[] }} check - The decisions, and the open threads they were made on
  * @returns {ThreadAction[]} What to post
  */

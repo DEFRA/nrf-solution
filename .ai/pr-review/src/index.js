@@ -60,6 +60,7 @@ import { createBankHolidays, workingHoursOf } from './working-hours.js'
 import { readSettings, writeSettings } from './saved-settings.js'
 import { withoutRepeats } from './repeats.js'
 import {
+  agentThreads,
   fetchThreads,
   followUpActions,
   followUpReason,
@@ -1156,14 +1157,15 @@ async function checkForFollowUp({ group, headSha, threads: allThreads }) {
   const threads = allThreads
     ? yourOpenThreads({ threads: allThreads, myLogin })
     : await fetchYourOpenThreads({ pr: job.pr, myLogin })
-  // For the review page's Ready to approve section.
+  // For the review page's Ready to approve section, which waits for your
+  // own comments too.
   jobs.update({ id: job.id, openThreads: threads.length })
   const baseline = followUpBaseline(job)
   if (!baseline || isBeingReviewed || job.rechecking || job.pendingFollowUp) {
     return
   }
   const followUp = followUpReason({
-    threads,
+    threads: agentThreads(threads),
     headSha,
     myLogin,
     // Any new commits are reviewed on a PR your agent reviewed here; one you
@@ -1228,7 +1230,7 @@ async function buildFollowUp(job) {
   // Taken before the threads are read, so a reply posted during the check is
   // still new next time.
   const checkedAt = new Date().toISOString()
-  const threads = await fetchYourOpenThreads({ pr, myLogin })
+  const threads = agentThreads(await fetchYourOpenThreads({ pr, myLogin }))
   const checkouts = await checkOutPullRequests([{ pr, path: await pathOf(pr) }])
   const { path, headSha } = checkouts.get(pr.url)
   app.logger.info(`Rechecking ${pr.url} at ${headSha}`)
