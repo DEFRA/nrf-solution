@@ -16,6 +16,8 @@ Arguments: `$ARGUMENTS`, in this order, all optional:
 - **`major`**: the literal word, in any position. Reports and posts only `blocking` and `major` findings.
 - **`post`**: the literal word, in any position. Posts the findings to the PR (step 8) without asking first; the comments are still listed before they are sent.
 
+**Review only.** Never fix what is under review: do not edit, commit or push to the reviewed repos or branches, and do not offer to. A finding may suggest a fix for the author to make. Code broken or changed to prove a finding stays in the scratch directory.
+
 Resolve Repo to an absolute path, `<repo>`. Run every `git` command as `git -C <repo>` and every `gh` command from inside `<repo>`. A submodule is its own GitHub repo, so PR numbers belong to it, not to nrf-solution.
 
 1. Pin both ends to SHAs. Never check out files in `<repo>`; only the scratch clone in step 3 has a checkout.
