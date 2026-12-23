@@ -1,0 +1,832 @@
+{
+  "date": "2026-12-23",
+  "reviews": 33,
+  "totals": {
+    "findings": 182,
+    "severity": {
+      "suggestion": 95,
+      "blocker": 48,
+      "nit": 39
+    },
+    "concern": {
+      "maintainability": 103,
+      "correctness": 38,
+      "readability": 33,
+      "performance": 4,
+      "security": 4
+    },
+    "area": {
+      "tests": 112,
+      "javascript": 47,
+      "styling": 1,
+      "python": 6,
+      "docs": 9,
+      "config-infra": 5,
+      "html": 2
+    },
+    "preventableBy": {
+      "rule": 108,
+      "lint": 8,
+      "none": 66
+    },
+    "stage": {
+      "pr": 72,
+      "coding": 110
+    },
+    "ruleNotFollowed": 76,
+    "fromPeople": 14
+  },
+  "patterns": [
+    {
+      "category": "test-fixtures",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "covered",
+      "count": 27,
+      "prs": 16
+    },
+    {
+      "category": "duplication",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "covered",
+      "count": 12,
+      "prs": 7
+    },
+    {
+      "category": "duplication",
+      "rule": "javascript.md > Validation",
+      "ruleStatus": "covered",
+      "count": 7,
+      "prs": 5
+    },
+    {
+      "category": "duplication",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "unclear",
+      "count": 6,
+      "prs": 5
+    },
+    {
+      "category": "test-titles",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "covered",
+      "count": 5,
+      "prs": 5
+    },
+    {
+      "category": "duplication",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 5,
+      "prs": 5
+    },
+    {
+      "category": "missing-validation",
+      "rule": "javascript.md > Validation",
+      "ruleStatus": "covered",
+      "count": 4,
+      "prs": 4
+    },
+    {
+      "category": "formatting",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 3,
+      "prs": 3
+    },
+    {
+      "category": "stale-wording",
+      "rule": "javascript.md > Comments",
+      "ruleStatus": "covered",
+      "count": 3,
+      "prs": 3
+    },
+    {
+      "category": "missing-validation",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 3,
+      "prs": 2
+    },
+    {
+      "category": "logging-format",
+      "rule": "javascript.md > Logging",
+      "ruleStatus": "covered",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "test-data-shape",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "missing-tests",
+      "rule": "tests.md > Location",
+      "ruleStatus": "unclear",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "comments",
+      "rule": "javascript.md > Comments",
+      "ruleStatus": "covered",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "test-fixtures",
+      "rule": "tests.md > Constants vs literals in expectations",
+      "ruleStatus": "unclear",
+      "count": 2,
+      "prs": 1
+    },
+    {
+      "category": "error-logging",
+      "rule": "javascript.md > Backend-to-backend HTTP calls",
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-fixtures",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "error-logging",
+      "rule": "javascript.md > Logging",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "missing-validation",
+      "rule": "javascript.md > Validation",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "inconsistent-sources",
+      "rule": "javascript.md > Validation",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "merge-danger",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "route-paths",
+      "rule": "javascript.md > Route paths",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "config-at-module-scope",
+      "rule": "javascript.md > Config",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "merge-danger",
+      "rule": "javascript.md > Validation",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-data-shape",
+      "rule": "tests.md > Acceptance tests",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "http-status-codes",
+      "rule": "tests.md > Constants vs literals in expectations",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "config-at-module-scope",
+      "rule": "tests.md > Config values in tests",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "mocking",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "missing-tests",
+      "rule": "tests.md > Acceptance tests",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "duplication",
+      "rule": "javascript.md > Comments",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "inconsistent-sources",
+      "rule": "SKILL review-nrf-code step 6 (callers)",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "route-paths",
+      "rule": "tests.md > Constants vs literals in expectations",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-location",
+      "rule": "tests.md > Location",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "weak-assertion",
+      "rule": "tests.md > Acceptance tests",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "shared-test-state",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "stale-wording",
+      "rule": "javascript.md > Functions",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "journey-scenario-reuse",
+      "rule": "tests.md > Types of test",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-specific-config",
+      "rule": "tests.md > Test performance",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "unnecessary-config",
+      "rule": "javascript.md > Server-side code > Config",
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "pii-in-logs",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "unnecessary-config",
+      "rule": "javascript.md > Server-side code > Config",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "docs-detail",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "duplication",
+      "rule": "javascript.md > Validation",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "mocking",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "config-wiring",
+      "rule": "javascript.md > Config",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "inconsistent-sources",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    }
+  ],
+  "outcomes": {
+    "findings": 182,
+    "withOutcome": 44,
+    "ruleNotFollowed": {
+      "count": 76,
+      "fixed": 23,
+      "disputed": 0,
+      "ignored": 0
+    },
+    "by": {
+      "severity": {
+        "blocker": {
+          "count": 48,
+          "fixed": 15,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "suggestion": {
+          "count": 95,
+          "fixed": 21,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "nit": {
+          "count": 39,
+          "fixed": 7,
+          "disputed": 0,
+          "ignored": 1
+        }
+      },
+      "concern": {
+        "readability": {
+          "count": 33,
+          "fixed": 6,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "maintainability": {
+          "count": 103,
+          "fixed": 28,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "correctness": {
+          "count": 38,
+          "fixed": 6,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "security": {
+          "count": 4,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "accessibility": {
+          "count": 0,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "performance": {
+          "count": 4,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        }
+      },
+      "area": {
+        "javascript": {
+          "count": 47,
+          "fixed": 10,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "html": {
+          "count": 2,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "styling": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "tests": {
+          "count": 112,
+          "fixed": 31,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "python": {
+          "count": 6,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "sql-migrations": {
+          "count": 0,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "config-infra": {
+          "count": 5,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "docs": {
+          "count": 9,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        }
+      },
+      "preventableBy": {
+        "lint": {
+          "count": 8,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "rule": {
+          "count": 108,
+          "fixed": 32,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "none": {
+          "count": 66,
+          "fixed": 10,
+          "disputed": 0,
+          "ignored": 1
+        }
+      },
+      "stage": {
+        "coding": {
+          "count": 110,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "pr": {
+          "count": 72,
+          "fixed": 43,
+          "disputed": 0,
+          "ignored": 1
+        }
+      },
+      "category": {
+        "test-fixtures": {
+          "count": 31,
+          "fixed": 8,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "logging-format": {
+          "count": 2,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "error-logging": {
+          "count": 4,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-titles": {
+          "count": 5,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "duplication": {
+          "count": 49,
+          "fixed": 16,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "formatting": {
+          "count": 5,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "config-wiring": {
+          "count": 2,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "missing-validation": {
+          "count": 10,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "missing-tests": {
+          "count": 11,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-data-shape": {
+          "count": 4,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "naming": {
+          "count": 5,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "stale-wording": {
+          "count": 15,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "dead-code": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-cleanup": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "inconsistent-sources": {
+          "count": 7,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "merge-danger": {
+          "count": 4,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "performance": {
+          "count": 1,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "route-paths": {
+          "count": 2,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "config-at-module-scope": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "http-status-codes": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "mocking": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "journey-scenario-reuse": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "logic-error": {
+          "count": 2,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-location": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "weak-assertion": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "inconsistency": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "shared-test-state": {
+          "count": 1,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "comments": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "data-exposure": {
+          "count": 1,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-specific-config": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "unnecessary-config": {
+          "count": 2,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "missing-field": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "pii-in-logs": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "docs-detail": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        }
+      },
+      "ruleStatus": {
+        "covered": {
+          "count": 75,
+          "fixed": 23,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "unclear": {
+          "count": 20,
+          "fixed": 5,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "missing": {
+          "count": 21,
+          "fixed": 5,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "one-off": {
+          "count": 66,
+          "fixed": 10,
+          "disputed": 0,
+          "ignored": 1
+        }
+      },
+      "ruleFile": {
+        "tests.md": {
+          "count": 66,
+          "fixed": 21,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "javascript.md": {
+          "count": 31,
+          "fixed": 8,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "none": {
+          "count": 85,
+          "fixed": 14,
+          "disputed": 0,
+          "ignored": 1
+        }
+      }
+    }
+  },
+  "targets": {
+    "rules": [
+      "index.md > Every change",
+      "tests.md > Checklist",
+      "tests.md > Types of test",
+      "tests.md > Location",
+      "tests.md > Mocking",
+      "tests.md > Frontend test helpers",
+      "tests.md > Module-level singletons",
+      "tests.md > Testing DOM / HTML",
+      "tests.md > Test readability",
+      "tests.md > Constants vs literals in expectations",
+      "tests.md > Dates and times in tests",
+      "tests.md > Test performance",
+      "tests.md > Acceptance tests",
+      "javascript.md > Checklist",
+      "javascript.md > Functions",
+      "javascript.md > Comments",
+      "javascript.md > Functional / classes",
+      "javascript.md > Native methods",
+      "javascript.md > Formatting values shown to users",
+      "javascript.md > Config",
+      "javascript.md > Logging",
+      "javascript.md > Services",
+      "javascript.md > Security",
+      "javascript.md > SQL injection (`pg`)",
+      "javascript.md > Validation",
+      "javascript.md > HTTP status codes",
+      "javascript.md > Frontend POST–Redirect–GET (PRG) pattern",
+      "javascript.md > Route paths",
+      "javascript.md > Keep routes.js skinny",
+      "javascript.md > Handler method style",
+      "javascript.md > Session (Yar)",
+      "html.md > GTM / analytics",
+      "html.md > GOV.UK Frontend JS initialisation",
+      "html.md > Asynchronously loaded content",
+      "html.md > GOV.UK design system components reference",
+      "html.md > Tables",
+      "styles.md > Use GOV.UK SASS helpers",
+      "python-fastapi.md > Code Style",
+      "python-fastapi.md > Performance",
+      "python-fastapi.md > Pydantic v2",
+      "python-fastapi.md > Testing",
+      "geospatial.md > Database and SQLAlchemy",
+      "geospatial.md > GeoAlchemy and PostGIS",
+      "geospatial.md > Geometry serialization",
+      "geospatial.md > Pydantic geometry schemas",
+      "geospatial.md > Logging"
+    ],
+    "categories": [
+      "logging-format",
+      "error-logging",
+      "route-paths",
+      "http-status-codes",
+      "test-titles",
+      "mocking",
+      "comments",
+      "stale-wording",
+      "missing-validation",
+      "inconsistent-sources",
+      "config-at-module-scope"
+    ]
+  }
+}
