@@ -5,20 +5,15 @@
 // Everything outside the edited strings is left byte-for-byte unchanged.
 
 import { readFileSync } from 'node:fs'
+import { fail, getPage, pageIdFrom, pageUrl, updatePage } from './client.mjs'
 
 const args = process.argv.slice(2)
 const apply = args.includes('--apply')
 const [input, bodyArg] = args.filter((a) => a !== '--apply')
-const { ATLASSIAN_USER: user, ATLASSIAN_TOKEN: token } = process.env
-const BASE = 'https://eaflood.atlassian.net/wiki'
 
-function fail(msg) { console.error(msg); process.exit(1) }
-
-if (!user || !token) fail('Error: ATLASSIAN_USER and ATLASSIAN_TOKEN must be set')
 if (!input || bodyArg !== '-') fail('Usage: node patch-page.mjs PAGE_ID_OR_URL [--apply] -  (edits JSON on stdin)')
 
-const pageId = /^https?:\/\//.test(input) ? input.match(/\/pages\/(\d+)/)?.[1] : input
-if (!pageId || !/^\d+$/.test(pageId)) fail(`Error: unable to determine page ID from: ${input}`)
+const pageId = pageIdFrom(input)
 
 let edits
 try { edits = JSON.parse(readFileSync(0, 'utf8')) } catch (e) { fail(`Error: stdin is not valid JSON: ${e.message}`) }
@@ -29,12 +24,7 @@ for (const [i, e] of edits.entries()) {
   }
 }
 
-const auth = Buffer.from(`${user}:${token}`).toString('base64')
-const headers = { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json', Accept: 'application/json' }
-
-const getRes = await fetch(`${BASE}/rest/api/content/${pageId}?expand=body.storage,version,title`, { headers })
-const page = await getRes.json()
-if (page.statusCode) fail(`Error: ${page.message ?? 'Unknown error'}`)
+const page = await getPage({ pageId })
 
 let body = page.body.storage.value
 const problems = []
@@ -54,16 +44,5 @@ if (!apply) {
   process.exit(0)
 }
 
-const putRes = await fetch(`${BASE}/rest/api/content/${pageId}`, {
-  method: 'PUT',
-  headers,
-  body: JSON.stringify({
-    version: { number: page.version.number + 1, message: `Applied ${edits.length} approved edit(s) from feature breakdown` },
-    title: page.title,
-    type: 'page',
-    body: { storage: { value: body, representation: 'storage' } }
-  })
-})
-
-if (putRes.ok) console.log(`Updated: ${BASE}/spaces/NRFDT/pages/${pageId} (${edits.length} edit(s))`)
-else fail(`Error: Confluence API returned HTTP ${putRes.status}`)
+await updatePage({ page, storage: body, message: `Applied ${edits.length} approved edit(s) from feature breakdown` })
+console.log(`Updated: ${pageUrl(page)} (${edits.length} edit(s))`)
