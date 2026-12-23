@@ -1,26 +1,31 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, it } from 'node:test'
+import { describe, it, mock } from 'node:test'
 
 import {
   analysisTools,
   analysisWindow,
   earlierCounts,
+  createPullRequestFinder,
   missingRules,
-  raisedByPeople
+  raisedByPeople,
+  withPullRequestRefs
 } from '../src/rules-analysis.js'
 import { readAllRuleSections, ruleSections } from '../src/rule-sections.js'
 import {
   blockerFinding,
   branchRef,
   frontendPath,
+  frontendRepo,
   loggedReview,
   logsOf,
   nextDay,
   otherPrRef,
+  owner,
   previousDay,
   prRef,
+  pullRequest,
   pythonRepoPath,
   renamedRule,
   reviewDate,
@@ -28,7 +33,7 @@ import {
   rulesUpdate,
   suggestionFinding
 } from './fixtures.js'
-import { useTempDir } from './helpers.js'
+import { fakeLogger, useTempDir } from './helpers.js'
 
 const rulesText = [
   '# JavaScript',
@@ -107,14 +112,14 @@ describe('readAllRuleSections', () => {
 })
 
 describe('analysisTools', () => {
-  it("reads history in nrf-solution and each submodule, and can't change either", () => {
+  it("reads history in nrf-solution and each submodule, and SonarCloud, and can't change any", () => {
     const tools = analysisTools([frontendPath])
 
     assert.ok(tools.includes('Bash(git show:*)'))
     assert.ok(tools.includes('Bash(git -C frontend show:*)'))
     assert.ok(
       tools.every((tool) =>
-        /^(Read|Grep|Glob)\(\.\/|^Bash\(git (-C frontend )?(show|log|diff|blame|ls-files):/.test(
+        /^(Read|Grep|Glob)\(\.\/|^Bash\(git (-C frontend )?(show|log|diff|blame|ls-files):|^mcp__sonarqube__(issues|components|projects|measures_component|quality_gate_status)$/.test(
           tool
         )
       )
@@ -202,6 +207,82 @@ describe('analysisWindow', () => {
     assert.equal(window.findings.length, 4)
     assert.equal(window.reviews.length, 3)
     assert.deepEqual(datesOf(window.earlier), [[dayBefore, 'rule']])
+  })
+})
+
+describe('withPullRequestRefs', () => {
+  it('names a branch by its PR where it has one, and keeps it where not', async () => {
+    const withoutPr = `${frontendRepo}@spike`
+    const pullRequestOf = mock.fn(async ({ branch }) =>
+      branch === 'spike' ? null : pullRequest.number
+    )
+
+    const named = await withPullRequestRefs({
+      records: [
+        { ref: branchRef },
+        { ref: branchRef },
+        { ref: withoutPr },
+        { ref: prRef },
+        { ref: null }
+      ],
+      pullRequestOf
+    })
+
+    assert.deepEqual(
+      named.map(({ ref }) => ref),
+      [prRef, prRef, withoutPr, prRef, null]
+    )
+    assert.equal(pullRequestOf.mock.callCount(), 2)
+  })
+})
+
+const logger = fakeLogger()
+
+describe('createPullRequestFinder', () => {
+  const [repo, branch] = branchRef.split('@')
+
+  it("asks GitHub for the branch's latest PR, open or not, once", async () => {
+    const gh = mock.fn(async () => `${pullRequest.number}\n`)
+    const pullRequestOf = createPullRequestFinder({ owner, logger, gh })
+
+    assert.equal(await pullRequestOf({ repo, branch }), pullRequest.number)
+    assert.equal(await pullRequestOf({ repo, branch }), pullRequest.number)
+    assert.equal(gh.mock.callCount(), 1)
+    const { args } = gh.mock.calls[0].arguments[0]
+    assert.deepEqual(args.slice(0, 8), [
+      'pr',
+      'list',
+      '--repo',
+      `${owner}/${repo}`,
+      '--head',
+      branch,
+      '--state',
+      'all'
+    ])
+  })
+
+  it('gives none for a branch with no PR', async () => {
+    const pullRequestOf = createPullRequestFinder({
+      owner,
+      logger,
+      gh: async () => '\n'
+    })
+
+    assert.equal(await pullRequestOf({ repo, branch }), null)
+  })
+
+  it("gives none and warns when GitHub can't say", async () => {
+    const warned = fakeLogger()
+    const pullRequestOf = createPullRequestFinder({
+      owner,
+      logger: warned,
+      gh: async () => {
+        throw new Error('HTTP 502')
+      }
+    })
+
+    assert.equal(await pullRequestOf({ repo, branch }), null)
+    assert.equal(warned.warn.mock.callCount(), 1)
   })
 })
 

@@ -200,6 +200,85 @@ export function raisedByPeople({ findings, reviews }) {
 }
 
 /**
+ * @param {{ owner: string, repo: string, branch: string, gh: typeof run }} lookup - The repo's owner and name, the branch, and how to run gh
+ * @returns {Promise<number | null>} The number of the latest PR from the branch, open or not, or null if it has none
+ */
+async function latestPullRequestFrom({ owner, repo, branch, gh }) {
+  const output = await gh({
+    command: 'gh',
+    args: [
+      'pr',
+      'list',
+      '--repo',
+      `${owner}/${repo}`,
+      '--head',
+      branch,
+      '--state',
+      'all',
+      '--json',
+      'number',
+      '--jq',
+      '.[0].number'
+    ]
+  })
+  return Number(output.trim()) || null
+}
+
+/**
+ * Finds the PR a branch was merged or proposed from, so a branch reviewed
+ * while coding and its PR count as one piece of work. Each branch is looked up
+ * once per analysis; one GitHub can't find keeps its branch, with a warning.
+ * @param {{ owner: string, logger: Pick<import('./types.js').Logger, 'warn'>, gh?: typeof run }} lookup - The repos' owner, where to warn, and how to run gh
+ * @returns {(branch: { repo: string, branch: string }) => Promise<number | null>} The PR's number, or null
+ */
+export function createPullRequestFinder({ owner, logger, gh = run }) {
+  const found = new Map()
+  return function pullRequestOf({ repo, branch }) {
+    const key = `${repo}@${branch}`
+    if (!found.has(key)) {
+      found.set(
+        key,
+        latestPullRequestFrom({ owner, repo, branch, gh }).catch((error) => {
+          logger.warn(
+            `Couldn't find a PR for ${key}, so it counts apart from its PR: ${error.message}`
+          )
+          return null
+        })
+      )
+    }
+    return found.get(key)
+  }
+}
+
+/**
+ * Names each record's branch (nrf-frontend@NRF2-123) by its PR
+ * (nrf-frontend#665) where it has one, for counting how many PRs a pattern is
+ * seen on. The logs aren't changed.
+ * @template {{ ref: string | null }} T
+ * @param {{ records: T[], pullRequestOf: ReturnType<typeof createPullRequestFinder> }} lookup - Findings or reviews, and how to find a branch's PR
+ * @returns {Promise<T[]>} The records, each branch with a PR named by it
+ */
+export async function withPullRequestRefs({ records, pullRequestOf }) {
+  const branches = [
+    ...new Set(
+      records.map(({ ref }) => ref).filter((ref) => ref?.includes('@'))
+    )
+  ]
+  // One at a time, so a long history can't hit GitHub's limit on bursts.
+  const prRefs = new Map()
+  for (const ref of branches) {
+    const [repo, branch] = ref.split(/@(.*)/s)
+    const number = await pullRequestOf({ repo, branch })
+    prRefs.set(ref, number ? `${repo}#${number}` : ref)
+  }
+  return records.map((record) =>
+    prRefs.has(record.ref) && prRefs.get(record.ref) !== record.ref
+      ? { ...record, ref: prRefs.get(record.ref) }
+      : record
+  )
+}
+
+/**
  * @param {{ section: import('./rule-sections.js').RuleSection, cwd: string, logger: Pick<import('./types.js').Logger, 'warn'> }} lookup - The rule's section, the nrf-solution checkout to look in, and where to say if git can't tell
  * @returns {Promise<string | null>} When the section's lines last changed (YYYY-MM-DD), or null if git can't tell
  */
@@ -236,8 +315,31 @@ async function sectionLastChanged({ section, cwd, logger }) {
  * @property {import('./patterns.js').Patterns} patterns - The findings in the window, collated into patterns
  * @property {RaisedByPerson[]} fromPeople - What people raised in the window
  * @property {ReturnType<typeof earlierCounts>} earlier - Each pattern's counts before the window
- * @property {import('./insights.js').InsightsSummary} outcomes - What authors did about every finding
+ * @property {import('./insights.js').InsightsSummary} outcomes - What authors did about the findings in the window
  */
+
+/**
+ * Every finding (each citing its rule where it is now) and review, with each
+ * branch named by its PR where it has one.
+ * @param {Pick<import('./types.js').Logger, 'warn'>} logger - Where to warn of a branch GitHub can't look up
+ * @returns {Promise<import('./insights.js').InsightLogs>} The logs
+ */
+async function logsByPullRequest(logger) {
+  const pullRequestOf = createPullRequestFinder({
+    owner: config.githubOwner,
+    logger
+  })
+  return {
+    findings: await withPullRequestRefs({
+      records: await currentFindings(),
+      pullRequestOf
+    }),
+    reviews: await withPullRequestRefs({
+      records: await readRecords(config.reviewsFile),
+      pullRequestOf
+    })
+  }
+}
 
 /**
  * The insights in this checkout, each finding citing its rule where it is
@@ -249,7 +351,6 @@ async function sectionLastChanged({ section, cwd, logger }) {
  * @returns {Promise<Insights>} The insights
  */
 async function readInsights({ cwd, submodules, logger, onStep }) {
-  const findings = await currentFindings()
   const lastRun = await readLastRulesRun(config.lastRulesRunFile)
   const { latest: update } = await rulesUpdates()
   const sections = await readAllRuleSections({
@@ -257,8 +358,9 @@ async function readInsights({ cwd, submodules, logger, onStep }) {
     rulesPath: RULES_PATH,
     submodules
   })
+  onStep('Matching branches reviewed while coding to their PRs')
+  const { findings, reviews } = await logsByPullRequest(logger)
   onStep('Finding when each rule cited last changed')
-  const reviews = await readRecords(config.reviewsFile)
   const window = analysisWindow({
     findings,
     reviews,
@@ -274,7 +376,7 @@ async function readInsights({ cwd, submodules, logger, onStep }) {
     fromPeople: raisedByPeople({ findings: window.findings, reviews }),
     earlier: earlierCounts(window.earlier),
     outcomes: summariseInsights({
-      findings,
+      findings: window.findings,
       outcomes: await readRecords(config.outcomesFile)
     })
   }
@@ -332,9 +434,18 @@ async function ruleChangeDates({ findings, sections, cwd, logger }) {
   )
 }
 
+/** SonarCloud lookups that only read. */
+const SONAR_TOOLS = [
+  'issues',
+  'components',
+  'projects',
+  'measures_component',
+  'quality_gate_status'
+]
+
 /**
- * The tools the analysis may use: reading, and seeing the history of
- * nrf-solution and its submodules.
+ * The tools the analysis may use: reading, seeing the history of
+ * nrf-solution and its submodules, and reading SonarCloud.
  * @param {string[]} submodules - The submodules' paths
  * @returns {string[]} Allowed tool patterns
  */
@@ -348,7 +459,10 @@ export const analysisTools = (submodules) => [
     ['show', 'log', 'diff', 'blame', 'ls-files'].map(
       (command) => `Bash(${git} ${command}:*)`
     )
-  )
+  ),
+  // SonarCloud, read only: which rules report on which files, to check what
+  // CI already catches before proposing a lint setting or a rule.
+  ...SONAR_TOOLS.map((tool) => `mcp__sonarqube__${tool}`)
 ]
 
 /**
