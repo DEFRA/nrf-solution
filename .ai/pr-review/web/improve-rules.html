@@ -532,24 +532,31 @@
 
       // What got in the analysis's own way, before its recommendations: tool
       // calls refused or failed and other problems it worked around, and
-      // what the model said could be better. Nothing if all went well.
-      const aboutSection = ({ issues = [], notes = '' }) =>
-        issues.length || notes.trim()
-          ? [
-              el({ tag: 'h2', text: 'About this analysis' }),
-              ...(issues.length
-                ? [
-                    el({
-                      tag: 'ul',
-                      children: issues.map((issue) =>
-                        el({ tag: 'li', text: issue })
-                      )
-                    })
-                  ]
-                : []),
-              ...renderMarkdown(notes)
-            ]
-          : []
+      // what the model said could be better. Folded, as it's about the run,
+      // not the rules. Nothing if all went well.
+      const aboutSection = ({ issues = [], notes = '' }) => {
+        if (!issues.length && !notes.trim()) return []
+        const problems = issues.length
+          ? ` (${plural({ count: issues.length, noun: 'problem' })} while it ran)`
+          : ''
+        const section = foldable(
+          el({ tag: 'h3', text: `About this analysis${problems}` })
+        )
+        section.append(
+          ...(issues.length
+            ? [
+                el({
+                  tag: 'ul',
+                  children: issues.map((issue) =>
+                    el({ tag: 'li', text: issue })
+                  )
+                })
+              ]
+            : []),
+          ...renderMarkdown(notes)
+        )
+        return [section]
+      }
 
       // The report's blocks with the rule renames just before its "Not enough
       // evidence yet" section ("Watch list" in older reports), so that one
