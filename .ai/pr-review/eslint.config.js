@@ -4,10 +4,23 @@ import { maxOwnLinesPlugin } from './eslint-rules/max-own-lines.js'
 import { maxParamsPlugin } from './eslint-rules/max-params-named.js'
 
 // The frontend's config (neostandard, no-secrets, no {object} JSDoc types),
-// run with the frontend's ESLint (npm run lint), plus two of the team's rules
-// it doesn't have yet.
+// run with the frontend's ESLint (npm run lint), less its rules for the
+// services, plus two of the team's rules it doesn't have yet.
 export default [
   ...frontend,
+  {
+    // The frontend's service rules (ECS-style logging, nrf-library's
+    // formatters, bounded Joi schemas, comment wording) are for the services.
+    // The bridge logs to the console, and has no nrf-library or Joi, so its
+    // lint doesn't follow them.
+    rules: {
+      'no-restricted-syntax': 'off',
+      'no-restricted-properties': 'off',
+      'no-restricted-imports': 'off',
+      'local/no-path-or-ticket-in-comment': 'off',
+      'local/joi-bounded': 'off'
+    }
+  },
   {
     plugins: { pr: maxParamsPlugin },
     rules: { 'pr/max-params-named': 'error' }

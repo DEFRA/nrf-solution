@@ -10,7 +10,7 @@ import { run } from './run.js'
  * any rules of its own.
  * @typedef {object} ApplyRepo
  * @property {string} path - Its folder in the checkout, e.g. frontend
- * @property {string[]} lint - The lint commands it may run there, as --allowedTools takes them
+ * @property {string[]} lint - The lint and format commands it may run there, as --allowedTools takes them
  */
 
 /**
@@ -92,7 +92,9 @@ async function switchToMain({ at, git }) {
 }
 
 /**
- * The lint commands a repo has: its npm lint scripts, or ruff for Python.
+ * The checks a repo has that applying may run: its lint and format scripts,
+ * or ruff for Python. Each only reads and fixes the repo's own files. Not its
+ * tests: those can start containers and databases.
  * @param {{ path: string, cwd: string }} repo - The repo's folder, and the checkout
  * @returns {Promise<string[]>} The commands, as --allowedTools takes them
  */
@@ -100,18 +102,24 @@ async function lintCommandsOf({ path, cwd }) {
   const packageFile = join(cwd, path, 'package.json')
   if (existsSync(packageFile)) {
     const { scripts = {} } = JSON.parse(await readFile(packageFile, 'utf8'))
-    return Object.keys(scripts).some((name) => name.startsWith('lint'))
-      ? // Covers lint, lint:fix, lint:js:fix and the like; chained commands
-        // are refused.
-        [`Bash(npm --prefix ${path} run lint*)`]
-      : []
+    const has = (prefix) =>
+      Object.keys(scripts).some((name) => name.startsWith(prefix))
+    // Each covers its variants, such as lint:js:fix or format:check; chained
+    // commands are refused.
+    return [
+      ...(has('lint') ? [`Bash(npm --prefix ${path} run lint*)`] : []),
+      ...(has('format') ? [`Bash(npm --prefix ${path} run format*)`] : [])
+    ]
   }
   const pyproject = join(cwd, path, 'pyproject.toml')
   if (
     existsSync(pyproject) &&
     (await readFile(pyproject, 'utf8')).includes('ruff')
   ) {
-    return [`Bash(uv run --directory ${path} ruff check*)`]
+    return [
+      `Bash(uv run --directory ${path} ruff check*)`,
+      `Bash(uv run --directory ${path} ruff format*)`
+    ]
   }
   return []
 }

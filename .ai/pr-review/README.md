@@ -79,7 +79,7 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
    - If it fails part way: `git restore .ai/rules AGENTS.md` (and `git restore .` in changed submodules), then apply again.
 
 - Slack tags: someone is tagged when the name on their GitHub profile matches their Slack name. Anyone who can't be matched is named by their GitHub login, and the Slack reply asks them to set their GitHub name.
-- Changing the bridge: `npm test`, `npm run lint` and `npm run format`. Lint and format use the frontend's ESLint and Prettier and their configs, so run `npm ci` in `frontend` first. On top of the frontend's lint, it checks two of the team's rules: one object param on named functions, and functions under 40 lines of their own (functions inside them are counted on their own, so a factory passes). They're in `eslint-rules/`.
+- Changing the bridge: `npm test`, `npm run lint` and `npm run format`. Lint and format use the frontend's ESLint and Prettier and their configs, so run `npm ci` in `frontend` first. It leaves out the frontend's rules for the services (such as ECS-style logging and nrf-library's formatters), and adds two of the team's rules: one object param on named functions, and functions under 40 lines of their own (functions inside them are counted on their own, so a factory passes). They're in `eslint-rules/`.
 - Optional environment variables: `REVIEW_WEB_PORT` (4747), `REVIEW_CACHE_DIR` (`~/.cache/nrf-pr-review`), `REVIEW_MODEL` (`opus`), `REVIEW_REPEATS_MODEL` (`haiku`), `REVIEW_HUMAN_COMMENTS_MODEL` (`sonnet`).
 
 ## How it works

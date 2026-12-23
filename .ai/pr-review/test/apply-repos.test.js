@@ -60,7 +60,13 @@ describe('applyRepos', () => {
     }
     await writeFile(
       join(dir, jsRepo, 'package.json'),
-      JSON.stringify({ scripts: { lint: 'eslint .', test: 'vitest' } })
+      JSON.stringify({
+        scripts: {
+          lint: 'eslint .',
+          format: 'prettier --write .',
+          test: 'vitest'
+        }
+      })
     )
     await writeFile(
       join(dir, pythonRepo, 'pyproject.toml'),
@@ -73,10 +79,19 @@ describe('applyRepos', () => {
 
     assert.deepEqual(await applyRepos({ cwd: dir, git }), {
       clean: [
-        { path: jsRepo, lint: [`Bash(npm --prefix ${jsRepo} run lint*)`] },
+        {
+          path: jsRepo,
+          lint: [
+            `Bash(npm --prefix ${jsRepo} run lint*)`,
+            `Bash(npm --prefix ${jsRepo} run format*)`
+          ]
+        },
         {
           path: pythonRepo,
-          lint: [`Bash(uv run --directory ${pythonRepo} ruff check*)`]
+          lint: [
+            `Bash(uv run --directory ${pythonRepo} ruff check*)`,
+            `Bash(uv run --directory ${pythonRepo} ruff format*)`
+          ]
         },
         { path: noLintRepo, lint: [] }
       ],

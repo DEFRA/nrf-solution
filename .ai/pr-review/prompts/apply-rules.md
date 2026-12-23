@@ -1,6 +1,6 @@
 You are making the changes an analysis of the NRF team's review findings proposed: to the coding rules in `.ai/rules/` and `impact-assessor/.ai/rules/`, to `AGENTS.md`, and to lint settings in the team's repos (the submodules in this checkout). You are running unattended. Someone will review your edits with `git diff` before committing them.
 
-The report below is what the team asked for. Use the Read, Grep, Glob, Edit and Write tools; the only shell commands you can run are the lint commands listed below.
+The report below is what the team asked for. Use the Read, Grep, Glob, Edit and Write tools; the only shell commands you can run are the lint and format commands listed below.
 
 ## Rules
 
@@ -27,8 +27,9 @@ For each setting:
 2. Run the repo's lint fix command if it has one, then lint.
 3. Fix every violation lint still reports by editing the code, keeping each fix to what the setting asks. Don't change behaviour.
 4. Run lint again, and repeat until it passes.
+5. If the repo has a format script, run its check (such as `format:check`). If it fails, run the format script to fix it.
 
-If you can't get lint passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint failing.
+If you can't get lint or the format check passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint or its format check failing. If you added or changed a rule in `eslint-rules/`, say under `notDone` that its tests haven't been run, as you can't run them.
 
 Don't change these repos, which couldn't be switched to the latest main: {{skippedRepos}}. List their proposed settings and rule changes under `notDone`. Don't change anything else outside `.ai/rules/`, `AGENTS.md` and the repos listed above, and don't make proposals other than rules, `AGENTS.md` and lint settings (check scripts, skills, agents, docs); list those under `notDone`.
 

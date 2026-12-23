@@ -170,14 +170,14 @@ export async function changesOutsideRules({
 /**
  * The repos applying may change, as the prompt lists them.
  * @param {import('./apply-repos.js').ApplyRepo[]} repos - The repos
- * @returns {string} One line each, with the lint commands it may run there
+ * @returns {string} One line each, with the checks it may run there
  */
 const describeRepos = (repos) =>
   repos
     .map(({ path, lint }) =>
       lint.length
-        ? `- \`${path}\`: run lint with ${lint.map((tool) => `\`${tool.slice('Bash('.length, -1)}\``).join(' or ')}`
-        : `- \`${path}\`: no lint commands`
+        ? `- \`${path}\`: you may run ${lint.map((tool) => `\`${tool.slice('Bash('.length, -1)}\``).join(', ')}`
+        : `- \`${path}\`: no checks to run`
     )
     .join('\n') || 'none'
 
