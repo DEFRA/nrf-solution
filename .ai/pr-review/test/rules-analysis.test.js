@@ -112,14 +112,14 @@ describe('readAllRuleSections', () => {
 })
 
 describe('analysisTools', () => {
-  it("reads history in nrf-solution and each submodule, and SonarCloud, and can't change any", () => {
+  it("reads history in nrf-solution and each submodule, and can't change either", () => {
     const tools = analysisTools([frontendPath])
 
     assert.ok(tools.includes('Bash(git show:*)'))
     assert.ok(tools.includes('Bash(git -C frontend show:*)'))
     assert.ok(
       tools.every((tool) =>
-        /^(Read|Grep|Glob)\(\.\/|^Bash\(git (-C frontend )?(show|log|diff|blame|ls-files):|^mcp__sonarqube__(issues|components|projects|measures_component|quality_gate_status)$/.test(
+        /^(Read|Grep|Glob)\(\.\/|^Bash\(git (-C frontend )?(show|log|diff|blame|ls-files):/.test(
           tool
         )
       )

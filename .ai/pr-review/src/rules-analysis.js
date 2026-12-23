@@ -434,18 +434,9 @@ async function ruleChangeDates({ findings, sections, cwd, logger }) {
   )
 }
 
-/** SonarCloud lookups that only read. */
-const SONAR_TOOLS = [
-  'issues',
-  'components',
-  'projects',
-  'measures_component',
-  'quality_gate_status'
-]
-
 /**
- * The tools the analysis may use: reading, seeing the history of
- * nrf-solution and its submodules, and reading SonarCloud.
+ * The tools the analysis may use: reading, and seeing the history of
+ * nrf-solution and its submodules.
  * @param {string[]} submodules - The submodules' paths
  * @returns {string[]} Allowed tool patterns
  */
@@ -459,10 +450,7 @@ export const analysisTools = (submodules) => [
     ['show', 'log', 'diff', 'blame', 'ls-files'].map(
       (command) => `Bash(${git} ${command}:*)`
     )
-  ),
-  // SonarCloud, read only: which rules report on which files, to check what
-  // CI already catches before proposing a lint setting or a rule.
-  ...SONAR_TOOLS.map((tool) => `mcp__sonarqube__${tool}`)
+  )
 ]
 
 /**
