@@ -236,14 +236,9 @@ describe('applying an analysis', () => {
 
   before(() => {
     const dir = tempDir()
-    for (const key of [
-      'lastRulesRunFile',
-      'ruleRenamesFile',
-      'appliedAnalysesDir'
-    ]) {
+    for (const key of ['ruleRenamesFile', 'appliedAnalysesDir']) {
       saved[key] = config[key]
     }
-    config.lastRulesRunFile = join(dir, 'last-rules-run.json')
     config.ruleRenamesFile = join(dir, 'rule-renames.jsonl')
     config.appliedAnalysesDir = join(dir, 'applied-analyses')
   })
@@ -279,7 +274,7 @@ describe('applying an analysis', () => {
     assert.equal(checked.mock.callCount(), 1)
   })
 
-  it('makes the rule changes, then saves the snapshot dated today, the renames, and the report and snapshot beside each other', async () => {
+  it('makes the rule changes, then saves the renames, and the report and the snapshot dated today beside each other', async () => {
     const edit = mock.fn(async () => changes)
     const onStep = () => {}
 
@@ -293,10 +288,6 @@ describe('applying an analysis', () => {
     assert.deepEqual(edit.mock.calls[0].arguments, [
       { analysis: savedAnalysis, onStep }
     ])
-    assert.deepEqual(
-      JSON.parse(await readFile(config.lastRulesRunFile, 'utf8')),
-      { ...snapshot, date: nextDay, targets: changes.targets }
-    )
     assert.deepEqual(await readRecords(config.ruleRenamesFile), [
       { date: nextDay, from: blockerFinding.rule, to: renamedRule }
     ])
@@ -309,12 +300,14 @@ describe('applying an analysis', () => {
       ),
       appliedReport(applied)
     )
-    assert.equal(
-      await readFile(
-        join(config.appliedAnalysesDir, `${savedAnalysis.id}.json`),
-        'utf8'
+    assert.deepEqual(
+      JSON.parse(
+        await readFile(
+          join(config.appliedAnalysesDir, `${savedAnalysis.id}.json`),
+          'utf8'
+        )
       ),
-      await readFile(config.lastRulesRunFile, 'utf8')
+      { ...snapshot, date: nextDay, targets: changes.targets }
     )
   })
 

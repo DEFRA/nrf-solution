@@ -26,13 +26,12 @@ export const config = {
   // are worked out from this and the findings log when needed, never saved,
   // so there's no shared summary file for people's commits to conflict on.
   reviewsFile: join(prReviewDir, 'insights', 'reviews.jsonl'),
-  // What the insights looked like when rule changes were last proposed, so
-  // the next proposals can say what's changed since.
-  lastRulesRunFile: join(prReviewDir, 'insights', 'last-rules-run.json'),
   // Rules moved, renamed, merged or dropped, so saved findings can be mapped
   // to where their rule is now. Append-only, like the logs.
   ruleRenamesFile: join(prReviewDir, 'insights', 'rule-renames.jsonl'),
-  // Each applied analysis's report, committed with the changes it made.
+  // Each applied analysis's report and snapshot of the insights, committed
+  // with the changes it made. The newest snapshot is what the next analysis
+  // compares with, so the bridge's checkout keeps this folder too.
   appliedAnalysesDir: join(prReviewDir, 'insights', 'applied-analyses'),
   // Rule changes are best proposed once at least this many different PRs have
   // been reviewed since the rules were last updated from an analysis: enough

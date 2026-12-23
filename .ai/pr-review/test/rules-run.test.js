@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { summariseInsights } from '../src/insights.js'
 import { collatePatterns } from '../src/patterns.js'
 import {
   prsReviewedSince,
+  readLastRulesRun,
   rulesRunSnapshot,
   rulesRunStatus
 } from '../src/rules-run.js'
 import {
+  analysisId,
   blockerFinding,
   branchRef,
   loggedReview,
@@ -16,8 +20,10 @@ import {
   nextDay,
   otherPrRef,
   reviewDate,
-  rulesUpdate
+  rulesUpdate,
+  staleAnalysisId
 } from './fixtures.js'
+import { useTempDir } from './helpers.js'
 
 const date = reviewDate
 
@@ -123,5 +129,25 @@ describe('rulesRunSnapshot', () => {
       ],
       outcomes
     })
+  })
+})
+
+describe('readLastRulesRun', () => {
+  const tempDir = useTempDir({ prefix: 'rules-run-' })
+
+  it('reads the snapshot beside the newest applied analysis, or none before any', async () => {
+    const dir = join(tempDir(), 'applied-analyses')
+    assert.equal(await readLastRulesRun(dir), null)
+
+    await mkdir(dir)
+    for (const [id, reviews] of [
+      [staleAnalysisId, 15],
+      [analysisId, 33]
+    ]) {
+      await writeFile(join(dir, `${id}.json`), JSON.stringify({ reviews }))
+      await writeFile(join(dir, `${id}.md`), '# Report')
+    }
+
+    assert.deepEqual(await readLastRulesRun(dir), { reviews: 33 })
   })
 })

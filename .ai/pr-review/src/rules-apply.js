@@ -280,13 +280,12 @@ const renamesMade = ({ renames, changes }) => {
 }
 
 /**
- * Records an analysis as applied: saves its snapshot as the last rules run,
- * so the next analysis compares with it and the reminder counts from today,
- * and its renames, so findings citing an old rule count under the new one.
- * Saves its report and snapshot too, beside each other, to commit with the
- * changes: the only copy of an analysis kept (one not applied is easy to run
- * again), and the baseline its changes are measured against, which the next
- * apply overwrites in the last rules run.
+ * Records an analysis as applied: saves its report and snapshot beside each
+ * other, to commit with the changes, and its renames, so findings citing an
+ * old rule count under the new one. The report is the only copy of an
+ * analysis kept (one not applied is easy to run again). The snapshot is the
+ * baseline its changes are measured against, and the newest is what the next
+ * analysis compares with.
  * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, changes: import('./rules-analysis.js').RuleChanges, now?: Date }} applied - The analysis, what applying it changed, and the time now
  * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis, marked applied
  */
@@ -294,7 +293,6 @@ export async function recordApplied({ analysis, changes, now = new Date() }) {
   const date = localDateOf(now)
   // Its targets, for the Insights page to measure the changes against.
   const snapshot = `${JSON.stringify({ ...analysis.snapshot, date, targets: changes.targets }, null, 2)}\n`
-  await writeFile(config.lastRulesRunFile, snapshot)
   await appendRecords({
     file: config.ruleRenamesFile,
     records: renamesMade({ renames: analysis.renames, changes }).map(

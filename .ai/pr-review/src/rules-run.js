@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { config } from './config.js'
 import { readRecords } from './insights.js'
@@ -88,11 +89,19 @@ export function rulesRunStatus({ updates, prsSince, prsPerRun }) {
 }
 
 /**
- * @param {string} file - The last rule update's snapshot file
+ * The snapshot saved beside the newest applied analysis's report. Their IDs
+ * are when they were made, so they sort by time.
+ * @param {string} [dir] - The applied analyses' folder
  * @returns {Promise<RulesRunSnapshot | null>} The snapshot, or null if rules haven't been updated from the insights yet
  */
-export async function readLastRulesRun(file) {
-  return existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : null
+export async function readLastRulesRun(dir = config.appliedAnalysesDir) {
+  const newest = existsSync(dir)
+    ? (await readdir(dir))
+        .filter((name) => name.endsWith('.json'))
+        .sort()
+        .at(-1)
+    : undefined
+  return newest ? JSON.parse(await readFile(join(dir, newest), 'utf8')) : null
 }
 
 /**

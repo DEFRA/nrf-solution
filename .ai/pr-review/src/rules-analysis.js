@@ -54,7 +54,7 @@ const ANALYSIS_SCHEMA = {
  * @property {string} [mainSha] - The commit of main whose rules it read; missing from analyses made before it was saved
  * @property {string} report - The proposals, in markdown
  * @property {ProposedRename[]} renames - The rules its proposals move, rename, merge or drop
- * @property {import('./rules-run.js').RulesRunSnapshot} snapshot - The insights it was made from, saved as the last rules run once it's applied
+ * @property {import('./rules-run.js').RulesRunSnapshot} snapshot - The insights it was made from, saved beside its report once it's applied, for the next analysis to compare with
  * @property {string | null} appliedOn - When its proposals were applied (YYYY-MM-DD), or null if not yet
  * @property {RuleChanges | null} [changes] - What applying it changed, and what it left; null or missing until it's applied
  * @property {string[]} [issues] - What went wrong while it ran, such as tool calls refused or failed, to improve the analysis by; missing from analyses made before it was noted
@@ -360,7 +360,7 @@ async function logsByPullRequest(logger) {
  * @returns {Promise<Insights>} The insights
  */
 async function readInsights({ cwd, submodules, logger, onStep }) {
-  const lastRun = await readLastRulesRun(config.lastRulesRunFile)
+  const lastRun = await readLastRulesRun()
   const { latest: update } = await rulesUpdates()
   const sections = await readAllRuleSections({
     cwd,
