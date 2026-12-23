@@ -275,18 +275,18 @@ const renamesMade = ({ renames, changes }) => {
  * Records an analysis as applied: saves its snapshot as the last rules run,
  * so the next analysis compares with it and the reminder counts from today,
  * and its renames, so findings citing an old rule count under the new one.
- * Saves its report too, the only copy of an analysis kept: one not applied
- * is easy to run again.
+ * Saves its report and snapshot too, beside each other, to commit with the
+ * changes: the only copy of an analysis kept (one not applied is easy to run
+ * again), and the baseline its changes are measured against, which the next
+ * apply overwrites in the last rules run.
  * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, changes: import('./rules-analysis.js').RuleChanges, now?: Date }} applied - The analysis, what applying it changed, and the time now
  * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis, marked applied
  */
 export async function recordApplied({ analysis, changes, now = new Date() }) {
   const date = localDateOf(now)
-  await writeFile(
-    config.lastRulesRunFile,
-    // Its targets, for the Insights page to measure the changes against.
-    `${JSON.stringify({ ...analysis.snapshot, date, targets: changes.targets }, null, 2)}\n`
-  )
+  // Its targets, for the Insights page to measure the changes against.
+  const snapshot = `${JSON.stringify({ ...analysis.snapshot, date, targets: changes.targets }, null, 2)}\n`
+  await writeFile(config.lastRulesRunFile, snapshot)
   await appendRecords({
     file: config.ruleRenamesFile,
     records: renamesMade({ renames: analysis.renames, changes }).map(
@@ -298,6 +298,10 @@ export async function recordApplied({ analysis, changes, now = new Date() }) {
   await writeFile(
     join(config.appliedAnalysesDir, `${applied.id}.md`),
     appliedReport(applied)
+  )
+  await writeFile(
+    join(config.appliedAnalysesDir, `${applied.id}.json`),
+    snapshot
   )
   return applied
 }
@@ -320,9 +324,35 @@ const underHeading = (report) => {
 }
 
 /**
- * An applied analysis as markdown, to commit with the changes it made.
+ * @param {number} durationMs - How long something took
+ * @returns {string} It in whole minutes, at least one, e.g. "13 minutes"
+ */
+const minutesOf = (durationMs) => {
+  const minutes = Math.max(1, Math.round(durationMs / 60_000))
+  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
+}
+
+/**
+ * What got in the analysis's way, as it said and as the bridge saw it, for
+ * whoever reads the report later to judge what it couldn't check.
+ * @param {Pick<import('./rules-analysis.js').RulesAnalysis, 'notes' | 'issues'>} analysis - The analysis
+ * @returns {string[]} Its notes and issues as sections, or none if it has neither
+ */
+const notesAndIssues = ({ notes, issues = [] }) => [
+  ...(notes?.trim()
+    ? ['## Notes from the analysis', '', underHeading(notes.trim()), '']
+    : []),
+  ...(issues.length
+    ? ['## Issues while it ran', '', ...issues.map((issue) => `- ${issue}`), '']
+    : [])
+]
+
+/**
+ * An applied analysis as markdown, to commit with the changes it made. The
+ * Insights trend reads the review count from the "Made" line, so it ends
+ * there.
  * @param {import('./rules-analysis.js').RulesAnalysis} analysis - The analysis, applied
- * @returns {string} Its report, with what applying it changed first
+ * @returns {string} Its report, with what applying it changed first, and what got in its way last
  */
 export function appliedReport(analysis) {
   const { changes } = analysis
@@ -335,6 +365,7 @@ export function appliedReport(analysis) {
     '',
     [
       `- Made ${analysis.generatedAt}, from ${analysis.reviews} PR reviews`,
+      analysis.durationMs && `- Took ${minutesOf(analysis.durationMs)}`,
       analysis.mainSha && `- Read the rules at main ${analysis.mainSha}`,
       `- Applied on ${analysis.appliedOn}`,
       repos.length &&
@@ -355,7 +386,8 @@ export function appliedReport(analysis) {
     '## Analysis recommendations',
     '',
     underHeading(analysis.report),
-    ''
+    '',
+    ...notesAndIssues(analysis)
   ].join('\n')
 }
 

@@ -109,7 +109,10 @@ describe('checkRulesCheckout', () => {
 
 describe('changesOutsideRules', () => {
   it("lists what's uncommitted and untracked, leaving out the rules, the insights logs and submodules", async () => {
-    const git = gitAnswering({ diff: 'diff --git a/x', 'ls-files': 'new.md\n' })
+    const git = gitAnswering({
+      diff: 'diff --git a/x',
+      'ls-files': 'new.md\n'
+    })
 
     assert.equal(
       await changesOutsideRules({ cwd: '.', git }),
@@ -274,7 +277,7 @@ describe('applying an analysis', () => {
     assert.equal(checked.mock.callCount(), 1)
   })
 
-  it('makes the rule changes, then saves the snapshot dated today, the renames and the report with what changed', async () => {
+  it('makes the rule changes, then saves the snapshot dated today, the renames, and the report and snapshot beside each other', async () => {
     const edit = mock.fn(async () => changes)
     const onStep = () => {}
 
@@ -303,6 +306,13 @@ describe('applying an analysis', () => {
         'utf8'
       ),
       appliedReport(applied)
+    )
+    assert.equal(
+      await readFile(
+        join(config.appliedAnalysesDir, `${savedAnalysis.id}.json`),
+        'utf8'
+      ),
+      await readFile(config.lastRulesRunFile, 'utf8')
     )
   })
 
@@ -393,5 +403,45 @@ describe('appliedReport', () => {
         ''
       ].join('\n')
     )
+  })
+
+  it('gives how long it took after the review count, and ends with its notes and the issues while it ran', () => {
+    const report = appliedReport({
+      ...savedAnalysis,
+      appliedOn: nextDay,
+      changes,
+      durationMs: 774_484,
+      notes: "- I couldn't run ESLint\n",
+      issues: ['A Bash call was refused']
+    })
+
+    assert.match(report, /from 15 PR reviews\n- Took 13 minutes\n/)
+    assert.ok(
+      report.endsWith(
+        [
+          '## Notes from the analysis',
+          '',
+          "- I couldn't run ESLint",
+          '',
+          '## Issues while it ran',
+          '',
+          '- A Bash call was refused',
+          ''
+        ].join('\n')
+      )
+    )
+  })
+
+  it('says a run under a minute took one minute, and leaves the line out when the time is unknown', () => {
+    const reportTaking = (durationMs) =>
+      appliedReport({
+        ...savedAnalysis,
+        appliedOn: nextDay,
+        changes,
+        durationMs
+      })
+
+    assert.match(reportTaking(20_000), /\n- Took 1 minute\n/)
+    assert.doesNotMatch(reportTaking(undefined), /- Took/)
   })
 })
