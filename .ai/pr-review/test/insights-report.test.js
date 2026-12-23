@@ -44,6 +44,18 @@ const bothStages = logsOf([
 ])
 
 describe('insightsReport', () => {
+  it('gives each applied analysis on the chart its link and the findings per review before and since it', () => {
+    const report = reportOf({
+      ...bothStages,
+      appliedAnalyses: [{ ...rulesUpdate, day: previousDay, reviews: 9 }]
+    })
+
+    const [applied] = report.trend.appliedAnalyses
+    assert.match(applied.reportUrl, new RegExp(`/${rulesUpdate.id}\\.md$`))
+    assert.equal(applied.before, null)
+    assert.equal(applied.since.reviews, 2)
+  })
+
   it('sums up the findings and reviews at both stages, lists what the page counts of each finding, and adds when the rules are next due an update', () => {
     const report = reportOf(bothStages)
 

@@ -5,7 +5,11 @@ import { readRecords, summariseInsights } from './insights.js'
 import { overlapSummary } from './overlap.js'
 import { isPrReview } from './patterns.js'
 import { currentFindings } from './rule-renames.js'
-import { appliedAnalyses, findingsTrend } from './insights-trend.js'
+import {
+  appliedAnalyses,
+  findingsTrend,
+  updateEffects
+} from './insights-trend.js'
 import { currentRulesRunStatus, prsReviewedSince } from './rules-run.js'
 import { rulesUpdates } from './rules-updates.js'
 import { createUnpulledCounter } from './unpulled.js'
@@ -121,7 +125,10 @@ export function insightsReport({
     byReviewer: reviewerBreakdown(counted),
     ...summariseInsights({ findings: counted.findings, outcomes }),
     items: counted.findings.map(listed),
-    trend: { ...findingsTrend(shown), appliedAnalyses: applied },
+    trend: {
+      ...findingsTrend(shown),
+      appliedAnalyses: updateEffects({ applied, ...shown })
+    },
     rulesRun,
     overlap: overlapSummary(overlaps),
     unpulled

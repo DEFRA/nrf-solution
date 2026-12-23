@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 
+import { config } from './config.js'
 import { isFullReview } from './insights.js'
+import { isAfter } from './insights-filters.js'
 
 /** Past this many days of reviews, findings are counted by week, not by day. */
 const DAILY_SPAN_DAYS = 60
@@ -10,19 +12,29 @@ const DAILY_SPAN_DAYS = 60
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
- * Blockers and suggestions per review in one day or week.
- * @typedef {object} TrendPoint
- * @property {string} date - The day, or the Monday of the week (YYYY-MM-DD)
+ * Blockers and suggestions per review over a stretch of reviews.
+ * @typedef {object} FindingRates
  * @property {number} reviews - Reviews in it
  * @property {number} blockersPerReview - Blockers per review, to 2 places
  * @property {number} suggestionsPerReview - Suggestions per review, to 2 places
  */
 
 /**
- * An analysis whose rule changes were applied.
- * @typedef {object} AppliedAnalysis
- * @property {string} at - When its rule changes merged to main (ISO)
- * @property {number | null} reviews - PR reviews it was made from, or null if its report doesn't say
+ * Blockers and suggestions per review in one day or week: the day, or the
+ * Monday of the week (YYYY-MM-DD), and its rates.
+ * @typedef {FindingRates & { date: string }} TrendPoint
+ */
+
+/**
+ * An analysis whose rule changes merged to main, with how many PR reviews it
+ * was made from, or null if its report doesn't say.
+ * @typedef {import('./rules-updates.js').RulesUpdate & { reviews: number | null }} AppliedAnalysis
+ */
+
+/**
+ * An applied analysis, with the findings per review before its rule changes
+ * merged and since, for the reader to see whether they cut them.
+ * @typedef {AppliedAnalysis & { reportUrl: string, before: FindingRates | null, since: FindingRates | null }} RulesUpdateEffect
  */
 
 /**
@@ -31,7 +43,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * @typedef {object} FindingsTrend
  * @property {'day' | 'week'} bucket - What each point counts
  * @property {TrendPoint[]} points - One per day or week with a review, oldest first
- * @property {AppliedAnalysis[]} appliedAnalyses - Each analysis whose rule changes merged to main since the first point, oldest first
+ * @property {RulesUpdateEffect[]} appliedAnalyses - Each analysis whose rule changes merged to main since the first point, oldest first, with its effect
  */
 
 /**
@@ -53,6 +65,21 @@ const mondayOf = (day) => {
 const rateOf = ({ count, over }) => Math.round((count / over) * 100) / 100
 
 /**
+ * @param {import('./insights.js').InsightLogs} counted - Full reviews' findings, and the full reviews
+ * @returns {FindingRates} Blockers and suggestions per review across them
+ */
+const ratesOf = ({ findings, reviews }) => {
+  const over = reviews.length
+  const ofSeverity = (severity) =>
+    findings.filter((finding) => finding.severity === severity).length
+  return {
+    reviews: over,
+    blockersPerReview: rateOf({ count: ofSeverity('blocker'), over }),
+    suggestionsPerReview: rateOf({ count: ofSeverity('suggestion'), over })
+  }
+}
+
+/**
  * Blockers and suggestions per review in each day with a review, or each
  * week once the reviews span more than DAILY_SPAN_DAYS. Reviews while coding
  * and of PRs count together; follow-up checks don't count, as they only look
@@ -72,19 +99,46 @@ export function findingsTrend({ findings, reviews }) {
   const findingsIn = Map.groupBy(findings.filter(isFullReview), ({ date }) =>
     bucketOf(date)
   )
-  const points = [...reviewsIn.keys()].sort().map((date) => {
-    const over = reviewsIn.get(date).length
-    const found = findingsIn.get(date) ?? []
-    const ofSeverity = (severity) =>
-      found.filter((finding) => finding.severity === severity).length
-    return {
-      date,
-      reviews: over,
-      blockersPerReview: rateOf({ count: ofSeverity('blocker'), over }),
-      suggestionsPerReview: rateOf({ count: ofSeverity('suggestion'), over })
-    }
-  })
+  const points = [...reviewsIn.keys()].sort().map((date) => ({
+    date,
+    ...ratesOf({
+      findings: findingsIn.get(date) ?? [],
+      reviews: reviewsIn.get(date)
+    })
+  }))
   return { bucket, points }
+}
+
+/**
+ * Findings per review before each applied analysis's rule changes merged,
+ * back to the update before it (or the first review shown), and since, up
+ * to the update after it. Counted as the chart counts them.
+ * @param {import('./insights.js').InsightLogs & { applied: AppliedAnalysis[] }} logs - The applied analyses, oldest first, and the findings and reviews shown
+ * @returns {RulesUpdateEffect[]} Each analysis, with a link to its report on main, and its rates before and since; null for a stretch with no reviews
+ */
+export function updateEffects({ applied, findings, reviews }) {
+  /**
+   * @param {{ from: AppliedAnalysis | undefined, to: AppliedAnalysis | undefined }} stretch - The updates it's after and before, if any
+   * @returns {FindingRates | null} Its rates, or null if it has no reviews
+   */
+  const ratesBetween = ({ from, to }) => {
+    const within = (record) =>
+      isAfter({ record, update: from ?? null }) &&
+      !(to && isAfter({ record, update: to }))
+    const counted = reviews.filter(isFullReview).filter(within)
+    return counted.length
+      ? ratesOf({
+          findings: findings.filter(isFullReview).filter(within),
+          reviews: counted
+        })
+      : null
+  }
+  return applied.map((update, index) => ({
+    ...update,
+    reportUrl: `https://github.com/${config.githubOwner}/nrf-solution/blob/main/${relative(config.solutionDir, config.appliedAnalysesDir)}/${update.id}.md`,
+    before: ratesBetween({ from: applied[index - 1], to: update }),
+    since: ratesBetween({ from: update, to: applied[index + 1] })
+  }))
 }
 
 /**
@@ -99,11 +153,11 @@ export async function appliedAnalyses({ dir, merged, since }) {
   return Promise.all(
     merged
       .filter(({ day }) => day >= since)
-      .map(async ({ id, at }) => {
+      .map(async ({ id, at, day }) => {
         const file = join(dir, `${id}.md`)
         const report = existsSync(file) ? await readFile(file, 'utf8') : ''
         const reviews = /^- Made .*, from (\d+) PR reviews$/m.exec(report)?.[1]
-        return { at, reviews: reviews ? Number(reviews) : null }
+        return { id, at, day, reviews: reviews ? Number(reviews) : null }
       })
   )
 }

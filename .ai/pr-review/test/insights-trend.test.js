@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
-import { appliedAnalyses, findingsTrend } from '../src/insights-trend.js'
+import {
+  appliedAnalyses,
+  findingsTrend,
+  updateEffects
+} from '../src/insights-trend.js'
 import { appliedReport } from '../src/rules-apply.js'
 import {
   blockerFinding,
@@ -15,6 +19,7 @@ import {
   nitFinding,
   previousDay,
   reviewDate,
+  rulesUpdate,
   savedAnalysis,
   suggestionFinding
 } from './fixtures.js'
@@ -96,9 +101,18 @@ describe('findingsTrend', () => {
   })
 })
 
+/**
+ * @param {{ id: string, day: string }} merged - Its ID and the day it merged
+ * @returns {import('../src/rules-updates.js').RulesUpdate} A rules update merged at the fixture's time that day
+ */
+const update = ({ id, day }) => ({
+  id,
+  at: rulesUpdate.at.replace(rulesUpdate.day, day),
+  day
+})
+
 describe('appliedAnalyses', () => {
   let dir
-  const update = ({ id, day }) => ({ id, at: `${day}T14:00:00.000Z`, day })
 
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'applied-analyses-'))
@@ -122,8 +136,8 @@ describe('appliedAnalyses', () => {
     assert.deepEqual(
       await appliedAnalyses({ dir, merged, since: reviewDate }),
       [
-        { at: merged[1].at, reviews: 9 },
-        { at: merged[2].at, reviews: null }
+        { ...merged[1], reviews: 9 },
+        { ...merged[2], reviews: null }
       ]
     )
   })
@@ -137,5 +151,46 @@ describe('appliedAnalyses', () => {
       }),
       []
     )
+  })
+})
+
+describe('updateEffects', () => {
+  const applied = ({ id, day }) => ({ ...update({ id, day }), reviews: 9 })
+
+  it('gives findings per review before each update, back to the one before it, and since, up to the one after, with a link to its report on main', () => {
+    const updates = [
+      applied({ id: 'a', day: reviewDate }),
+      applied({ id: 'b', day: nextDay })
+    ]
+    const logs = logsOf([
+      loggedReview({ findings: [blockerFinding], date: previousDay }),
+      loggedReview({ findings: [suggestionFinding], date: nextDay }),
+      loggedReview({ findings: [], date: '2026-12-20' })
+    ])
+
+    const [first, second] = updateEffects({ applied: updates, ...logs })
+
+    assert.equal(
+      first.reportUrl,
+      'https://github.com/DEFRA/nrf-solution/blob/main/.ai/pr-review/insights/applied-analyses/a.md'
+    )
+    assert.deepEqual(
+      [first.before, first.since, second.before, second.since],
+      [
+        { reviews: 1, blockersPerReview: 1, suggestionsPerReview: 0 },
+        { reviews: 1, blockersPerReview: 0, suggestionsPerReview: 1 },
+        { reviews: 1, blockersPerReview: 0, suggestionsPerReview: 1 },
+        { reviews: 1, blockersPerReview: 0, suggestionsPerReview: 0 }
+      ]
+    )
+  })
+
+  it('gives null for a stretch with no reviews', () => {
+    const [only] = updateEffects({
+      applied: [applied({ id: 'a', day: reviewDate })],
+      ...logsOf([loggedReview({ findings: [], date: previousDay })])
+    })
+
+    assert.equal(only.since, null)
   })
 })

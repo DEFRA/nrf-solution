@@ -77,8 +77,7 @@
         padding: 0;
         list-style: none;
       }
-      .legend li,
-      .changes li {
+      .legend li {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -87,18 +86,16 @@
         width: 16px;
         height: 2px;
       }
-      .changes {
-        margin: 12px 0 0;
-        padding: 0;
-        list-style: none;
-      }
-      .changes .number {
-        min-width: 1.5em;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
-      }
-      #trend details {
+      table.updates {
         margin-top: 12px;
+      }
+      .updates th,
+      .updates td {
+        white-space: nowrap;
+      }
+      .updates th:nth-child(-n + 4),
+      .updates td:nth-child(-n + 4) {
+        text-align: left;
       }
       table.trend {
         width: auto;
@@ -201,13 +198,7 @@
         <div class="chart">
           <canvas id="trend-canvas" role="img"></canvas>
         </div>
-        <ol id="trend-changes" class="changes"></ol>
-        <details>
-          <summary>
-            <span class="marker" aria-hidden="true"></span>Show as a table
-          </summary>
-          <table id="trend-table" class="trend"></table>
-        </details>
+        <table id="trend-updates" class="trend updates" hidden></table>
       </div>
     </section>
 
@@ -745,7 +736,7 @@
       const pointLabel = ({ bucket, date }) =>
         bucket === 'week' ? `Week of ${formatDate(date)}` : formatDate(date)
 
-      // Draws a vertical line at each applied analysis, numbered as the list
+      // Draws a vertical line at each applied analysis, numbered as the table
       // under the chart, and a crosshair at the point hovered.
       const ruleLinesPlugin = ({ times, muted }) => ({
         id: 'ruleLines',
@@ -778,41 +769,7 @@
         }
       })
 
-      const trendTable = ({ bucket, points }) => [
-        el({
-          tag: 'caption',
-          className: 'visually-hidden',
-          text: 'Blockers and suggestions per review over time'
-        }),
-        el({
-          tag: 'thead',
-          children: [
-            el({
-              tag: 'tr',
-              children: [
-                bucket === 'week' ? 'Week of' : 'Day',
-                'Reviews',
-                ...SERIES.map(({ label }) => label)
-              ].map((text) => el({ tag: 'th', text, attrs: { scope: 'col' } }))
-            })
-          ]
-        }),
-        el({
-          tag: 'tbody',
-          children: points.map((point) =>
-            el({
-              tag: 'tr',
-              children: [
-                formatDate(point.date),
-                String(point.reviews),
-                ...SERIES.map(({ key }) => point[key].toFixed(2))
-              ].map((text) => el({ tag: 'td', text }))
-            })
-          )
-        })
-      ]
-
-      const showLegendAndChanges = ({ appliedAnalyses }) => {
+      const showLegendAndUpdates = ({ appliedAnalyses }) => {
         document.querySelector('#trend .legend').replaceChildren(
           ...SERIES.map(({ label, color }) =>
             el({
@@ -831,18 +788,76 @@
             })
           )
         )
-        document.getElementById('trend-changes').replaceChildren(
-          ...appliedAnalyses.map(({ at, reviews }, index) =>
+        const updates = document.getElementById('trend-updates')
+        updates.hidden = appliedAnalyses.length === 0
+        updates.replaceChildren(...updatesTable(appliedAnalyses))
+      }
+
+      // A rate before an update and since, e.g. "1.20 → 0.80"; a dash for a
+      // stretch with no reviews.
+      const beforeAndSince = ({ before, since, key }) =>
+        `${before ? before[key].toFixed(2) : '–'} → ${since ? since[key].toFixed(2) : '–'}`
+
+      // Each rules update, numbered as its dashed line on the chart, with a
+      // link to its report and the findings per review before and since.
+      const updatesTable = (appliedAnalyses) => [
+        el({
+          tag: 'caption',
+          className: 'visually-hidden',
+          text: 'Rule updates from applied analyses, with findings per review before and since each'
+        }),
+        el({
+          tag: 'thead',
+          children: [
             el({
-              tag: 'li',
+              tag: 'tr',
               children: [
-                el({ tag: 'span', className: 'number', text: `${index + 1}` }),
-                `${formatDateTime(at)}: rule changes merged to main from an analysis${reviews === null ? '' : ` of ${plural({ count: reviews, noun: 'PR review' })}`}`
+                'Line',
+                'Merged to main',
+                'Report',
+                'Made from',
+                ...SERIES.map(({ label }) => `${label}: before → since`)
+              ].map((text) => el({ tag: 'th', text, attrs: { scope: 'col' } }))
+            })
+          ]
+        }),
+        el({
+          tag: 'tbody',
+          children: appliedAnalyses.map((update, index) =>
+            el({
+              tag: 'tr',
+              children: [
+                el({ tag: 'td', text: String(index + 1) }),
+                el({ tag: 'td', text: formatDateTime(update.at) }),
+                el({
+                  tag: 'td',
+                  children: [
+                    el({
+                      tag: 'a',
+                      text: `Analysis of ${formatDate(update.id.slice(0, 10))}`,
+                      attrs: {
+                        href: update.reportUrl,
+                        target: '_blank',
+                        rel: 'noopener'
+                      }
+                    })
+                  ]
+                }),
+                el({
+                  tag: 'td',
+                  text:
+                    update.reviews === null
+                      ? '–'
+                      : plural({ count: update.reviews, noun: 'PR review' })
+                }),
+                ...SERIES.map(({ key }) =>
+                  el({ tag: 'td', text: beforeAndSince({ ...update, key }) })
+                )
               ]
             })
           )
-        )
-      }
+        })
+      ]
 
       // The chart's axes: time across, ticked at each point, and findings
       // per review up from zero.
@@ -914,18 +929,15 @@
           about.textContent = 'No reviews recorded yet.'
           return
         }
-        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. ${trend.appliedAnalyses.length ? "Each dashed line is when an applied analysis's rule changes merged to main, numbered as listed under the chart." : "No analysis's rule changes have merged to main yet: each one applied from the Improve rules & skills page adds a dashed line once it merges."} Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
-        showLegendAndChanges(trend)
-        document
-          .getElementById('trend-table')
-          .replaceChildren(...trendTable(trend))
+        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. ${trend.appliedAnalyses.length ? "Each dashed line is when an applied analysis's rule changes merged to main, numbered as in the table under the chart, which has the findings per review before and since each." : "No analysis's rule changes have merged to main yet: each one applied from the Improve rules & skills page adds a dashed line once it merges."} Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
+        showLegendAndUpdates(trend)
         const times = trend.points.map(({ date }) =>
           pointTime({ bucket: trend.bucket, date })
         )
         const canvas = document.getElementById('trend-canvas')
         canvas.setAttribute(
           'aria-label',
-          'Line chart of blockers and suggestions per review over time. The table under it has the same figures.'
+          'Line chart of blockers and suggestions per review over time, with a dashed line at each rules update.'
         )
         trendChart = new Chart(canvas, {
           type: 'line',
