@@ -459,7 +459,7 @@ export const analysisTools = (submodules) => [
  * with shell commands, all of which are refused.
  */
 const AUDIT_PROMPT =
-  "/doctor prompt-audit Audit only the instruction files in this checkout, which the team shares. Don't look for user-level ones in ~/.claude, managed ones, or any in parent folders. Find and read files with the Glob, Grep and Read tools; the only shell commands allowed are git show, log, diff, blame and ls-files, run one at a time."
+  "/doctor prompt-audit Audit only the instruction files in this checkout, which the team shares. Don't look for user-level ones in ~/.claude, managed ones, or any in parent folders. Find and read files with the Glob, Grep and Read tools, giving Glob one simple pattern at a time (no braces inside braces, which it rejects); the only shell commands allowed are git show, log, diff, blame and ls-files, run one at a time."
 
 /**
  * Refuses an analysis with no PR reviews to read.

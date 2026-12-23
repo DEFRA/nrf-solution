@@ -11,7 +11,7 @@
   - `rule`: it needs a written rule in `.ai/rules/`, because a tool can't check it.
   - `none`: no general rule or lint setting could prevent it, such as a logic error or an edge case specific to this change. If an existing rule covers its kind of problem, use `rule`, even if this instance is specific.
 - `category`: a short kebab-case label for the kind of problem. Findings from many reviews are grouped by it, so reuse one of these if it fits: {{categories}}. Only make a new one if none fits (for example `test-fixtures`, `jsdoc-types`, `error-logging`, `naming`, `duplication`). The category names the kind of problem, so it should fit the `concern`: `duplication` is repeated code that should be shared (maintainability), not a bug that duplicates data, which is a `logic-error`.
-- `rule`: the rule file and heading that covers it, for example `tests.md > Fixtures`, or null if none does.
+- `rule`: the heading in a rules file (nrf-solution's `.ai/rules/`, or the submodule's own `.ai/rules/`) that covers it, as `<file> > <heading>`, for example `tests.md > Fixtures`, written as it reads in the file. Only a rules file counts: a skill, a lint setting or a doc that covers it isn't a rule, so give null, as you do when nothing covers it.
 - `ruleStatus`:
   - `covered`: an existing rule clearly covers it, so the problem is that it wasn't followed.
   - `unclear`: a rule exists but is too vague or ambiguous to have prevented it.
