@@ -38,7 +38,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
     - Nobody's name or words are logged, only a general summary of the problem.
     - They aren't counted as reviews, or in the chart of findings per review.
     - It waits while GitHub's query points are low, and stops until the next hour if GitHub refuses a request for a rate limit.
-  - **Who catches the blockers** gives each model's reviews, blockers, blockers per review, and how many were fixed or disputed, grouped by model name with its versions under it. The logs keep the exact model ID, such as `claude-opus-5-5`, and the page works the name out from it (`src/by-reviewer.js`). What people caught is given apart: it's only what no agent's review had raised, so isn't comparable.
+  - **Who catches the blockers** gives each model's reviews, blockers, and blockers per review, grouped by model name with its versions under it. The logs keep the exact model ID, such as `claude-opus-5-5`, and the page works the name out from it (`src/by-reviewer.js`). What people caught is given apart: it's only what no agent's review had raised, so isn't comparable.
   - Only production code counts: reviews of nrf-solution (tooling such as this bridge) aren't recorded.
   - The logs only grow, and `.gitattributes` merges them, so commit them now and then.
   - The `review-nrf-code` skill logs its findings there too. See [How findings are counted](#how-findings-are-counted).

@@ -50,8 +50,6 @@ export function familyOf(model) {
  * @property {number} reviews - Full reviews it ran, of PRs and while coding
  * @property {number} blockers - Blockers they raised
  * @property {number | null} blockersPerReview - To 1 place; null with no reviews
- * @property {number} fixed - Blockers the author is known to have fixed
- * @property {number} disputed - Blockers the author disputed
  * @property {boolean} tooFew - Whether it's too few reviews to judge by
  */
 
@@ -62,18 +60,11 @@ export function familyOf(model) {
  */
 
 /**
- * Some findings and reviews, and each finding's latest outcome, by its ID.
- * @typedef {import('./insights.js').InsightLogs & { outcomes: Map<string, import('./insights.js').Outcome> }} ReviewerLogs
- */
-
-/**
- * @param {ReviewerLogs & { name: string }} reviewer - Its name, and its findings and reviews
+ * @param {import('./insights.js').InsightLogs & { name: string }} reviewer - Its name, and its findings and reviews
  * @returns {ReviewerRow} Its row
  */
-function rowOf({ name, findings, reviews, outcomes }) {
+function rowOf({ name, findings, reviews }) {
   const blockers = findings.filter(({ severity }) => severity === 'blocker')
-  const withOutcome = (outcome) =>
-    blockers.filter(({ id }) => outcomes.get(id) === outcome).length
   return {
     name,
     reviews: reviews.length,
@@ -81,17 +72,15 @@ function rowOf({ name, findings, reviews, outcomes }) {
     blockersPerReview: reviews.length
       ? Math.round((blockers.length / reviews.length) * 10) / 10
       : null,
-    fixed: withOutcome('fixed'),
-    disputed: withOutcome('disputed'),
     tooFew: reviews.length < ENOUGH_REVIEWS
   }
 }
 
 /**
- * @param {ReviewerLogs & { nameOf: (model: string | undefined) => string }} logs - Some findings and reviews, and how to name the row their model goes in
- * @returns {Array<ReviewerLogs & { name: string }>} Them split into rows, most reviews first, with any not recorded last
+ * @param {import('./insights.js').InsightLogs & { nameOf: (model: string | undefined) => string }} logs - Some findings and reviews, and how to name the row their model goes in
+ * @returns {Array<import('./insights.js').InsightLogs & { name: string }>} Them split into rows, most reviews first, with any not recorded last
  */
-function splitBy({ findings, reviews, outcomes, nameOf }) {
+function splitBy({ findings, reviews, nameOf }) {
   const name = ({ model }) => nameOf(model)
   const findingsOf = Map.groupBy(findings, name)
   const reviewsOf = Map.groupBy(reviews, name)
@@ -99,8 +88,7 @@ function splitBy({ findings, reviews, outcomes, nameOf }) {
     .map((each) => ({
       name: each,
       findings: findingsOf.get(each) ?? [],
-      reviews: reviewsOf.get(each) ?? [],
-      outcomes
+      reviews: reviewsOf.get(each) ?? []
     }))
     .sort(
       (a, b) =>
@@ -113,18 +101,15 @@ function splitBy({ findings, reviews, outcomes, nameOf }) {
  * Which models' reviews catch the most blockers, and what people caught that
  * they all missed. Follow-up checks aren't counted, as they only look at new
  * commits, nor are reviews from before findings were logged one by one.
- * @param {import('./insights.js').InsightLogs & { outcomes: import('./insights.js').OutcomeRecord[] }} logs - The findings and reviews to count, and every outcome
+ * @param {import('./insights.js').InsightLogs} logs - The findings and reviews to count
  * @returns {ReviewerBreakdown} The breakdown
  */
-export function reviewerBreakdown({ findings, reviews, outcomes }) {
+export function reviewerBreakdown({ findings, reviews }) {
   const counts = (record) =>
     isFullReview(record) && record.source !== 'migrated'
   const rows = splitBy({
     findings: findings.filter(counts),
     reviews: reviews.filter(counts),
-    outcomes: new Map(
-      outcomes.map(({ findingId, outcome }) => [findingId, outcome])
-    ),
     nameOf: familyOf
   })
   const fromPeople = findings.filter(({ source }) => source === 'human')

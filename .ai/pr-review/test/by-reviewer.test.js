@@ -4,15 +4,12 @@ import { describe, it } from 'node:test'
 import { familyOf, reviewerBreakdown } from '../src/by-reviewer.js'
 import {
   blockerFinding,
-  findingId,
   gptModel,
   haikuModel,
   loggedReview,
   logsOf,
   nitFinding,
-  opusModel,
-  prRef,
-  reviewDate
+  opusModel
 } from './fixtures.js'
 
 const olderOpus = 'claude-opus-5-1'
@@ -56,8 +53,7 @@ describe('reviewerBreakdown', () => {
         reviewBy({ model: opusModel, findings: [blockerFinding, nitFinding] }),
         reviewBy({ model: opusModel, findings: [] }),
         reviewBy({ model: olderOpus, findings: [blockerFinding] })
-      ]),
-      outcomes: []
+      ])
     })
 
     assert.equal(models.length, 1)
@@ -67,8 +63,6 @@ describe('reviewerBreakdown', () => {
       reviews: 3,
       blockers: 2,
       blockersPerReview: 0.7,
-      fixed: 0,
-      disputed: 0,
       tooFew: true
     })
     assert.deepEqual(
@@ -85,8 +79,7 @@ describe('reviewerBreakdown', () => {
       ...logsOf([
         reviewBy({ model: opusModel, findings: [] }),
         reviewBy({ model: `${opusModel}[1m]`, findings: [] })
-      ]),
-      outcomes: []
+      ])
     })
 
     assert.deepEqual(
@@ -101,33 +94,13 @@ describe('reviewerBreakdown', () => {
         reviewBy({ findings: [] }),
         reviewBy({ findings: [] }),
         reviewBy({ model: opusModel, findings: [] })
-      ]),
-      outcomes: []
+      ])
     })
 
     assert.deepEqual(
       models.map(({ name }) => name),
       ['Claude Opus', 'Not recorded']
     )
-  })
-
-  it('counts what authors did about blockers by the latest outcome', () => {
-    const logs = reviewBy({
-      model: opusModel,
-      findings: [{ ...blockerFinding, id: findingId }]
-    })
-    const outcomes = ['disputed', 'fixed'].map((outcome) => ({
-      findingId,
-      date: reviewDate,
-      pr: prRef,
-      outcome,
-      status: 'resolved'
-    }))
-
-    const { models } = reviewerBreakdown({ ...logs, outcomes })
-
-    assert.equal(models[0].fixed, 1)
-    assert.equal(models[0].disputed, 0)
   })
 
   it('leaves out follow-up checks, and counts what people raised apart', () => {
@@ -139,8 +112,7 @@ describe('reviewerBreakdown', () => {
           findings: [blockerFinding]
         }),
         reviewBy({ source: 'human', findings: [blockerFinding, nitFinding] })
-      ]),
-      outcomes: []
+      ])
     })
 
     assert.deepEqual(models, [])

@@ -595,9 +595,7 @@
         'Reviewer',
         'Reviews',
         'Blockers',
-        'Blockers per review',
-        'Fixed',
-        'Disputed'
+        'Blockers per review'
       ]
 
       // A model's figures, or those of one of its versions, which are hidden
@@ -625,9 +623,7 @@
             ...[
               row.reviews,
               row.blockers,
-              row.blockersPerReview?.toFixed(1) ?? '–',
-              row.fixed,
-              row.disputed
+              row.blockersPerReview?.toFixed(1) ?? '–'
             ].map((value) => el({ tag: 'td', text: String(value) }))
           ]
         })

@@ -118,7 +118,7 @@ export function insightsReport({
     prs: prsReviewedSince({ reviews: counted.reviews, update: null }),
     codingReviews: counted.reviews.filter(({ stage }) => stage === 'coding')
       .length,
-    byReviewer: reviewerBreakdown({ ...counted, outcomes }),
+    byReviewer: reviewerBreakdown(counted),
     ...summariseInsights({ findings: counted.findings, outcomes }),
     items: counted.findings.map(listed),
     trend: { ...findingsTrend(shown), appliedAnalyses: applied },
