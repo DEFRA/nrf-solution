@@ -17,7 +17,7 @@ Enterprise Data Catalogue (EDC) and the ESDA register.
 > with it, and these must be left alone: the repositories (`nrf-solution`,
 > `nrf-backend`, `nrf-impact-assessor`, …), the databases (`nrf_backend`,
 > `nrf_impact`), the Jira project key (`NRF2-`), and the workbook's own filename
-> (`NRF Data Catalogue_V0.1.xlsx`). Do not blanket-rename — check whether a
+> (`NRF Data Catalogue_V0.3.xlsx`). Do not blanket-rename — check whether a
 > given `NRF` is prose or an identifier.
 
 **The workbook is not in this repository.** It is maintained in SharePoint (`.gitignore` carries `NRF Data Catalogue*.xlsx`). Always download a fresh copy; if you can't reach it, ask the user rather than working from a stale file. Links, version handling and the sheet list: [workbook-location.md](references/workbook-location.md). Read it before opening the workbook.

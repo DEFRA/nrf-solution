@@ -5,7 +5,7 @@ install step, which matters because the file is read from a Downloads folder,
 not from a project with a virtualenv.
 
 ```bash
-python3 .ai/skills/tools/xlsx/read-sheet.py "NRF Data Catalogue_V0.1.xlsx" "Data Dictionary"
+python3 .ai/skills/tools/xlsx/read-sheet.py "NRF Data Catalogue_V0.3.xlsx" "Data Dictionary"
 ```
 
 Output is pipe-separated rows, header first. Import `sheet(path, name)` from it
@@ -26,7 +26,7 @@ are brought up and queried.
 Run `.ai/skills/tools/db/ensure-up.sh` (see [local-postgres](../../references/local-postgres.md)), then:
 
 ```bash
-python3 .ai/skills/tools/data-catalogue/check-drift.py "NRF Data Catalogue_V0.1.xlsx"
+python3 .ai/skills/tools/data-catalogue/check-drift.py "NRF Data Catalogue_V0.3.xlsx"
 ```
 
 Report both directions. A table in the database that nobody catalogued is a

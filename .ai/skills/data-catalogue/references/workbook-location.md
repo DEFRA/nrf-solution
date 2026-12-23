@@ -8,12 +8,12 @@ committed by accident.
 
 | | |
 | --- | --- |
-| Current version | [`NRF Data Catalogue_V0.1.xlsx`](https://defra.sharepoint.com/:x:/r/sites/T_WorkDelivery99/Shared%20files/Nature%20Restoration%20Fund/04%20Architecture%20%26%20Assurance%20docs/Data/NRF%20Data%20Catalogue_V0.1.xlsx) |
+| Current version | [`NRF Data Catalogue_V0.3.xlsx`](https://defra.sharepoint.com/:x:/r/sites/T_WorkDelivery99/Shared%20files/Nature%20Restoration%20Fund/04%20Architecture%20%26%20Assurance%20docs/Data/NRF%20Data%20Catalogue_V0.3.xlsx) |
 | Folder | [`04 Architecture & Assurance docs/Data`](https://defra.sharepoint.com/:f:/r/sites/T_WorkDelivery99/Shared%20files/Nature%20Restoration%20Fund/04%20Architecture%20%26%20Assurance%20docs/Data) |
 
 Requires access to the `T_WorkDelivery99` SharePoint site.
 
-**The version is in the filename**, so the file link breaks when `V0.2` is
+**The version is in the filename**, so the file link breaks when `V0.4` is
 issued. Use the folder link to find the current one, and update the file link
 here when the version changes.
 
