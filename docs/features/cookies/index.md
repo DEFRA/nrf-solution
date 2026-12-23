@@ -38,6 +38,19 @@ calls `clearCookiePreferences(response)` — the stale cookie is unset, so
 consent under the new policy. The same extension injects the banner state into
 every view context (`showCookieBanner`, `cookiePolicy`, `currentUrl`).
 
+## Pages that show no banner
+
+The cookies page shows no asking banner, because it has its own form: the
+extension leaves `showCookieBanner` false for it. A page can also opt out by
+setting `hideCookieBanner` at the top of its template. `layouts/page.njk` then
+renders neither the asking nor the confirmation banner, as it renders no phase
+banner for a page that sets `hidePhaseBanner`.
+
+The [private beta access page](../private-beta/README.md) opts out, because the
+banner's links lead to pages the private beta gate protects. A user is first
+asked about cookies on the page they reach after entering an invited email
+address.
+
 ## `analyticsEnabled` — the admin opt-out
 
 `context.js` sets `analyticsEnabled` to `false` for a request when either:

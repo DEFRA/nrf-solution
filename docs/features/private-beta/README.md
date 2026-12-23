@@ -8,7 +8,7 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 
 | Step | Where | What happens |
 | --- | --- | --- |
-| The access page | `signup/` | The POST validates the address, then asks the backend `POST /private-beta-users/check` (`isInvitedToPrivateBeta` in `common/services/nrf-backend.js`). The address goes in the request body, so it stays out of access logs, and is matched whatever its case. |
+| The access page | `signup/` | The POST validates the address, then asks the backend `POST /private-beta-users/check` (`isInvitedToPrivateBeta` in `common/services/nrf-backend.js`). The address goes in the request body, so it stays out of access logs, and is matched whatever its case. The page shows no cookie banner, because the banner's links lead to pages the gate protects, so a user is first asked about cookies on the page they are sent to after entering the address. |
 | Invited | `signup/controller-post.js`, `helpers/private-beta-access/access-grant/` | The address is stored under a new random id in Redis (cache segment `private-beta-access`) and the id becomes the cookie `private-beta-access` (HttpOnly, SameSite=Lax). The user is sent to the page they were sent to the access page from, or to the start page. |
 | Not invited | `signup/controller-post.js` | The page shows the "not in beta" error with the address as typed, and the warning `Private beta access refused` is logged. No part of the address is written to any log. |
 | The limit on refused attempts | `helpers/private-beta-rate-limit/` | Before the invite list is read, the submit is counted in Redis against the caller's IP address, and an invited email address is given its point back. Over the limit, the submit is answered with a 429 and the error page. See [Refused attempt limit](#refused-attempt-limit). |
@@ -28,6 +28,7 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 - Static assets (`/public/*`) and `/favicon.ico`.
 - `/health` and `/version`.
 - The sign-in endpoints: `/auth/sign-in`, `/auth/sign-out`, `/auth/change-organisation`, `/login/return` and `/login/signed-out`. They must keep working when access runs out during a sign-in.
+- The cookie banner's submit, `POST /cookies`. It changes only the browser's own cookie; the page it sends the browser back to is gated like any other.
 - `/admin/tile-cache`, a service call with its own API key.
 
 The list is in `skipped-paths.js` beside the gate.
