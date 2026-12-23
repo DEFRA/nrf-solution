@@ -123,7 +123,6 @@ Only after the user confirms everything is complete:
 3. **Post the PR URLs** in output.
 
 4. **Update the shared docs, not agent memory.** Before finishing, check whether this build surfaced anything a future build (or a human) would need that isn't already written down: a gotcha, a recurring ticket ambiguity, a convention, a workaround. Put each item in its canonical home and keep edits short:
-   - Coding or testing standards → the relevant file in `.ai/rules/`.
    - How to build a page, or how a skill's steps behave in practice → the relevant `.ai/skills/*/SKILL.md` (or `journey-page/conventions.md`).
    - PR, commit or cross-repo process → [docs/contributing.md](../../docs/contributing.md); journey-test practice → [docs/journey-testing.md](../../docs/journey-testing.md).
    - Behaviour of a feature (flows, logic, decisions) → `docs/features/` (add a link in its `README.md` if you create a page).
@@ -133,7 +132,6 @@ Only after the user confirms everything is complete:
 
 ## Rules
 
-- **Never skip a stage gate.** Always wait for explicit user approval.
 - **The Jira ticket is the source of truth** until Stage 7 — do not post to Jira early.
 - **Do not modify submodule pointers** in the meta-repo commit unless the user asks.
 - **One PR branch per submodule**, named as in "Branch name", consistently across both.

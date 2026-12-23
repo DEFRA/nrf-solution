@@ -17,7 +17,7 @@ Common cases:
 
 ## Changing an API contract
 
-When a PR changes an endpoint's response shape, status codes, parameters or headers (e.g. a backend route), find **every** caller across all submodules, not just the feature the change was made for: `grep` the endpoint path in `frontend/`, `admin-frontend/`, `journey-tests/` and `impact-assessor/`, and check test mocks (MSW handlers, fixtures) that encode the old shape.
+`index.md > Every change` sets the principle: finish a change everywhere it reaches. For an endpoint, that means when a PR changes its response shape, status codes, parameters or headers (e.g. a backend route), find **every** caller across all submodules: `grep` the endpoint path in `frontend/`, `admin-frontend/`, `journey-tests/` and `impact-assessor/`, and check test mocks (MSW handlers, fixtures) that encode the old shape.
 
 - For each caller that breaks or silently changes behaviour, either raise a companion PR (with `Depends-On` lines) or state in the PR description why it's safe (e.g. the feature isn't user facing yet).
 - A caller that keeps working by accident (e.g. a check that can no longer be true) still needs updating — dead branches and mocks of the old contract hide regressions.
@@ -26,7 +26,7 @@ When a PR changes an endpoint's response shape, status codes, parameters or head
 
 ## Commits and PR titles
 
-Use `<JIRA-KEY> - <short description>` for both, e.g. `NRF2-1186 - Enter NRL reference page`. The pre-commit hooks in the frontend and journey-tests repos run lint and tests (the frontend commit takes a while); never skip them. If a hook fails, fix the cause and make a new commit.
+Use `<JIRA-KEY> - <short description>` for both, e.g. `NRF2-1186 - Enter NRL reference page`. The pre-commit hooks in frontend, backend and admin-frontend run the format check, lint and tests (so a commit takes a while), and in journey-tests the format check and lint; never skip them. If a hook fails, fix the cause and make a new commit.
 
 ## PR descriptions
 

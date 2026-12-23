@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-// Lists string literals in test files that a fixture under
-// src/test-utils/fixtures/ already holds, so the test can import the fixture
-// instead of retyping its value.
+// Lists what the changed test lines repeat that should be shared: a string
+// literal a fixture under src/test-utils/fixtures/ already holds, one another
+// test file also types, one typed 3 or more times in the same file, and a
+// helper or vi.mock factory another test file already has.
 //
 // Usage: node .ai/skills/tools/check-fixture-literals.mjs <repo-dir> [--all-lines] [test files...]
-// With no files, checks the *.test.js files changed against origin/main,
-// including uncommitted and untracked ones. Only the lines the branch added or
-// changed are checked, unless --all-lines is given. Exits 1 when it finds any.
+// With no files, checks the test files changed against origin/main, including
+// uncommitted and untracked ones: *.test.js, and for journey-tests, the
+// JavaScript under test/. Only the lines the branch added or changed are
+// checked, unless --all-lines is given. Exits 1 when it finds any.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
 const [repoDir, ...rest] = process.argv.slice(2)
 const allLines = rest.includes('--all-lines')
@@ -21,20 +23,50 @@ if (!repoDir) {
 }
 
 const fixturesDir = join(repoDir, 'src/test-utils/fixtures')
+const testUtilsDir = join(repoDir, 'src/test-utils')
 const literalPattern = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g
+const functionPattern =
+  /^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>/
+const mockPattern =
+  /^\s*vi\.mock\(\s*(?:import\(\s*)?(['"])([^'"]+)\1\s*\)?\s*,/
+// A test's or suite's title, which names it rather than holding data, even
+// when Prettier puts it on the line after the call. An it.each table's title
+// follows its rows: ...])('returns 400 when %s'. Not regex.test('value').
+const titlePattern =
+  /((?:(?<!\.)\b(?:it|test|describe)(?:\.\w+)*|\])\)?\(\s*)(['"])(?:(?!\2)[^\\\n]|\\.)*\2/g
+// Quotes inside a template literal ('${heading}') aren't string literals.
+const templatePattern = /`(?:[^`\\]|\\.)*`/g
+/** How many other files to name before saying how many more. */
+const FILES_NAMED = 3
+/** A literal this many times in one file should be a const or a fixture. */
+const REPEATS_IN_FILE = 3
 
 // Plain lowercase words ('yes', 'employee', 'draw') are option values used
-// everywhere, not fixture data, so they are not reported.
-const isReportable = (value) => value.length >= 3 && !/^[a-z]+$/.test(value)
-
-const isTestCode = (file) =>
-  file.endsWith('.test.js') || file.includes('/test-utils/')
+// everywhere, not fixture data, and paths ('/quote/email') are routes a test
+// asserts as written, so neither is reported.
+const isReportable = (value) =>
+  value.length >= 3 && !/^[a-z]+$/.test(value) && !value.startsWith('/')
 
 const listFiles = (dir) =>
   readdirSync(dir).flatMap((name) => {
+    if (name === 'node_modules' || name.startsWith('.')) return []
     const path = join(dir, name)
     return statSync(path).isDirectory() ? listFiles(path) : [path]
   })
+
+/**
+ * @param {string} file - A path in the repo
+ * @returns {boolean} Whether it's a test file: a *.test.js file, or JavaScript under a top-level test/ folder, as journey-tests has
+ */
+const isTestFile = (file) => {
+  const path = relative(repoDir, file)
+  return (
+    path.endsWith('.test.js') ||
+    (path.startsWith('test/') && path.endsWith('.js'))
+  )
+}
+
+const isTestCode = (file) => isTestFile(file) || file.includes('/test-utils/')
 
 const git = (...args) =>
   execFileSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' })
@@ -49,30 +81,56 @@ const changedTestFiles = () =>
       ...git('ls-files', '--others', '--exclude-standard')
     ])
   ]
-    .filter((file) => file.endsWith('.test.js'))
     .map((file) => join(repoDir, file))
-    .filter(existsSync)
+    .filter((file) => isTestFile(file) && existsSync(file))
 
 /**
- * @returns {Map<string, string>} each reportable literal and the fixture export that holds it
+ * @param {string} text - Code
+ * @returns {string} The code without test titles or template literals' contents, keeping its line breaks so line numbers still match
+ */
+const withoutTitlesOrTemplates = (text) =>
+  text
+    .replace(templatePattern, (template) => template.replace(/[^\n`]/g, ''))
+    .replace(titlePattern, '$1')
+
+/**
+ * @param {string} file - A file
+ * @returns {string[]} Its lines, without test titles or template literals' contents
+ */
+const linesOf = (file) =>
+  withoutTitlesOrTemplates(readFileSync(file, 'utf8')).split('\n')
+
+/**
+ * @param {string} line - A line of code, without titles or templates
+ * @returns {string[]} The string literals in it
+ */
+const literalsIn = (line) =>
+  [...line.matchAll(literalPattern)].map(
+    ([, single, double]) => single ?? double
+  )
+
+/**
+ * @param {string} line - A line of code
+ * @returns {boolean} Whether to leave its literals alone: an import, including the last line of one over several lines, or a vi.mock's module
+ */
+const skipsLiterals = (line) =>
+  /^\s*(import\b|vi\.mock\()|\bfrom\s+['"]|\bimport\(\s*['"]/.test(line)
+
+/**
+ * @returns {Map<string, string>} Each reportable literal a fixture holds, and the fixture export that holds it
  */
 const collectFixtureLiterals = () => {
   const literals = new Map()
-  if (!existsSync(fixturesDir)) {
-    return literals
-  }
+  if (!existsSync(fixturesDir)) return literals
   for (const file of listFiles(fixturesDir).filter((f) => f.endsWith('.js'))) {
     let exportName = relative(repoDir, file)
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
+    for (const line of linesOf(file)) {
       const exported = line.match(/^export const (\w+)/)
       if (exported) {
         exportName = `${exported[1]} (${relative(repoDir, file)})`
       }
-      if (/^\s*import\b/.test(line)) {
-        continue
-      }
-      for (const [, single, double] of line.matchAll(literalPattern)) {
-        const value = single ?? double
+      if (/^\s*import\b/.test(line)) continue
+      for (const value of literalsIn(line)) {
         if (isReportable(value) && !literals.has(value)) {
           literals.set(value, exportName)
         }
@@ -85,37 +143,122 @@ const collectFixtureLiterals = () => {
 /**
  * Literals the application code itself uses (an HTTP method, a planning type
  * option, a GeoJSON type) are contracts a test may assert as literals, so
- * they are not reported even when a fixture holds them too.
- * @returns {Set<string>}
+ * they are not reported.
+ * @returns {Set<string>} Every literal in the source
  */
 const collectSourceLiterals = () => {
   const literals = new Set()
   const srcDir = join(repoDir, 'src')
-  if (!existsSync(srcDir)) {
-    return literals
-  }
+  if (!existsSync(srcDir)) return literals
   for (const file of listFiles(srcDir)) {
-    if (!file.endsWith('.js') || isTestCode(file)) {
-      continue
-    }
-    for (const [, single, double] of readFileSync(file, 'utf8').matchAll(
-      literalPattern
-    )) {
-      literals.add(single ?? double)
+    if (!file.endsWith('.js') || isTestCode(file)) continue
+    for (const value of literalsIn(linesOf(file).join('\n'))) {
+      literals.add(value)
     }
   }
   return literals
 }
 
-const sourceLiterals = collectSourceLiterals()
 /**
- * @param {string} file
- * @returns {Set<number> | null} the 1-based line numbers the branch added or changed, or null for every line
+ * @param {string} line - A line of code
+ * @returns {string | undefined} The name of the top-level function it declares, if it declares one
+ */
+const functionDeclaredBy = (line) => {
+  const match = line.match(functionPattern)
+  return match ? (match[1] ?? match[2]) : undefined
+}
+
+/**
+ * @param {{ lines: string[], index: number }} at - A file's lines, and the line a call starts on
+ * @returns {string} The call, up to the line its brackets close on
+ */
+const callFrom = ({ lines, index }) => {
+  let depth = 0
+  let end = index
+  for (; end < lines.length; end++) {
+    depth +=
+      (lines[end].match(/\(/g) ?? []).length -
+      (lines[end].match(/\)/g) ?? []).length
+    if (depth <= 0) break
+  }
+  return lines.slice(index, end + 1).join('\n')
+}
+
+/**
+ * A factory that loads a shared one from test-utils follows the rule, so it
+ * isn't counted as a copy.
+ * @param {{ lines: string[], index: number, file: string }} at - A file's lines, the line to look at, and the file
+ * @returns {string | undefined} The module a vi.mock with its own factory on that line mocks, resolved to its path if relative
+ */
+const moduleMockedAt = ({ lines, index, file }) => {
+  const specifier = lines[index].match(mockPattern)?.[2]
+  if (!specifier || callFrom({ lines, index }).includes('test-utils/')) {
+    return undefined
+  }
+  return specifier.startsWith('.')
+    ? relative(repoDir, resolve(dirname(file), specifier))
+    : specifier
+}
+
+/**
+ * @typedef {Map<string, Set<string>>} FilesHaving - For each literal, helper name or mocked module, the files that have it
+ */
+
+/**
+ * @param {{ map: FilesHaving, key: string, file: string }} found - The map, what was found, and the file it's in
+ */
+const add = ({ map, key, file }) => {
+  if (!map.has(key)) map.set(key, new Set())
+  map.get(key).add(relative(repoDir, file))
+}
+
+/**
+ * Records what one test file holds that another may repeat.
+ * @param {{ file: string, sourceLiterals: Set<string>, found: { literalFiles: FilesHaving, functionFiles: FilesHaving, mockFiles: FilesHaving } }} test - The file, literals the source uses (not recorded), and where to record
+ */
+const recordTestFile = ({ file, sourceLiterals, found }) => {
+  const inTestUtils = file.startsWith(testUtilsDir)
+  const lines = linesOf(file)
+  lines.forEach((line, index) => {
+    const name = functionDeclaredBy(line)
+    if (name && (!inTestUtils || line.startsWith('export'))) {
+      add({ map: found.functionFiles, key: name, file })
+    }
+    const mocked = !inTestUtils && moduleMockedAt({ lines, index, file })
+    if (mocked) add({ map: found.mockFiles, key: mocked, file })
+    if (inTestUtils || skipsLiterals(line)) return
+    for (const value of literalsIn(line)) {
+      if (isReportable(value) && !sourceLiterals.has(value)) {
+        add({ map: found.literalFiles, key: value, file })
+      }
+    }
+  })
+}
+
+/**
+ * What every test file in the repo holds that another may repeat.
+ * @param {Set<string>} sourceLiterals - Literals the source uses, which aren't recorded
+ * @returns {{ literalFiles: FilesHaving, functionFiles: FilesHaving, mockFiles: FilesHaving }} The files that have each literal, helper name and mocked module
+ */
+const collectTestFiles = (sourceLiterals) => {
+  const found = {
+    literalFiles: new Map(),
+    functionFiles: new Map(),
+    mockFiles: new Map()
+  }
+  const testCode = listFiles(repoDir).filter(
+    (file) => isTestCode(file) && file.endsWith('.js')
+  )
+  for (const file of testCode) recordTestFile({ file, sourceLiterals, found })
+  return found
+}
+
+/**
+ * @param {string} file - A test file
+ * @returns {Set<number> | null} The 1-based line numbers the branch added or changed, or null for every line
  */
 const changedLineNumbers = (file) => {
-  if (allLines) {
-    return null
-  }
+  if (allLines) return null
   const path = relative(repoDir, file)
   if (git('ls-files', '--others', '--exclude-standard', '--', path).length) {
     return null
@@ -127,41 +270,126 @@ const changedLineNumbers = (file) => {
     if (match) {
       const start = Number(match[1])
       const count = match[2] === undefined ? 1 : Number(match[2])
-      for (let line = start; line < start + count; line++) {
-        lines.add(line)
-      }
+      for (let line = start; line < start + count; line++) lines.add(line)
     }
   }
   return lines
 }
 
+/**
+ * @param {{ files: Set<string> | undefined, path: string }} found - The files that have something, and the file being checked
+ * @returns {string[]} The other files that have it
+ */
+const othersThan = ({ files, path }) =>
+  [...(files ?? [])].filter((other) => other !== path)
+
+/**
+ * @param {string[]} files - Other files
+ * @returns {string} The first few, and how many more
+ */
+const named = (files) =>
+  files.length > FILES_NAMED
+    ? `${files.slice(0, FILES_NAMED).join(', ')} and ${files.length - FILES_NAMED} more`
+    : files.join(', ')
+
+const sourceLiterals = collectSourceLiterals()
 const fixtureLiterals = new Map(
   [...collectFixtureLiterals()].filter(([value]) => !sourceLiterals.has(value))
 )
+const { literalFiles, functionFiles, mockFiles } =
+  collectTestFiles(sourceLiterals)
+
+/**
+ * @param {{ value: string, path: string, counts: Map<string, number>, where: string }} literal - A literal on a changed line, the file it's in, how often each literal appears in that file, and where it is
+ * @returns {string[]} What's wrong with it, if anything
+ */
+const literalFindings = ({ value, path, counts, where }) => {
+  if (fixtureLiterals.has(value)) {
+    return [`${where}: '${value}' is held by ${fixtureLiterals.get(value)}`]
+  }
+  if (!isReportable(value) || sourceLiterals.has(value)) return []
+  const others = othersThan({ files: literalFiles.get(value), path })
+  if (others.length) {
+    return [`${where}: '${value}' is also typed in ${named(others)}`]
+  }
+  if (counts.get(value) >= REPEATS_IN_FILE) {
+    return [
+      `${where}: '${value}' is typed ${counts.get(value)} times in this file`
+    ]
+  }
+  return []
+}
+
+/**
+ * @param {{ lines: string[], index: number, file: string, path: string, where: string }} at - The file's lines, the changed line's index, the file, its path in the repo, and where the line is
+ * @returns {string[]} A helper or vi.mock factory on it that another test file already has
+ */
+const sharedCodeFindings = ({ lines, index, file, path, where }) => {
+  const name = functionDeclaredBy(lines[index])
+  const helpers = name
+    ? othersThan({ files: functionFiles.get(name), path })
+    : []
+  const mocked = moduleMockedAt({ lines, index, file })
+  const mocks = mocked ? othersThan({ files: mockFiles.get(mocked), path }) : []
+  return [
+    ...(helpers.length
+      ? [`${where}: helper ${name} is also declared in ${named(helpers)}`]
+      : []),
+    ...(mocks.length
+      ? [`${where}: vi.mock('${mocked}') factory is also in ${named(mocks)}`]
+      : [])
+  ]
+}
+
+/**
+ * @param {string} file - A test file to check
+ * @returns {string[]} What its changed lines repeat
+ */
+/**
+ * @param {string[]} lines - A file's lines
+ * @returns {Map<string, number>} How many times each literal is typed in it, leaving out imports and mocked modules
+ */
+const countLiterals = (lines) => {
+  const counts = new Map()
+  for (const line of lines.filter((each) => !skipsLiterals(each))) {
+    for (const value of literalsIn(line)) {
+      counts.set(value, (counts.get(value) ?? 0) + 1)
+    }
+  }
+  return counts
+}
+
+const findingsIn = (file) => {
+  const path = relative(repoDir, file)
+  const checkedLines = changedLineNumbers(file)
+  const lines = linesOf(file)
+  const counts = countLiterals(lines)
+  const reported = new Set()
+  return lines.flatMap((line, index) => {
+    if (checkedLines && !checkedLines.has(index + 1)) return []
+    const where = `${path}:${index + 1}`
+    const literals = skipsLiterals(line)
+      ? []
+      : literalsIn(line)
+          .filter((value) => !reported.has(value))
+          .flatMap((value) => {
+            reported.add(value)
+            return literalFindings({ value, path, counts, where })
+          })
+    return [
+      ...literals,
+      ...sharedCodeFindings({ lines, index, file, path, where })
+    ]
+  })
+}
+
 const testFiles = givenFiles.length
   ? givenFiles.map((file) => join(repoDir, file))
   : changedTestFiles()
-
-const findings = testFiles.flatMap((file) => {
-  const checkedLines = changedLineNumbers(file)
-  return readFileSync(file, 'utf8')
-    .split('\n')
-    .flatMap((line, index) =>
-      (checkedLines && !checkedLines.has(index + 1)) ||
-      /^\s*(import\b|vi\.mock\()/.test(line)
-        ? []
-        : [...line.matchAll(literalPattern)]
-            .map(([, single, double]) => single ?? double)
-            .filter((value) => fixtureLiterals.has(value))
-            .map(
-              (value) =>
-                `${relative(repoDir, file)}:${index + 1}: '${value}' is held by ${fixtureLiterals.get(value)}`
-            )
-    )
-})
+const findings = testFiles.flatMap(findingsIn)
 
 if (findings.length) {
   console.log(findings.join('\n'))
   process.exit(1)
 }
-console.log(`No fixture literals retyped in ${testFiles.length} test file(s).`)
+console.log(`Nothing repeated in ${testFiles.length} test file(s).`)

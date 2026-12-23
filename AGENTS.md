@@ -5,21 +5,19 @@ Guidance for AI coding agents working in this meta-repo. Keep this file **distil
 ## Always
 
 - Before making code changes, read [.ai/rules/index.md](./.ai/rules/index.md) for coding standards.
-- Before committing, re-check every changed file against the Checklist at the top of `.ai/rules/javascript.md` and `.ai/rules/tests.md`, and run `npm run lint` and `node .ai/skills/tools/check-fixture-literals.mjs <repo-dir>`.
+- Before committing, run `npm run format`, `npm run lint` and `node .ai/skills/tools/check-fixture-literals.mjs <repo-dir>` in the repo you changed.
 - After changing anything under `.ai/skills/`, run `node .ai/skills/tools/check-skill-links.mjs`.
-- Before reporting code work as done, run the `review-nrf-code` skill (`.ai/skills/review-nrf-code/SKILL.md`) in a fresh subagent, passing the repo and branch, never inline in the session that wrote the code. It reviews every file changed on the branch, including uncommitted work carried over from earlier.
-- Before working on an area (reading, reviewing, editing, or debugging), scan the available skills and load any whose trigger matches — skills only auto-load when a user types `/name`, so it's on you to pick them up. This applies to reviews too, not just edits.
+- Before reporting code work as done, run the `review-nrf-code` skill on the repo and branch. It runs in a fresh context and reviews every file changed on the branch, committed or not.
+- Load any skill whose trigger matches the area you're reading, reviewing or changing.
 - Run `nvm use` before any npm/node commands (Node >=24). There is no `.nvmrc` at the meta-repo root — each npm submodule has its own, so run it inside the submodule you are working in.
-- **Never read `.env*`, `compose.override.yml`, or secrets files.** Secrets are managed outside version control; read config via `convict` or environment variables at runtime.
+- Never read `.env*`, `compose.override.yml` or secrets files; read config through `convict` or environment variables at runtime.
 - When writing any Mermaid diagram, use GitHub-safe syntax: double-quote every node label (`id["text"]`, `id{"text"}`, `id(["text"])`), and never use reserved words as node ids (`call`, `end`, `start`, `graph`, `subgraph`, `click`, `style`, `class`, `default`). Validate with `mermaid.parse` before committing, since GitHub fails the whole block silently.
 
 - Windows: if `.claude/skills` or `.claude/agents` is a small text file instead of a folder (symlinks disabled), run `powershell -File .claude/setup-windows-links.ps1`, then `/reload-skills`.
 
 ## Global Behavior Guidelines
-- Be direct and concise: no greetings, filler, or post-text summaries. Show results immediately, keep responses to the length the task needs, and don't repeat points already made.
-- Internal reasoning inside <think> tags must be restricted to a single short sentence.
-- Alternative options are welcome, but you must limit them to a single sentence or bullet point. Do not write alternative code blocks or lengthy comparisons unless explicitly asked.
-- Provide only ONE definitive code solution block.
+- Be direct and concise: no greetings or filler; keep responses to the length the task needs.
+- Implement one approach. If there's a real alternative worth knowing about, mention it in a sentence; write alternative implementations or comparisons only when asked.
 
 ## Repo layout
 
@@ -52,7 +50,7 @@ Meta-repo. Service code lives in git submodules — each is an independent repo 
 
 ## Submodule pointers
 
-When raising a PR on `nrf-solution`, **do not commit submodule pointer updates alongside feature changes**. Submodule pointers (the SHA recorded for each submodule) are updated separately once the submodule PRs are merged into their `main` branches. Mixing pointer bumps into a feature PR creates confusing diffs and makes it hard to review the actual changes.
+When raising a PR on `nrf-solution`, don't commit submodule pointer updates with feature changes; they're bumped separately once the submodule PRs merge, so the feature diff stays readable.
 
 ## Cross-repo PR dependencies & PR descriptions
 
@@ -60,7 +58,7 @@ Before running `gh pr create`, `gh pr edit` or `gh stack`, load the `manage-pull
 
 ## Symlinks
 
-**Always create symlinks with relative paths** — never absolute. Absolute symlinks break for every other developer and in CI. Use `ln -s ../relative/path target` and verify with `ls -la`.
+Create symlinks with relative paths (`ln -s ../relative/path target`); absolute ones break for everyone else and in CI.
 
 ## Local dev
 
@@ -95,15 +93,13 @@ Entry point: `src/index.js` → `src/server/server.js` creates the Hapi server. 
 
 Entry point: `src/index.js` → `src/common/helpers/start-server.js` → `src/server.js` (`createServer()`).
 
-Plugins registered in order: `requestLogger` → `requestTracing` → `secureContext` → `pulse` → `router`.
-
 **Configuration:** `convict` (`src/config.js`) with environment-based values and strict validation.
 
 **Routes:** Defined in `src/routes/`, registered via `src/plugins/router.js`. Each file exports an array of route configs.
 
 **Proxy:** All outbound HTTP uses a forward proxy. `src/common/helpers/proxy/setup-proxy.js` configures a global `undici` ProxyAgent so `fetch()` is automatically proxy-aware.
 
-**Testing:** Vitest (`vitest.config.js`). `mockReset: true` is set globally — do not add `vi.clearAllMocks()` or `vi.resetAllMocks()` to individual test files. Set mock return values in `beforeEach`.
+**Testing:** Vitest (`vitest.config.js`). Set mock return values in `beforeEach`.
 
 **Error handling:** Use `@hapi/boom` for HTTP errors (`Boom.notFound()`, etc.).
 
