@@ -1,33 +1,38 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { config } from './config.js'
 import { run } from './run.js'
 
 /**
- * A submodule applying can change: its lint settings, the code they flag, and
- * any rules of its own.
+ * A repo applying can change, a submodule or one beside the checkout: its lint
+ * settings, the code they flag, and its own rules and docs.
  * @typedef {object} ApplyRepo
- * @property {string} path - Its folder in the checkout, e.g. frontend
+ * @property {string} path - Its folder from the checkout, e.g. frontend, or ../nrf-library for a repo beside it
  * @property {string[]} lint - The lint and format commands it may run there, as --allowedTools takes them
  */
 
 /**
- * A submodule applying couldn't switch to the latest main, so leaves alone.
+ * A repo applying couldn't switch to the latest main, so leaves alone.
  * @typedef {object} SkippedRepo
- * @property {string} path - Its folder in the checkout, e.g. frontend
+ * @property {string} path - Its folder from the checkout, e.g. frontend, or ../nrf-library
  * @property {string} reason - Why it couldn't be switched
  */
 
 /**
- * Switches each submodule in the checkout to the latest main, so lint and
- * rule changes start from it and go in a PR of their own. A submodule with
- * uncommitted changes, or whose main can't fast-forward, is left as it is.
- * @param {{ cwd?: string, git?: typeof run }} [checkout] - The checkout, and how to run git
- * @returns {Promise<{ clean: ApplyRepo[], skipped: SkippedRepo[] }>} The submodules now on the latest main, which applying may change, and those it couldn't switch
+ * Switches each submodule in the checkout, and each of the team's other repos
+ * cloned beside it, to the latest main, so lint and rule changes start from it
+ * and go in a PR of their own. A repo with uncommitted changes, or whose main
+ * can't fast-forward, is left as it is.
+ * @param {{ cwd?: string, git?: typeof run, siblings?: string[] }} [checkout] - The checkout, how to run git, and the other repos to look for beside it
+ * @returns {Promise<{ clean: ApplyRepo[], skipped: SkippedRepo[] }>} The repos now on the latest main, which applying may change, and those it couldn't switch
  */
-export async function applyRepos({ cwd = config.solutionDir, git = run } = {}) {
+export async function applyRepos({
+  cwd = config.solutionDir,
+  git = run,
+  siblings = config.siblingRepos
+} = {}) {
   const listed = await git({
     command: 'git',
     args: [
@@ -39,10 +44,15 @@ export async function applyRepos({ cwd = config.solutionDir, git = run } = {}) {
     ],
     cwd
   })
-  const paths = listed
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => line.split(' ')[1])
+  const paths = [
+    ...listed
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.split(' ')[1]),
+    ...siblings
+      .map((name) => join('..', name))
+      .filter((path) => existsSync(join(cwd, path, '.git')))
+  ]
   const results = await Promise.all(
     paths.map(async (path) => ({
       path,
@@ -126,16 +136,17 @@ async function lintCommandsOf({ path, cwd }) {
 
 /**
  * The tools applying may use in the repos it may change: editing anything
- * in them, and running their lint.
- * @param {ApplyRepo[]} repos - The repos it may change
+ * in them, and running their lint and format.
+ * @param {{ repos: ApplyRepo[], cwd?: string }} change - The repos it may change, and the checkout
  * @returns {string[]} The tools, as --allowedTools takes them
  */
-export const repoTools = (repos) =>
-  repos.flatMap(({ path, lint }) => [
-    `Edit(./${path}/**)`,
-    `Write(./${path}/**)`,
-    ...lint
-  ])
+export const repoTools = ({ repos, cwd = config.solutionDir }) =>
+  repos.flatMap(({ path, lint }) => {
+    // A repo beside the checkout is outside ./, so is given by its full
+    // path, which Claude Code writes with a leading //.
+    const files = path.startsWith('..') ? `/${resolve(cwd, path)}` : `./${path}`
+    return [`Edit(${files}/**)`, `Write(${files}/**)`, ...lint]
+  })
 
 /**
  * What's uncommitted in some repos, to see whether the model changed any

@@ -9,7 +9,12 @@ import {
   changesIn,
   repoTools
 } from '../src/apply-repos.js'
-import { backendPath, frontendPath, pythonRepoPath } from './fixtures.js'
+import {
+  backendPath,
+  frontendPath,
+  libraryRepo,
+  pythonRepoPath
+} from './fixtures.js'
 import { useTempDir } from './helpers.js'
 
 const jsRepo = frontendPath
@@ -17,6 +22,8 @@ const pythonRepo = pythonRepoPath
 const noLintRepo = 'performance-tests'
 const busyRepo = backendPath
 const divergedRepo = 'journey-tests'
+/** One of the team's repos cloned beside nrf-solution, not a submodule. */
+const siblingRepo = libraryRepo
 
 /**
  * A git that lists the submodules. The busy one has uncommitted changes (in
@@ -127,14 +134,45 @@ describe('applyRepos', () => {
       new RegExp(`${busyRepo}\\n M src/index.js`)
     )
   })
+
+  it('switches a repo cloned beside the checkout too, and skips one not there', async () => {
+    const solution = join(dir, 'nrf-solution')
+    await mkdir(join(dir, siblingRepo, '.git'), { recursive: true })
+    await mkdir(solution, { recursive: true })
+
+    const { clean, skipped } = await applyRepos({
+      cwd: solution,
+      git: gitOfSubmodules(),
+      siblings: [siblingRepo, 'nrf-missing']
+    })
+
+    const beside = (path) => path.startsWith('..')
+    assert.deepEqual(
+      clean.filter(({ path }) => beside(path)),
+      [{ path: join('..', siblingRepo), lint: [] }]
+    )
+    assert.ok(!skipped.some(({ path }) => beside(path)))
+  })
 })
 
 describe('repoTools', () => {
+  it('gives a repo beside the checkout by its full path, as it is outside ./', () => {
+    assert.deepEqual(
+      repoTools({
+        repos: [{ path: join('..', siblingRepo), lint: [] }],
+        cwd: '/repos/nrf-solution'
+      }),
+      [`Edit(//repos/${siblingRepo}/**)`, `Write(//repos/${siblingRepo}/**)`]
+    )
+  })
+
   it('lets the model edit each repo and run its lint, and nothing else there', () => {
     assert.deepEqual(
-      repoTools([
-        { path: jsRepo, lint: [`Bash(npm --prefix ${jsRepo} run lint*)`] }
-      ]),
+      repoTools({
+        repos: [
+          { path: jsRepo, lint: [`Bash(npm --prefix ${jsRepo} run lint*)`] }
+        ]
+      }),
       [
         `Edit(./${jsRepo}/**)`,
         `Write(./${jsRepo}/**)`,

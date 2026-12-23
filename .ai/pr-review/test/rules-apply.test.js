@@ -64,7 +64,16 @@ describe('checkRulesCheckout', () => {
       ),
       ['status', 'fetch', 'diff']
     )
-    assert.ok(git.mock.calls[2].arguments[0].args.includes(readSha))
+    const [status, , diff] = git.mock.calls.map(
+      ({ arguments: [{ args }] }) => args
+    )
+    assert.ok(diff.includes(readSha))
+    // Everything it edits must be committed; only the rules and AGENTS.md
+    // must match main, as a branch can carry its own skills and docs.
+    for (const path of ['.ai/rules', '.ai/skills', 'docs', 'README.md']) {
+      assert.ok(status.includes(path), path)
+    }
+    assert.ok(diff.includes('AGENTS.md') && !diff.includes('.ai/skills'))
   })
 
   it("refuses when it can't fetch main to compare with", async () => {
@@ -109,7 +118,14 @@ describe('changesOutsideRules', () => {
     for (const {
       arguments: [{ args }]
     } of git.mock.calls) {
-      assert.ok(args.includes(':(exclude).ai/rules'))
+      for (const path of [
+        '.ai/rules',
+        '.ai/skills',
+        'docs',
+        '.claude/CLAUDE.md'
+      ]) {
+        assert.ok(args.includes(`:(exclude)${path}`), path)
+      }
       assert.ok(args.includes(':(exclude).ai/pr-review/insights'))
     }
     assert.ok(
@@ -150,15 +166,24 @@ describe('editRules', () => {
     )
     const [{ cwd, tools, prompt }] = ask.mock.calls[0].arguments
     assert.equal(cwd, config.solutionDir)
-    // A contract with the Claude CLI: editing only the rules and the clean
-    // submodule, and running only its lint.
+    // A contract with the Claude CLI: editing only the rules, skills, agents,
+    // docs and agent files here and the clean submodule, and running only its
+    // lint. Not the bridge itself.
     assert.deepEqual(tools, [
       'Read(./**)',
       'Grep(./**)',
       'Glob(./**)',
       'Edit(./.ai/rules/**)',
       'Write(./.ai/rules/**)',
+      'Edit(./.ai/skills/**)',
+      'Write(./.ai/skills/**)',
+      'Edit(./.ai/agents/**)',
+      'Write(./.ai/agents/**)',
+      'Edit(./docs/**)',
+      'Write(./docs/**)',
       'Edit(./AGENTS.md)',
+      'Edit(./.claude/CLAUDE.md)',
+      'Edit(./README.md)',
       'Edit(./frontend/**)',
       'Write(./frontend/**)',
       'Bash(npm --prefix frontend run lint*)'

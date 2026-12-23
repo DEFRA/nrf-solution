@@ -63,12 +63,12 @@ const ANALYSIS_SCHEMA = {
  */
 
 /**
- * What the model changed when it applied an analysis's proposals: the rules, and lint settings and any rules of their own in submodules.
+ * What the model changed when it applied an analysis's proposals: the rules, skills, agents and docs here, and lint settings, rules and docs in the team's repos.
  * @typedef {object} RuleChanges
  * @property {string} made - The changes it made, in markdown
  * @property {string} notDone - The proposals it didn't make, and why (a lint setting in a submodule with work in progress, for example), in markdown
- * @property {string[]} [repos] - The submodules it changed, each needing its own PR; missing from analyses applied before it could change them
- * @property {import('./apply-repos.js').SkippedRepo[]} [skipped] - The submodules it couldn't switch to the latest main, so left alone
+ * @property {string[]} [repos] - The repos it changed, submodules or beside the checkout, each needing its own PR; missing from analyses applied before it could change them
+ * @property {import('./apply-repos.js').SkippedRepo[]} [skipped] - The repos it couldn't switch to the latest main, so left alone
  * @property {import('./rules-run.js').RuleTargets} [targets] - What its changes were meant to reduce, to measure them against; missing from analyses applied before it was saved
  */
 

@@ -1,4 +1,4 @@
-You are making the changes an analysis of the NRF team's review findings proposed: to the coding rules in `.ai/rules/` and `impact-assessor/.ai/rules/`, to `AGENTS.md`, and to lint settings in the team's repos (the submodules in this checkout). You are running unattended. Someone will review your edits with `git diff` before committing them.
+You are making the changes an analysis of the NRF team's review findings proposed: to the coding rules in `.ai/rules/` and `impact-assessor/.ai/rules/`; to the skills, their check scripts and the agents; to `AGENTS.md`, `CLAUDE.md` and docs; and to lint settings in the team's repos (the submodules in this checkout, and nrf-library beside it if it's listed below). You are running unattended. Someone will review your edits with `git diff` before committing them.
 
 The report below is what the team asked for. Use the Read, Grep, Glob, Edit and Write tools; the only shell commands you can run are the lint and format commands listed below.
 
@@ -11,9 +11,15 @@ Make every change the report proposes to `.ai/rules/`, and to the Python rules i
 - Each rename below must end up true: the `to` heading exists, exactly as written, and the `from` heading is gone (or `to` is null and the rule is dropped). Saved findings are matched to rules by these names. One with a `repo` is in that submodule's `.ai/rules/`; leave it if you can't change that repo.
 - When a lint setting below now enforces a rule, trim or drop the rule as the report says.
 
-## AGENTS.md
+## Skills, agents, AGENTS.md, CLAUDE.md and docs
 
-Make the changes its Docs & AGENTS.md changes section proposes to `AGENTS.md` at the top of this checkout, using its wording where it gives it. Leave the `CLAUDE.md`, `README.md` and `docs/` changes it proposes, and its Proposed skill changes, for `notDone`: those are made by hand. Keep the file compact: it loads on every agent run.
+Make the changes its Proposed skill changes and Docs & AGENTS.md changes sections propose, using its wording where it gives it:
+
+- skills in `.ai/skills/`, including their check scripts in `.ai/skills/tools/`, and agents in `.ai/agents/`;
+- `AGENTS.md` and `.claude/CLAUDE.md` at the top of this checkout, and `README.md` and `docs/` here;
+- the same files in a repo listed under Lint settings: its `AGENTS.md`, `CLAUDE.md`, `README.md` and `docs/`.
+
+Keep `AGENTS.md` and `CLAUDE.md` compact: they load on every agent run. After changing anything under `.ai/skills/`, check its links still resolve by reading the files they point to. If you change a check script, you can't run it: say under `notDone` that it needs trying before committing.
 
 ## Lint settings
 
@@ -31,13 +37,13 @@ For each setting:
 
 If you can't get lint or the format check passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint or its format check failing. If you added or changed a rule in `eslint-rules/`, say under `notDone` that its tests haven't been run, as you can't run them.
 
-Don't change these repos, which couldn't be switched to the latest main: {{skippedRepos}}. List their proposed settings and rule changes under `notDone`. Don't change anything else outside `.ai/rules/`, `AGENTS.md` and the repos listed above, and don't make proposals other than rules, `AGENTS.md` and lint settings (check scripts, skills, agents, docs); list those under `notDone`.
+Don't change these repos, which couldn't be switched to the latest main: {{skippedRepos}}. List their proposed settings and rule changes under `notDone`. Don't change anything else: not the PR review bridge in `.ai/pr-review/`, and not repos other than those listed above. List anything the report proposes elsewhere under `notDone`.
 
 If a proposal conflicts with the rules or config as they are now, or can't be made as written, skip it and say why under `notDone`.
 
 ## Answer
 
-- `made`: the changes you made, as a markdown list, one line each: the rules file and heading, `AGENTS.md` and what changed, or the repo, the setting and how many violations you fixed (say "no code changes" when lint already passed).
+- `made`: the changes you made, as a markdown list, one line each: the rules file and heading, or the skill, agent, doc or other file and what changed, or the repo, the setting and how many violations you fixed (say "no code changes" when lint already passed).
 - `notDone`: the proposals you didn't make and why, as a markdown list; an empty string if you made them all.
 - `targets`: what your changes are meant to reduce, so the next analysis can check whether they worked:
   - `rules`: each rule you added or changed, as `file > heading` the way it now reads (for example `tests.md > Fixtures`);

@@ -39,19 +39,27 @@ const APPLY_SCHEMA = {
   }
 }
 
-/** What applying edits in this checkout: the rules, and AGENTS.md. */
-const EDITED_PATHS = [RULES_PATH, 'AGENTS.md']
-/** As a person reads them, e.g. in what to restore. */
-const EDITED = EDITED_PATHS.join(' and ')
+/** Folders applying edits in this checkout: the rules, skills (with their check scripts), agents and docs. */
+const EDITED_FOLDERS = [RULES_PATH, '.ai/skills', '.ai/agents', 'docs']
+/** Files applying edits in this checkout: what loads into every agent's context, and the README. */
+const EDITED_FILES = ['AGENTS.md', '.claude/CLAUDE.md', 'README.md']
+const EDITED_PATHS = [...EDITED_FOLDERS, ...EDITED_FILES]
+/** What the analysis proposes exact wording for, so must be as it read them. */
+const READ_PATHS = [RULES_PATH, 'AGENTS.md']
 
-/** The tools applying may use anywhere: reading anything, and editing the rules and AGENTS.md. Submodules add their own. */
+/** As a person reads them, e.g. in what to restore. */
+const EDITED = `${EDITED_PATHS.slice(0, -1).join(', ')} and ${EDITED_PATHS.at(-1)}`
+
+/** The tools applying may use anywhere: reading anything, and editing what it edits in this checkout. Repos add their own. */
 const APPLY_TOOLS = [
   'Read(./**)',
   'Grep(./**)',
   'Glob(./**)',
-  `Edit(./${RULES_PATH}/**)`,
-  `Write(./${RULES_PATH}/**)`,
-  'Edit(./AGENTS.md)'
+  ...EDITED_FOLDERS.flatMap((folder) => [
+    `Edit(./${folder}/**)`,
+    `Write(./${folder}/**)`
+  ]),
+  ...EDITED_FILES.map((file) => `Edit(./${file})`)
 ]
 
 /**
@@ -76,9 +84,10 @@ function applicableAnalysis({ analysis, id }) {
 }
 
 /**
- * Checks the rules and AGENTS.md in this checkout can take the proposals: nothing in them
- * is uncommitted, so the edits can be reviewed on their own, and they're the
- * rules the analysis read.
+ * Checks what applying edits in this checkout can take the proposals: nothing in them
+ * is uncommitted, so the edits can be reviewed on their own, and the rules and
+ * AGENTS.md are as the analysis read them. Skills, docs and the like may
+ * differ from main, as a branch can carry its own.
  * @param {{ readSha?: string, cwd?: string, git?: typeof run }} [checkout] - The commit of main the analysis read (latest main if not known), the checkout, and how to run git
  */
 export async function checkRulesCheckout({
@@ -107,7 +116,7 @@ export async function checkRulesCheckout({
   // Exits 1 when they differ.
   const matchesRead = await git({
     command: 'git',
-    args: ['diff', '--quiet', readSha ?? 'origin/main', '--', ...EDITED_PATHS],
+    args: ['diff', '--quiet', readSha ?? 'origin/main', '--', ...READ_PATHS],
     cwd
   }).then(
     () => true,
@@ -115,7 +124,7 @@ export async function checkRulesCheckout({
   )
   if (!matchesRead) {
     throw new AnalysisRefused(
-      `${EDITED} in your checkout differ from what the analysis read: bring your branch up to date with main, and analyse again if main's have changed since.`
+      `${READ_PATHS.join(' and ')} in your checkout differ from what the analysis read: bring your branch up to date with main, and analyse again if main's have changed since.`
     )
   }
 }
@@ -136,8 +145,8 @@ export async function prepareToApply({
 }
 
 /**
- * Everything uncommitted in the checkout but the rules, AGENTS.md and the insights
- * logs, to see whether the model changed anything else.
+ * Everything uncommitted in the checkout but what applying edits and the
+ * insights logs, to see whether the model changed anything else.
  * @param {{ cwd?: string, git?: typeof run }} [checkout] - The checkout, and how to run git
  * @returns {Promise<string>} The changes, as git shows them
  */
@@ -201,11 +210,11 @@ const applyPrompt = ({ analysis, clean, skipped, categories }) =>
   })
 
 /**
- * Has the model make an analysis's proposals: the rules in the checkout,
- * and lint settings, with the code they flag fixed, and any rules of its own
- * in each submodule once it's on the latest main. Makes sure it changed nothing else, including
- * submodules it couldn't switch to main.
- * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, ask?: typeof askModel, repos?: typeof applyRepos, outside?: typeof changesOutsideRules, inRepos?: typeof changesIn, changed?: typeof changedRepos, categories?: () => Promise<string[]> }} edit - The analysis, what to call with each step the model takes, how to ask the model, switch the submodules to the latest main, see changes outside them, the rules and AGENTS.md, see changes in submodules, see which submodules changed, and list the findings' categories
+ * Has the model make an analysis's proposals: the rules, skills, agents and
+ * docs in the checkout, and lint settings, with the code they flag fixed, and
+ * its own rules and docs in each repo once it's on the latest main. Makes sure
+ * it changed nothing else, including repos it couldn't switch to main.
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, ask?: typeof askModel, repos?: typeof applyRepos, outside?: typeof changesOutsideRules, inRepos?: typeof changesIn, changed?: typeof changedRepos, categories?: () => Promise<string[]> }} edit - The analysis, what to call with each step the model takes, how to ask the model, switch the repos to the latest main, see changes outside them and what it edits here, see changes in repos, see which repos changed, and list the findings' categories
  * @returns {Promise<import('./rules-analysis.js').RuleChanges>} What it changed, where, and what it left
  */
 export async function editRules({
@@ -218,7 +227,7 @@ export async function editRules({
   changed = changedRepos,
   categories = async () => categoriesOf(await currentPatterns())
 }) {
-  onStep('Switching the submodules to the latest main')
+  onStep('Switching the repos to the latest main')
   const { clean, skipped } = await repos()
   const busy = skipped.map(({ path }) => path)
   const untouchable = async () =>
@@ -229,7 +238,7 @@ export async function editRules({
   const answer = await ask({
     cwd: config.solutionDir,
     schema: APPLY_SCHEMA,
-    tools: [...APPLY_TOOLS, ...repoTools(clean)],
+    tools: [...APPLY_TOOLS, ...repoTools({ repos: clean })],
     onStep,
     prompt: await applyPrompt({
       analysis,
