@@ -28,7 +28,7 @@ The frontend code is in `frontend/src/server/private-beta/`, apart from the back
 - Static assets (`/public/*`) and `/favicon.ico`.
 - `/health` and `/version`.
 - The sign-in endpoints: `/auth/sign-in`, `/auth/sign-out`, `/auth/change-organisation`, `/login/return` and `/login/signed-out`. They must keep working when access runs out during a sign-in.
-- The cookie banner's submit, `POST /cookies`. It changes only the browser's own cookie; the page it sends the browser back to is gated like any other.
+- The cookie form's submit, `POST /cookies`, from the banner or the cookies page. It changes only the browser's own cookie; the page it sends the browser back to is gated like any other.
 - `/admin/tile-cache`, a service call with its own API key.
 
 The list is in `skipped-paths.js` beside the gate.
