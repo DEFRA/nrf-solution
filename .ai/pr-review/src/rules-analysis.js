@@ -70,6 +70,15 @@ const ANALYSIS_SCHEMA = {
  * @property {string[]} [repos] - The repos it changed, submodules or beside the checkout, each needing its own PR; missing from analyses applied before it could change them
  * @property {import('./apply-repos.js').SkippedRepo[]} [skipped] - The repos it couldn't switch to the latest main, so left alone
  * @property {import('./rules-run.js').RuleTargets} [targets] - What its changes were meant to reduce, to measure them against; missing from analyses applied before it was saved
+ * @property {PrWhy[]} [why] - A Why section for each PR to raise, giving the analysis's reasons for the changes in it; missing from analyses applied before it was drafted
+ */
+
+/**
+ * The Why section of one PR raising an applied analysis's changes, for the
+ * reviewer to judge them on the problems they fix.
+ * @typedef {object} PrWhy
+ * @property {string} repo - The repo the PR is in: nrf-solution for the changes here, or a submodule or nrf-library
+ * @property {string} section - The section, in markdown, starting with its "## Why" heading
  */
 
 /**

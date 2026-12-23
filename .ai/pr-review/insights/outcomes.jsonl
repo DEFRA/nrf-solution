@@ -72,3 +72,8 @@
 {"findingId":"8cfaef8a22b8","date":"2026-12-22","pr":"nrf-frontend#684","outcome":"fixed","status":"resolved"}
 {"findingId":"bbe1ca96729d","date":"2026-12-23","pr":"nrf-library#43","outcome":"fixed","status":"resolved"}
 {"findingId":"a2c35d75d079","date":"2026-12-23","pr":"nrf-library#43","outcome":"fixed","status":"resolved"}
+{"findingId":"7ece41329eab","date":"2026-12-23","pr":"nrf-frontend#692","outcome":"fixed","status":"resolved"}
+{"findingId":"72408aee26ed","date":"2026-12-23","pr":"nrf-frontend#692","outcome":"fixed","status":"resolved"}
+{"findingId":"fd1de7faec62","date":"2026-12-23","pr":"nrf-admin-frontend#230","outcome":"fixed","status":"resolved"}
+{"findingId":"f3d9e5f5b0ca","date":"2026-12-23","pr":"nrf-backend#455","outcome":"fixed","status":"resolved"}
+{"findingId":"0be35dd1b2eb","date":"2026-12-23","pr":"nrf-backend#455","outcome":"fixed","status":"resolved"}

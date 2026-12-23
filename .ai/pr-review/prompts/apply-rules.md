@@ -48,6 +48,7 @@ If a proposal conflicts with the rules or config as they are now, or can't be ma
 - `targets`: what your changes are meant to reduce, so the next analysis can check whether they worked:
   - `rules`: each rule you added or changed, as `file > heading` the way it now reads (for example `tests.md > Fixtures`);
   - `categories`: the categories of finding each lint setting you turned on now catches, chosen from these: {{categories}}.
+- `why`: a `## Why` section for each PR the person will raise, to paste into its description after the Summary: one with `repo` `nrf-solution` for the changes in this checkout, and one for each repo you changed, with `repo` its path. Each `section` starts with `## Why`, then one bullet per change in that PR, or per group of changes made for the same reason, giving the report's reason and evidence: how many findings it would have prevented, on how many PRs, with a few PR numbers, which were blockers, and which people raised that the agents missed. Cover only changes you made, in plain language a reviewer who hasn't read the report can follow, in a screenful at most.
 
 The report:
 

@@ -24,10 +24,18 @@ const INSIGHTS_PATH = join('.ai', 'pr-review', 'insights')
 /** What the model answers in once it's applied the proposals. */
 const APPLY_SCHEMA = {
   type: 'object',
-  required: ['made', 'notDone', 'targets'],
+  required: ['made', 'notDone', 'targets', 'why'],
   properties: {
     made: { type: 'string' },
     notDone: { type: 'string' },
+    why: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['repo', 'section'],
+        properties: { repo: { type: 'string' }, section: { type: 'string' } }
+      }
+    },
     targets: {
       type: 'object',
       required: ['rules', 'categories'],
@@ -234,7 +242,7 @@ export async function editRules({
     `${await outside()}${await inRepos({ paths: busy })}`
   const before = await untouchable()
   onStep('Starting the model')
-  /** @type {Pick<import('./rules-analysis.js').RuleChanges, 'made' | 'notDone' | 'targets'>} */
+  /** @type {Pick<import('./rules-analysis.js').RuleChanges, 'made' | 'notDone' | 'targets' | 'why'>} */
   const answer = await ask({
     cwd: config.solutionDir,
     schema: APPLY_SCHEMA,
@@ -348,6 +356,26 @@ const notesAndIssues = ({ notes, issues = [] }) => [
 ]
 
 /**
+ * The Why section drafted for each PR, kept in the report as well as shown
+ * on the page, which forgets it when the bridge restarts.
+ * @param {import('./rules-analysis.js').PrWhy[]} [why] - The Why sections
+ * @returns {string[]} Them as one section with a part per repo, or none if there are none
+ */
+const whySections = (why = []) =>
+  why.length
+    ? [
+        '## Why sections for the PRs',
+        '',
+        ...why.flatMap(({ repo, section }) => [
+          `### ${repo}`,
+          '',
+          section.replace(/^## Why\s*\n/, '').trim(),
+          ''
+        ])
+      ]
+    : []
+
+/**
  * An applied analysis as markdown, to commit with the changes it made. The
  * Insights trend reads the review count from the "Made" line, so it ends
  * there.
@@ -383,6 +411,7 @@ export function appliedReport(analysis) {
     '',
     ...(changes?.notDone ? ['## Not done', '', changes.notDone, ''] : []),
     ...(renames.length ? ['## Rule renames', '', ...renames, ''] : []),
+    ...whySections(changes?.why),
     '## Analysis recommendations',
     '',
     underHeading(analysis.report),

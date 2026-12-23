@@ -28,6 +28,7 @@ import { useTempDir } from './helpers.js'
 const changes = {
   made: '- Merged two rules',
   notDone: '- A lint setting',
+  why: [{ repo: 'nrf-solution', section: '## Why\n\n- Fixtures: 27 findings' }],
   targets: { rules: [renamedRule], categories: ['import-order'] }
 }
 const { snapshot } = savedAnalysis
@@ -150,7 +151,7 @@ describe('editRules', () => {
   const repos = async () => ({ clean: [frontend], skipped })
   const nothing = async () => ''
 
-  it('asks the model in this checkout, editing the rules and the submodules on the latest main, and says which it changed and which it left alone', async () => {
+  it('asks the model in this checkout, editing the rules and the submodules on the latest main, and says which it changed and which it left alone, and the Why section for each PR', async () => {
     const ask = mock.fn(async () => changes)
     const changed = mock.fn(async () => [frontend.path])
 
@@ -167,8 +168,9 @@ describe('editRules', () => {
       }),
       { ...changes, repos: [frontend.path], skipped }
     )
-    const [{ cwd, tools, prompt }] = ask.mock.calls[0].arguments
+    const [{ cwd, tools, prompt, schema }] = ask.mock.calls[0].arguments
     assert.equal(cwd, config.solutionDir)
+    assert.ok(schema.required.includes('why'))
     // A contract with the Claude CLI: editing only the rules, skills, agents,
     // docs and agent files here and the clean submodule, and running only its
     // lint. Not the bridge itself.
@@ -355,7 +357,7 @@ describe('applying an analysis', () => {
 })
 
 describe('appliedReport', () => {
-  it('gives what was changed, where and what was left, the renames, then the report under its own heading', () => {
+  it('gives what was changed, where and what was left, the renames, the Why section for each PR, then the report under its own heading', () => {
     const report = appliedReport({
       ...savedAnalysis,
       report: '## Themes\n\nTests repeat literals.\n\n### Fixtures',
@@ -392,6 +394,12 @@ describe('appliedReport', () => {
         '## Rule renames',
         '',
         `- \`${blockerFinding.rule}\` → \`${renamedRule}\``,
+        '',
+        '## Why sections for the PRs',
+        '',
+        '### nrf-solution',
+        '',
+        '- Fixtures: 27 findings',
         '',
         '## Analysis recommendations',
         '',

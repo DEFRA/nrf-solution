@@ -66,6 +66,9 @@
         border: 1px solid var(--line);
         border-radius: 4px;
       }
+      .why-section {
+        white-space: pre-wrap;
+      }
       .analyse-warning p {
         margin: 0 0 8px;
       }
@@ -398,7 +401,7 @@
                 : []),
               el({
                 tag: 'p',
-                text: `Review them with git diff, then commit what it changed here (the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md) with .ai/pr-review/insights, which holds this report as applied-analyses/${id}.md.`
+                text: `Review them with git diff, then commit what it changed here (the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md) on a branch off main, with this report and its snapshot: .ai/pr-review/insights/applied-analyses/${id}.md and .json. The rest of .ai/pr-review/insights stays on the branch the bridge runs from.`
               }),
               ...(changes.repos?.length
                 ? [
@@ -415,9 +418,39 @@
                       text: describeSkipped(changes.skipped).trim()
                     })
                   ]
-                : [])
+                : []),
+              ...(changes.why ?? []).flatMap(whySection)
             ]
           : []
+
+      // A PR's Why section, drafted when the changes were made, to paste
+      // into its description so a reviewer can judge them on the problems
+      // they fix.
+      const whySection = ({ repo, section }) => {
+        const copy = el({
+          tag: 'button',
+          text: 'Copy',
+          attrs: { type: 'button' }
+        })
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(section)
+            copy.textContent = 'Copied'
+          } catch (error) {
+            console.error(error)
+            copy.textContent = "Couldn't copy: select the text instead"
+          }
+        })
+        return [
+          el({ tag: 'h3', text: `Why section for the ${repo} PR` }),
+          el({
+            tag: 'pre',
+            className: 'why-section',
+            children: [el({ tag: 'code', text: section })]
+          }),
+          copy
+        ]
+      }
 
       // The rules the proposals move, rename, merge or drop, after the report.
       // Applying doesn't save those in a submodule it left alone.
@@ -686,7 +719,7 @@
       document.getElementById('apply').onclick = async () => {
         if (
           !confirm(
-            "Have the model make this report's changes? It edits the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md here. It switches each submodule, and nrf-library if it's beside nrf-solution, with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag, and edits their own rules and docs. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. Review the changes with git diff, commit what it changed here with .ai/pr-review/insights, and raise a PR for each repo it changed."
+            "Have the model make this report's changes? It edits the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md here. It switches each submodule, and nrf-library if it's beside nrf-solution, with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag, and edits their own rules and docs. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. Review the changes with git diff, commit what it changed here on a branch off main with the report and snapshot it saves in .ai/pr-review/insights/applied-analyses, and raise a PR for each repo it changed, pasting in the Why section it drafts for each."
           )
         ) {
           return
