@@ -46,10 +46,6 @@ Every PR says what could go wrong if it's merged:
 - Write your best judgement from the diff, and ask the user to confirm it before creating the PR.
 - A PR marked not reversible, or with a High blast radius, needs a person to approve it with a comment saying they reviewed the code. The PR review bridge holds back its ✅ until they do.
 
-### Changes from a rules analysis
-
-A PR that applies recommendations from the PR review dashboard's rules analysis adds a `## Why` section after the Summary. For each change, give the analysis's reason and evidence from its report in `.ai/pr-review/insights/applied-analyses/`: how many findings it would have prevented, on how many PRs, with a few PR numbers. Say which were blockers, and which people raised that the agents missed. A reviewer can then judge the change on the problems it fixes.
-
 ### Title
 
 `<JIRA-KEY> - <short description>`, e.g. `NRF2-1186 - Enter NRL reference page`. Use the same format for commit messages.
