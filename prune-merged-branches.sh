@@ -49,6 +49,12 @@ prune_branch() {
     return
   fi
 
+  # In a submodule's own checkout, %(worktreepath) gives its git directory
+  # (.git/modules/<name>), so name the submodule folder instead.
+  if [ "$branch" = "$(git -C "$repo" symbolic-ref --short -q HEAD || true)" ]; then
+    keep "$branch" "checked out in $repo"
+    return
+  fi
   worktree=$(git -C "$repo" for-each-ref --format='%(worktreepath)' "refs/heads/$branch")
   if [ -n "$worktree" ]; then
     keep "$branch" "checked out in $worktree"
