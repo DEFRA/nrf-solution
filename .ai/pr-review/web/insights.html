@@ -1,0 +1,1016 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NRF PR review insights</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="stylesheet" href="/common.css" />
+    <style>
+      :root {
+        --bar: var(--accent);
+      }
+      .overview {
+        margin: 0;
+      }
+      .since-filter {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        border: 0;
+        padding: 0;
+        margin: 0 0 12px;
+      }
+      .since-filter button[aria-pressed='true'] {
+        background: var(--cta);
+        border-color: var(--cta);
+        color: #000;
+      }
+      .breakdowns h3 {
+        font-size: 15px;
+        margin: 24px 0 8px;
+      }
+      /* Two columns that each stack their own breakdowns, so a short one
+         doesn't leave a gap beside a long one. */
+      .breakdowns {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+        column-gap: 32px;
+        align-items: start;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td {
+        padding: 3px 0;
+        vertical-align: middle;
+      }
+      .label {
+        width: 40%;
+        padding-right: 8px;
+      }
+      .count {
+        width: 3em;
+        text-align: right;
+        padding-right: 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .bar {
+        height: 10px;
+        min-width: 2px;
+        background: var(--bar);
+        border-radius: 0 4px 4px 0;
+      }
+      /* A value no finding has yet: shown so the reader sees every option. */
+      .none-found {
+        color: var(--muted);
+      }
+      .chart {
+        position: relative;
+        height: 280px;
+      }
+      .legend {
+        display: flex;
+        gap: 20px;
+        margin: 0 0 8px;
+        padding: 0;
+        list-style: none;
+      }
+      .legend li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .legend .key {
+        width: 16px;
+        height: 2px;
+      }
+      table.updates {
+        margin-top: 12px;
+      }
+      .updates th,
+      .updates td {
+        white-space: nowrap;
+      }
+      .updates th:nth-child(-n + 4),
+      .updates td:nth-child(-n + 4) {
+        text-align: left;
+      }
+      table.trend {
+        width: auto;
+      }
+      .trend th,
+      .trend td {
+        padding: 3px 0 3px 32px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .trend th:first-child,
+      .trend td:first-child {
+        padding-left: 0;
+        text-align: left;
+      }
+      .reviewers {
+        margin-bottom: 12px;
+      }
+      .label button.toggle,
+      .reviewers button.toggle {
+        text-align: left;
+        text-decoration: none;
+      }
+      .breakdowns .about {
+        margin: -4px 0 8px;
+        font-size: 13px;
+      }
+      .unopened {
+        padding-left: 1.2em;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>
+        <!-- The GitHub mark (Octicons mark-github, MIT licence), as in the favicon: a
+             rounded block of the heading's green with the octocat cut out,
+             cropped so the octocat's body meets the bottom edge. -->
+        <svg class="logo" viewBox="0.69 0.69 14.62 14.62" aria-hidden="true">
+          <mask id="logo-cutout">
+            <rect width="16" height="16" fill="#fff" />
+            <g transform="translate(0.2 0.1) scale(0.975)">
+              <circle cx="8" cy="8" r="7.6" fill="#000" />
+              <path
+                fill="#fff"
+                d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+              />
+            </g>
+          </mask>
+          <rect
+            x="0.69"
+            y="0.69"
+            width="14.62"
+            height="14.62"
+            rx="2.6"
+            fill="currentColor"
+            mask="url(#logo-cutout)"
+          />
+        </svg>
+        Nature Restoration Fund PR reviews
+      </h1>
+    </header>
+    <nav>
+      <a href="/">Reviews dashboard</a>
+      <a href="/insights" aria-current="page">Insights</a>
+      <a href="/improve-rules">Improve rules &amp; skills</a>
+      <a href="/pr-timings">PR stats</a>
+    </nav>
+
+    <p id="unpulled" class="due" hidden></p>
+    <h2>Reviews breakdown</h2>
+    <fieldset class="since-filter">
+      <legend class="visually-hidden">Reviews counted</legend>
+      <button type="button" data-since="ever" aria-pressed="true">
+        All reviews
+      </button>
+      <button type="button" data-since="update" aria-pressed="false">
+        Since the last rules update
+      </button>
+    </fieldset>
+    <p id="overview" class="overview muted">Loading…</p>
+    <div id="breakdowns" class="breakdowns"></div>
+
+    <section id="reviewers" aria-labelledby="reviewers-heading">
+      <h2 id="reviewers-heading">Who catches the blockers</h2>
+      <p class="muted">
+        Blockers raised by each model's full reviews. Open a model to see its
+        versions. Models mostly review different PRs, so compare them with care;
+        a blocker counts under the review that raised it first.
+      </p>
+      <table id="reviewers-table" class="trend reviewers"></table>
+      <p id="reviewers-people"></p>
+    </section>
+
+    <section id="trend" aria-labelledby="trend-heading">
+      <h2 id="trend-heading">Effect of rule changes</h2>
+      <p id="trend-about" class="muted">Loading…</p>
+      <div id="trend-chart" hidden>
+        <ul class="legend"></ul>
+        <div class="chart">
+          <canvas id="trend-canvas" role="img"></canvas>
+        </div>
+        <table id="trend-updates" class="trend updates" hidden></table>
+      </div>
+    </section>
+
+    <section aria-labelledby="overlap-heading">
+      <h2 id="overlap-heading">Multiple AI reviews</h2>
+      <p id="overlap" class="muted">Loading…</p>
+    </section>
+
+    <script src="/chart.js"></script>
+    <script src="/common.js"></script>
+    <script>
+      const TOKEN = '{{token}}'
+
+      // Each breakdown, in the order shown, with readable names for its
+      // values. A breakdown with keepOrder lists its values in the order the
+      // bridge sends them; the rest list the most common first. Each value no
+      // finding has yet comes with a count of 0, so the reader sees what else
+      // it could be. Each goes in the left or right column. A breakdown that
+      // opens shows, under each value (or those it lists), the findings'
+      // counts of another property: issue types under blockers and
+      // suggestions (and their categories under those), categories under
+      // issue types, and rules files under rule coverage.
+      // Each level's labels name its values, or the breakdown's of the same
+      // property are used. A breakdown with about explains itself
+      // under its title.
+      const BREAKDOWNS = [
+        {
+          key: 'severity',
+          column: 'left',
+          title: 'Severity',
+          keepOrder: true,
+          labels: { blocker: 'Blocker', suggestion: 'Suggestion', nit: 'Nit' },
+          opens: {
+            key: 'concern',
+            only: ['blocker', 'suggestion'],
+            opens: { key: 'category' }
+          }
+        },
+        {
+          key: 'concern',
+          column: 'right',
+          title: 'Issue type',
+          opens: { key: 'category' },
+          labels: {
+            readability: 'Readability',
+            maintainability: 'Maintainability',
+            correctness: 'Correctness',
+            security: 'Security',
+            accessibility: 'Accessibility',
+            performance: 'Performance'
+          }
+        },
+        {
+          key: 'preventableBy',
+          column: 'left',
+          title: 'What would prevent it',
+          keepOrder: true,
+          labels: {
+            lint: 'A lint setting',
+            rule: 'A written rule',
+            none: 'Neither (eg logic error)'
+          }
+        },
+        {
+          key: 'ruleStatus',
+          column: 'left',
+          title: 'Rule coverage',
+          about:
+            'Whether a rule covers this kind of problem: the code broke it, it was too vague to prevent it, one is needed, or none would help. Open one to see which rules files.',
+          keepOrder: true,
+          labels: {
+            covered: 'Rule broken',
+            unclear: 'Rule too vague',
+            missing: 'A rule is needed',
+            'one-off': 'One-off, no rule needed'
+          },
+          opens: { key: 'ruleFile', labels: { none: 'No rule cited' } }
+        },
+        {
+          key: 'repo',
+          column: 'right',
+          title: 'Repo',
+          labels: { none: 'Not recorded' }
+        }
+      ]
+
+      // Whether the breakdown counts every review or only those since the
+      // rules were last updated from an analysis, as the page's query holds
+      // it, so a link or reload keeps it. The chart always shows every
+      // review. The page has no other filters for now: it shows every
+      // finding, at both stages.
+      let since = new URLSearchParams(location.search).get('since') ?? 'ever'
+
+      // Shows which reviews the breakdown counts, offering only all reviews
+      // until the rules have been updated from an analysis.
+      const showSinceFilter = ({ rulesRun }) => {
+        const updated = rulesRun.lastUpdate
+        document.querySelectorAll('.since-filter button').forEach((button) => {
+          const isUpdate = button.dataset.since === 'update'
+          if (isUpdate) {
+            button.disabled = !updated
+            button.textContent = updated
+              ? `Since the rules were updated on ${formatDateTime(updated.at)}`
+              : 'Since the last rules update (none yet)'
+          }
+          const shown = updated && since === 'update' ? 'update' : 'ever'
+          button.setAttribute(
+            'aria-pressed',
+            String(button.dataset.since === shown)
+          )
+        })
+      }
+
+      document.querySelectorAll('.since-filter button').forEach((button) => {
+        button.onclick = () => {
+          since = button.dataset.since
+          history.replaceState(
+            null,
+            '',
+            since === 'update' ? '?since=update' : location.pathname
+          )
+          load()
+        }
+      })
+
+      // The rows opened to show what's under them, by breakdown and value,
+      // e.g. "concern:correctness", so they stay open as the page reloads.
+      const expanded = new Set()
+
+      // How many findings have each value of a property, e.g. each repo.
+      const countsOf = ({ items, key }) => {
+        const counts = {}
+        for (const item of items) {
+          const value = item[key] ?? 'none'
+          counts[value] = (counts[value] ?? 0) + 1
+        }
+        return counts
+      }
+
+      // A breakdown's values as [value, count], in the bridge's order or most
+      // common first. Sorting is stable, so equal counts keep their order.
+      const rowsOf = ({ keepOrder }, counts) => {
+        const entries = Object.entries(counts)
+        return keepOrder ? entries : entries.sort(([, a], [, b]) => b - a)
+      }
+
+      const countCells = ({ count, max }) => [
+        el({ tag: 'td', className: 'count', text: String(count) }),
+        el({
+          tag: 'td',
+          children: count
+            ? [
+                el({
+                  tag: 'div',
+                  className: 'bar',
+                  attrs: {
+                    style: `width: ${(count / max) * 100}%`,
+                    'aria-hidden': 'true'
+                  }
+                })
+              ]
+            : []
+        })
+      ]
+
+      // What joins the values in a row's id, e.g. "severity:blocker › correctness".
+      const PATH = ' › '
+
+      // A row's id, and every id above it: it shows only while all are open.
+      const pathsOf = (id) => {
+        const parts = id.split(PATH)
+        return parts.map((_, index) => parts.slice(0, index + 1).join(PATH))
+      }
+
+      // Shows each opened row's rows, and hides those under a closed one.
+      const showOpened = (table) => {
+        table.querySelectorAll('tr[data-parent]').forEach((row) => {
+          row.hidden = !pathsOf(row.dataset.parent).every((id) =>
+            expanded.has(id)
+          )
+        })
+      }
+
+      // A label that opens its row, to show the rows under it.
+      const toggleLabel = ({ label, id, table }) => {
+        const marker = el({
+          tag: 'span',
+          className: 'marker',
+          attrs: { 'aria-hidden': 'true' }
+        })
+        const button = el({
+          tag: 'button',
+          className: 'link toggle',
+          attrs: { type: 'button', 'aria-expanded': String(expanded.has(id)) },
+          children: [marker, label]
+        })
+        button.onclick = () => {
+          const open = !expanded.has(id)
+          if (open) expanded.add(id)
+          else expanded.delete(id)
+          button.setAttribute('aria-expanded', String(open))
+          showOpened(table)
+        }
+        return button
+      }
+
+      // A row, indented by how many rows it's under.
+      const valueRow = ({ label, count, max, depth }) =>
+        el({
+          tag: 'tr',
+          className: count ? '' : 'none-found',
+          children: [
+            el({
+              tag: 'td',
+              className: 'label',
+              attrs: depth ? { style: `padding-left: ${depth * 1.2}em` } : {},
+              children: [label]
+            }),
+            ...countCells({ count, max })
+          ]
+        })
+
+      // Whether a value's row opens: it has findings, and its level opens
+      // that value (all of them, unless it lists which).
+      const opens = ({ level, value, count }) =>
+        Boolean(
+          count &&
+          level.opens &&
+          (!level.opens.only || level.opens.only.includes(value))
+        )
+
+      // A level's readable name for a value: its own labels, or those of the
+      // breakdown of the same property.
+      const labelOf = ({ level, value }) =>
+        (level.labels ??
+          BREAKDOWNS.find(({ key }) => key === level.key)?.labels)?.[value] ??
+        value
+
+      // One level's rows, in order, and under each that opens, the next
+      // level's rows for its findings.
+      const levelRows = ({ level, counts, items, max, table, parent, depth }) =>
+        rowsOf(level, counts).flatMap(([value, count]) => {
+          const label = labelOf({ level, value })
+          const id = parent
+            ? `${parent}${PATH}${value}`
+            : `${level.key}:${value}`
+          const opening = opens({ level, value, count })
+          const row = valueRow({
+            label: opening
+              ? toggleLabel({ label, id, table })
+              : el({
+                  tag: 'span',
+                  // Lined up with the labels that open, at a level that has them.
+                  className: level.opens ? 'unopened' : '',
+                  text: label
+                }),
+            count,
+            max,
+            depth
+          })
+          if (parent) row.dataset.parent = parent
+          if (!opening) return [row]
+          const under = items.filter(
+            (item) => (item[level.key] ?? 'none') === value
+          )
+          return [
+            row,
+            ...levelRows({
+              level: level.opens,
+              counts: countsOf({ items: under, key: level.opens.key }),
+              items: under,
+              max,
+              table,
+              parent: id,
+              depth: depth + 1
+            })
+          ]
+        })
+
+      const breakdownSection = ({ breakdown, counts, items }) => {
+        const max = Math.max(...Object.values(counts))
+        const table = el({
+          tag: 'table',
+          children: [
+            el({
+              tag: 'caption',
+              className: 'visually-hidden',
+              text: breakdown.title
+            })
+          ]
+        })
+        table.append(
+          ...levelRows({
+            level: breakdown,
+            counts,
+            items,
+            max,
+            table,
+            parent: null,
+            depth: 0
+          })
+        )
+        showOpened(table)
+        return el({
+          tag: 'section',
+          children: [
+            el({ tag: 'h3', text: breakdown.title }),
+            ...(breakdown.about
+              ? [
+                  el({
+                    tag: 'p',
+                    className: 'about muted',
+                    text: breakdown.about
+                  })
+                ]
+              : []),
+            table
+          ]
+        })
+      }
+
+      const overviewText = (report) => {
+        const prReviews = `${plural({ count: report.reviews, noun: 'PR review' })} of ${plural({ count: report.prs, noun: 'PR' })}`
+        const codingReviews = `${plural({ count: report.codingReviews, noun: 'review' })} while coding`
+        return `${plural({ count: report.findings, noun: 'finding' })} from ${prReviews} and ${codingReviews}${report.byReviewer.people.findings ? `, including ${report.byReviewer.people.findings} that people raised in PRs and no agent's review had` : ''}`
+      }
+
+      const showBreakdowns = (report) => {
+        const overview = document.getElementById('overview')
+        const breakdowns = document.getElementById('breakdowns')
+        if (report.findings === 0) {
+          overview.textContent =
+            'No findings recorded yet. They appear here after the next review.'
+          breakdowns.replaceChildren()
+          return
+        }
+        overview.textContent = overviewText(report)
+        const sections = BREAKDOWNS.map((breakdown) => ({
+          breakdown,
+          // The summary's counts include values no finding has yet; repo
+          // isn't in it, so it's counted from the findings.
+          counts: report.by[breakdown.key]
+            ? Object.fromEntries(
+                Object.entries(report.by[breakdown.key]).map(
+                  ([value, { count }]) => [value, count]
+                )
+              )
+            : countsOf({ items: report.items, key: breakdown.key })
+        }))
+          .filter(({ counts }) => Object.keys(counts).length > 0)
+          .map(({ breakdown, counts }) => ({
+            column: breakdown.column,
+            section: breakdownSection({
+              breakdown,
+              counts,
+              items: report.items
+            })
+          }))
+        breakdowns.replaceChildren(
+          ...['left', 'right'].map((column) =>
+            el({
+              tag: 'div',
+              children: sections
+                .filter((entry) => entry.column === column)
+                .map(({ section }) => section)
+            })
+          )
+        )
+      }
+
+      const show = (report) => {
+        const unpulled = document.getElementById('unpulled')
+        unpulled.hidden = !report.unpulled
+        unpulled.textContent = report.unpulled
+          ? `Main has ${plural({ count: report.unpulled, noun: 'review' })} you haven't pulled. Pull main so these figures include them.`
+          : ''
+        showSinceFilter(report)
+        showBreakdowns(report)
+        showReviewers(report.byReviewer)
+        showTrend(report.trend)
+        showOverlap(report.overlap)
+      }
+
+      const REVIEWER_COLUMNS = [
+        'Reviewer',
+        'Reviews',
+        'Blockers',
+        'Blockers per review'
+      ]
+
+      // A model's figures, or those of one of its versions, which are hidden
+      // until the model's row is opened.
+      const reviewerRow = ({ row, label, parent }) => {
+        const node = el({
+          tag: 'tr',
+          children: [
+            el({
+              tag: 'td',
+              attrs: parent ? { style: 'padding-left: 1.2em' } : {},
+              children: [
+                label,
+                ...(row.tooFew
+                  ? [
+                      el({
+                        tag: 'span',
+                        className: 'muted',
+                        text: ' (too few reviews to judge)'
+                      })
+                    ]
+                  : [])
+              ]
+            }),
+            ...[
+              row.reviews,
+              row.blockers,
+              row.blockersPerReview?.toFixed(1) ?? '–'
+            ].map((value) => el({ tag: 'td', text: String(value) }))
+          ]
+        })
+        if (parent) node.dataset.parent = parent
+        return node
+      }
+
+      // What people raised isn't a row beside the models: it's only what no
+      // agent's review had, so a rate would look worse than it is.
+      const peopleText = ({ findings, blockers, prs }) =>
+        findings === 0
+          ? "People: no problems logged yet beyond what agents' reviews raised. People's comments are read once a PR merges."
+          : `People: ${plural({ count: findings, noun: 'problem' })} that no agent's review had raised, on ${plural({ count: prs, noun: 'merged PR' })}. ${blockers} of them ${blockers === 1 ? 'was a blocker' : 'were blockers'}.`
+
+      const showReviewers = ({ models, people }) => {
+        const table = document.getElementById('reviewers-table')
+        table.hidden = models.length === 0
+        table.replaceChildren(
+          el({
+            tag: 'caption',
+            className: 'visually-hidden',
+            text: 'Blockers raised by each model'
+          }),
+          el({
+            tag: 'thead',
+            children: [
+              el({
+                tag: 'tr',
+                children: REVIEWER_COLUMNS.map((text) =>
+                  el({ tag: 'th', text, attrs: { scope: 'col' } })
+                )
+              })
+            ]
+          }),
+          el({
+            tag: 'tbody',
+            children: models.flatMap(({ versions, ...row }) => {
+              const id = `reviewer:${row.name}`
+              // Nothing to open if its only version is the row itself.
+              if (versions.length === 1 && versions[0].name === row.name) {
+                return [reviewerRow({ row, label: row.name })]
+              }
+              return [
+                reviewerRow({
+                  row,
+                  label: toggleLabel({ label: row.name, id, table })
+                }),
+                ...versions.map((version) =>
+                  reviewerRow({ row: version, label: version.name, parent: id })
+                )
+              ]
+            })
+          })
+        )
+        showOpened(table)
+        document.getElementById('reviewers-people').textContent =
+          peopleText(people)
+      }
+
+      const MIN_OVERLAP_COMPARISONS = 10
+
+      // Whether agent reviews of the same commit, from different people's
+      // bridges, caught the same blockers: is a second AI review worth it?
+      const showOverlap = (overlap) => {
+        const node = document.getElementById('overlap')
+        if (overlap.comparisons === 0) {
+          node.className = 'muted'
+          node.textContent =
+            "No PR has had two agent reviews of the same commit yet. When a teammate's agent has already reviewed the commit yours reviews, their blockers are compared here."
+          return
+        }
+        const share =
+          overlap.blockers > 0
+            ? Math.round((overlap.caughtByOne / overlap.blockers) * 100)
+            : 0
+        node.className = overlap.caughtByOne > 0 ? 'due' : 'muted'
+        node.textContent = [
+          `${plural({ count: overlap.comparisons, noun: 'pair' })} of agent reviews of the same commit, on ${plural({ count: overlap.prs, noun: 'PR' })}.`,
+          overlap.blockers === 0
+            ? 'Neither review found a blocker.'
+            : `Of ${plural({ count: overlap.blockers, noun: 'blocker' })}, ${overlap.caughtByOne} (${share}%) were caught by only one review, ${overlap.both} by both, and ${overlap.severityDiffers} by both but rated lower by one. That's an upper bound: the earlier review counts only what it posted, after leaving out points already raised.`,
+          ...(overlap.comparisons < MIN_OVERLAP_COMPARISONS
+            ? [`Too few to judge yet (under ${MIN_OVERLAP_COMPARISONS}).`]
+            : [])
+        ].join(' ')
+      }
+
+      const DAY_MS = 24 * 60 * 60 * 1000
+
+      // The two lines, in the categorical palette's first two slots, both
+      // checked for contrast and colour-blind separation on the page.
+      const SERIES = [
+        {
+          key: 'blockersPerReview',
+          label: 'Blockers per review',
+          color: '#338ced'
+        },
+        {
+          key: 'suggestionsPerReview',
+          label: 'Suggestions per review',
+          color: '#e76624'
+        }
+      ]
+
+      const cssVar = (name) =>
+        getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+      let trendChart
+
+      // Where a point sits in time: the middle of its day, or of its week.
+      const pointTime = ({ bucket, date }) =>
+        new Date(`${date}T00:00:00`).getTime() +
+        (bucket === 'week' ? 3.5 : 0.5) * DAY_MS
+
+      // Where an applied analysis's line sits: when its rule changes merged
+      // to main, from when reviews read them.
+      const appliedTime = ({ at }) => Date.parse(at)
+
+      const pointLabel = ({ bucket, date }) =>
+        bucket === 'week' ? `Week of ${formatDate(date)}` : formatDate(date)
+
+      // Draws a vertical line at each applied analysis, numbered as the table
+      // under the chart, and a crosshair at the point hovered.
+      const ruleLinesPlugin = ({ times, muted }) => ({
+        id: 'ruleLines',
+        afterDatasetsDraw: (chart) => {
+          const { ctx, chartArea, scales } = chart
+          ctx.save()
+          ctx.strokeStyle = muted
+          ctx.fillStyle = muted
+          ctx.lineWidth = 1
+          ctx.font = '12px system-ui, sans-serif'
+          ctx.textAlign = 'center'
+          times.forEach((time, index) => {
+            const x = Math.round(scales.x.getPixelForValue(time)) + 0.5
+            ctx.setLineDash([4, 3])
+            ctx.beginPath()
+            ctx.moveTo(x, chartArea.top)
+            ctx.lineTo(x, chartArea.bottom)
+            ctx.stroke()
+            ctx.fillText(String(index + 1), x, chartArea.top - 6)
+          })
+          const [active] = chart.tooltip?.getActiveElements() ?? []
+          if (active) {
+            ctx.setLineDash([])
+            ctx.beginPath()
+            ctx.moveTo(active.element.x, chartArea.top)
+            ctx.lineTo(active.element.x, chartArea.bottom)
+            ctx.stroke()
+          }
+          ctx.restore()
+        }
+      })
+
+      const showLegendAndUpdates = ({ appliedAnalyses }) => {
+        document.querySelector('#trend .legend').replaceChildren(
+          ...SERIES.map(({ label, color }) =>
+            el({
+              tag: 'li',
+              children: [
+                el({
+                  tag: 'span',
+                  className: 'key',
+                  attrs: {
+                    style: `background: ${color}`,
+                    'aria-hidden': 'true'
+                  }
+                }),
+                label
+              ]
+            })
+          )
+        )
+        const updates = document.getElementById('trend-updates')
+        updates.hidden = appliedAnalyses.length === 0
+        updates.replaceChildren(...updatesTable(appliedAnalyses))
+      }
+
+      // A rate before an update and since, e.g. "1.20 → 0.80"; a dash for a
+      // stretch with no reviews.
+      const beforeAndSince = ({ before, since, key }) =>
+        `${before ? before[key].toFixed(2) : '–'} → ${since ? since[key].toFixed(2) : '–'}`
+
+      // Each rules update, numbered as its dashed line on the chart, with a
+      // link to its report and the findings per review before and since.
+      const updatesTable = (appliedAnalyses) => [
+        el({
+          tag: 'caption',
+          className: 'visually-hidden',
+          text: 'Rule updates from applied analyses, with findings per review before and since each'
+        }),
+        el({
+          tag: 'thead',
+          children: [
+            el({
+              tag: 'tr',
+              children: [
+                'Line',
+                'Merged to main',
+                'Report',
+                'Made from',
+                ...SERIES.map(({ label }) => `${label}: before → since`)
+              ].map((text) => el({ tag: 'th', text, attrs: { scope: 'col' } }))
+            })
+          ]
+        }),
+        el({
+          tag: 'tbody',
+          children: appliedAnalyses.map((update, index) =>
+            el({
+              tag: 'tr',
+              children: [
+                el({ tag: 'td', text: String(index + 1) }),
+                el({ tag: 'td', text: formatDateTime(update.at) }),
+                el({
+                  tag: 'td',
+                  children: [
+                    el({
+                      tag: 'a',
+                      text: `Analysis of ${formatDate(update.id.slice(0, 10))}`,
+                      attrs: {
+                        href: update.reportUrl,
+                        target: '_blank',
+                        rel: 'noopener'
+                      }
+                    })
+                  ]
+                }),
+                el({
+                  tag: 'td',
+                  text:
+                    update.reviews === null
+                      ? '–'
+                      : plural({ count: update.reviews, noun: 'PR review' })
+                }),
+                ...SERIES.map(({ key }) =>
+                  el({ tag: 'td', text: beforeAndSince({ ...update, key }) })
+                )
+              ]
+            })
+          )
+        })
+      ]
+
+      // The chart's axes: time across, ticked at each point, and findings
+      // per review up from zero.
+      const trendScales = ({ trend, times }) => {
+        const muted = cssVar('--muted')
+        const grid = { color: cssVar('--line'), lineWidth: 1 }
+        const half = (trend.bucket === 'week' ? 3.5 : 0.5) * DAY_MS
+        const changeTimes = trend.appliedAnalyses.map(appliedTime)
+        return {
+          x: {
+            type: 'linear',
+            min: Math.min(times[0] - half, ...changeTimes),
+            max: Math.max(times.at(-1) + half, ...changeTimes),
+            grid: { display: false },
+            border: { color: grid.color },
+            afterBuildTicks: (axis) => {
+              axis.ticks = times.map((value) => ({ value }))
+            },
+            ticks: {
+              color: muted,
+              callback: (value) =>
+                formatDate(
+                  trend.points[times.indexOf(value)]?.date ?? ''
+                ).replace(/ \d{4}$/, '')
+            }
+          },
+          y: {
+            beginAtZero: true,
+            grid,
+            border: { display: false },
+            title: { display: true, text: 'Findings per review', color: muted },
+            ticks: { color: muted }
+          }
+        }
+      }
+
+      const trendTooltip = ({ trend }) => ({
+        backgroundColor: cssVar('--panel-raised'),
+        borderColor: cssVar('--line'),
+        borderWidth: 1,
+        titleColor: cssVar('--text'),
+        bodyColor: cssVar('--text'),
+        footerColor: cssVar('--muted'),
+        footerFont: { weight: 'normal' },
+        callbacks: {
+          title: ([item]) =>
+            pointLabel({
+              bucket: trend.bucket,
+              ...trend.points[item.dataIndex]
+            }),
+          label: (item) =>
+            `${item.parsed.y.toFixed(2)} ${SERIES[item.datasetIndex].label.toLowerCase()}`,
+          footer: ([item]) =>
+            plural({
+              count: trend.points[item.dataIndex].reviews,
+              noun: 'review'
+            })
+        }
+      })
+
+      // Blockers and suggestions per review over time, with a line at each
+      // change to the rules, so the reader can see whether one cut them.
+      const showTrend = (trend) => {
+        const about = document.getElementById('trend-about')
+        const chart = document.getElementById('trend-chart')
+        trendChart?.destroy()
+        chart.hidden = trend.points.length === 0
+        if (chart.hidden) {
+          about.textContent = 'No reviews recorded yet.'
+          return
+        }
+        about.textContent = `Blockers and suggestions per review, by ${trend.bucket}, at both stages. ${trend.appliedAnalyses.length ? "Each dashed line is when an applied analysis's rule changes merged to main, numbered as in the table under the chart, which has the findings per review before and since each." : "No analysis's rule changes have merged to main yet: each one applied from the Improve rules & skills page adds a dashed line once it merges."} Small differences can be noise, and a new rule can raise findings at first because the reviewer now looks for it.`
+        showLegendAndUpdates(trend)
+        const times = trend.points.map(({ date }) =>
+          pointTime({ bucket: trend.bucket, date })
+        )
+        const canvas = document.getElementById('trend-canvas')
+        canvas.setAttribute(
+          'aria-label',
+          'Line chart of blockers and suggestions per review over time, with a dashed line at each rules update.'
+        )
+        trendChart = new Chart(canvas, {
+          type: 'line',
+          data: {
+            datasets: SERIES.map(({ key, label, color }) => ({
+              label,
+              data: trend.points.map((point, index) => ({
+                x: times[index],
+                y: point[key]
+              })),
+              borderColor: color,
+              backgroundColor: color,
+              borderWidth: 2,
+              pointRadius: 4,
+              pointHoverRadius: 5,
+              pointBorderColor: cssVar('--page'),
+              pointBorderWidth: 2
+            }))
+          },
+          options: {
+            maintainAspectRatio: false,
+            animation: false,
+            layout: { padding: { top: 16 } },
+            interaction: { mode: 'index', intersect: false },
+            scales: trendScales({ trend, times }),
+            plugins: {
+              legend: { display: false },
+              tooltip: trendTooltip({ trend })
+            }
+          },
+          plugins: [
+            ruleLinesPlugin({
+              times: trend.appliedAnalyses.map(appliedTime),
+              muted: cssVar('--muted')
+            })
+          ]
+        })
+      }
+
+      const showProblem = (message) => {
+        document.getElementById('overview').textContent = message
+      }
+
+      const load = async () => {
+        let response
+        try {
+          response = await api({
+            path:
+              since === 'update'
+                ? '/api/insights?since=update'
+                : '/api/insights'
+          })
+        } catch (error) {
+          console.error('Insights request failed', error)
+          // fetch fails with a TypeError when it can't connect at all.
+          showProblem(
+            error instanceof TypeError
+              ? "Can't reach the bridge. Is it running?"
+              : "Couldn't read the insights. The bridge's log says why."
+          )
+          return
+        }
+        try {
+          show(await response.json())
+        } catch (error) {
+          console.error("Couldn't show the insights", error)
+          showProblem(
+            "Couldn't show the insights. The browser console says why."
+          )
+        }
+      }
+
+      load()
+    </script>
+  </body>
+</html>

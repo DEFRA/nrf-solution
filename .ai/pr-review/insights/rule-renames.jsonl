@@ -1,0 +1,18 @@
+{"date":"2026-12-23","from":"SKILL review-nrf-code step 6 (callers)","to":"index.md > Every change"}
+{"date":"2026-12-23","from":"tests.md > Config values in tests","to":"tests.md > Constants vs literals in expectations"}
+{"date":"2026-12-23","from":"tests.md > Session guards","to":"tests.md > Location"}
+{"date":"2026-12-23","from":"tests.md > Testing page forms","to":"tests.md > Frontend test helpers"}
+{"date":"2026-12-23","from":"tests.md > Using a running server in tests","to":"tests.md > Frontend test helpers"}
+{"date":"2026-12-23","from":"tests.md > Using sessions in tests","to":"tests.md > Frontend test helpers"}
+{"date":"2026-12-23","from":"tests.md > Signed-in pages","to":"tests.md > Frontend test helpers"}
+{"date":"2026-12-23","from":"javascript.md > Dates","to":"javascript.md > Formatting values shown to users"}
+{"date":"2026-12-23","from":"html.md > Date formatting","to":"javascript.md > Formatting values shown to users"}
+{"date":"2026-12-23","from":"javascript.md > Services pattern","to":"javascript.md > Services"}
+{"date":"2026-12-23","from":"javascript.md > Backend-to-backend HTTP calls","to":"javascript.md > Services"}
+{"date":"2026-12-23","from":"javascript.md > Tracing","to":"javascript.md > Services"}
+{"date":"2026-12-23","from":"styles.md > Use GOV.UK utility classes over custom CSS","to":"styles.md > Use GOV.UK SASS helpers"}
+{"date":"2026-12-23","from":"styles.md > Use GOV.UK breakpoint mixins","to":"styles.md > Use GOV.UK SASS helpers"}
+{"date":"2026-12-23","from":"python-fastapi.md > Dependencies","to":null}
+{"date":"2026-12-23","from":"python-fastapi.md > Key Priorities","to":null}
+{"date":"2026-12-23","from":"geospatial.md > AI-generated code rules","to":null}
+{"date":"2026-12-23","from":"geospatial.md > Common mistakes to avoid","to":null}

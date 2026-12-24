@@ -25,7 +25,7 @@ _Reviewed by <model>_
 
 The review `body` has, with a blank line between each:
 
-1. `🤖 Review agent: <totals>`, for example `🤖 Review agent: 1 blocker, 2 suggestions`.
+1. `🤖 Review agent: <totals>`, for example `🤖 Review agent: 1 blocker, 2 suggestions`. The PR review bridge in `.ai/pr-review` uses this prefix to tell agent reviews from your own.
 2. Any findings with no line in the diff, each as ``- `<file>`: `` followed by its label, text and ID line as above, without the model line.
 3. `_Reviewed by <model>_`, naming every model that reviewed, if known.
 

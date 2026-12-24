@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NRF PR review: improve rules &amp; skills</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="stylesheet" href="/common.css" />
+    <style>
+      .analyse-warning {
+        border-left-color: var(--cta);
+      }
+      .analysis-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+      }
+      .analysis-timer {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+      }
+      .analyse-warning,
+      .report {
+        margin-top: 12px;
+      }
+      /* The report reads as one quiet block, like the intro. */
+      .report,
+      .report * {
+        color: var(--muted);
+      }
+      .report h2 {
+        font-size: 17px;
+        margin: 20px 0 4px;
+      }
+      .report h3 {
+        font-size: 15px;
+        margin: 20px 0 4px;
+      }
+      .report h4 {
+        font-size: 14px;
+        margin: 16px 0 4px;
+      }
+      .report h5 {
+        font-size: 13px;
+        margin: 12px 0 4px;
+      }
+      /* A folded section's heading sits beside its chevron. */
+      .report summary {
+        display: flex;
+        align-items: center;
+      }
+      .report summary > h3,
+      .report summary > h4 {
+        margin: 0;
+      }
+      .report details {
+        margin: 12px 0;
+      }
+      .report details > :not(summary) {
+        margin-left: 1.2em;
+      }
+      .report pre {
+        overflow-x: auto;
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      .why-section {
+        white-space: pre-wrap;
+      }
+      .analyse-warning p {
+        margin: 0 0 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>
+        <!-- The GitHub mark (Octicons mark-github, MIT licence), as in the favicon: a
+             rounded block of the heading's green with the octocat cut out,
+             cropped so the octocat's body meets the bottom edge. -->
+        <svg class="logo" viewBox="0.69 0.69 14.62 14.62" aria-hidden="true">
+          <mask id="logo-cutout">
+            <rect width="16" height="16" fill="#fff" />
+            <g transform="translate(0.2 0.1) scale(0.975)">
+              <circle cx="8" cy="8" r="7.6" fill="#000" />
+              <path
+                fill="#fff"
+                d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+              />
+            </g>
+          </mask>
+          <rect
+            x="0.69"
+            y="0.69"
+            width="14.62"
+            height="14.62"
+            rx="2.6"
+            fill="currentColor"
+            mask="url(#logo-cutout)"
+          />
+        </svg>
+        Nature Restoration Fund PR reviews
+      </h1>
+      <span
+        id="status"
+        class="muted"
+        title="Tokens are what this bridge's Claude runs used (input, output and cache writes), counted against your Claude plan"
+      ></span>
+    </header>
+    <nav>
+      <a href="/">Reviews dashboard</a>
+      <a href="/insights">Insights</a>
+      <a href="/improve-rules" aria-current="page"
+        >Improve rules &amp; skills</a
+      >
+      <a href="/pr-timings">PR stats</a>
+    </nav>
+
+    <section aria-label="Rule recommendations">
+      <p class="muted">
+        Analyse review issues since rules were last updated from an analysis.<br />
+        The new analysis will find themes and recommend lint and rule
+        changes.<br />
+        It assesses all rules, skills and docs in nrf-solution and its
+        submodules, on their latest main, starting with Claude Code's
+        <code>/doctor prompt-audit</code>.<br />
+        <span id="analysis-uses">It uses Opus with high effort.</span>
+      </p>
+      <p id="rules-run" class="muted" hidden></p>
+      <p id="unpulled" class="due" hidden></p>
+      <div class="analysis-actions">
+        <button id="analyse" class="primary" type="button">Analyse</button>
+        <button id="apply" class="primary" type="button" hidden>
+          Apply recommended changes
+        </button>
+        <button id="discard" class="muted" type="button" hidden>Cancel</button>
+        <span
+          id="analysis-timer"
+          class="analysis-timer"
+          role="timer"
+          aria-label="Time elapsed"
+          hidden
+        ></span>
+        <span
+          id="analysis-status"
+          class="muted"
+          role="status"
+          tabindex="-1"
+        ></span>
+      </div>
+      <div id="analyse-warning" class="due analyse-warning" hidden>
+        <p id="analyse-warning-text" class="muted"></p>
+        <div class="analysis-actions">
+          <button
+            id="analyse-continue"
+            class="primary"
+            type="button"
+            aria-describedby="analyse-warning-text"
+          >
+            Continue
+          </button>
+          <button id="analyse-cancel" class="muted" type="button">
+            Cancel
+          </button>
+        </div>
+      </div>
+      <div id="report" class="report" hidden></div>
+    </section>
+
+    <script src="/common.js"></script>
+    <script>
+      const TOKEN = '{{token}}'
+
+      // How often to check on an analysis that's waiting or running.
+      const ANALYSIS_POLL_MS = 2000
+
+      // The latest rules-run reminder, to warn before analysing too early.
+      let latestRulesRun = null
+
+      // Read out only, as the report below shows it's done, for an analysis
+      // that wasn't timed.
+      const FINISHED = 'Finished.'
+
+      // How long something took, e.g. "7 min 42 s", or "42 s" under a minute.
+      const formatDuration = (ms) => {
+        const seconds = Math.round(ms / 1000)
+        const minutes = Math.floor(seconds / 60)
+        return minutes ? `${minutes} min ${seconds % 60} s` : `${seconds} s`
+      }
+
+      // While work runs, the latest step it's taken, replacing the one before.
+      const describeAnalysis = ({ status, error, step, analysis }) => {
+        if (status === 'queued') {
+          return 'Waiting for the review running now to finish.'
+        }
+        if (status === 'running' || status === 'applying') {
+          return step ?? 'Starting…'
+        }
+        if (status === 'failed') return error
+        if (justApplied) return 'Rule changes made: what to do next is below.'
+        if (!analysis) return ''
+        return analysis.durationMs
+          ? `Finished in ${formatDuration(analysis.durationMs)}.`
+          : FINISHED
+      }
+
+      // How long since a time, as minutes and seconds, e.g. "2:05".
+      const elapsedSince = (iso) => {
+        const seconds = Math.max(
+          0,
+          Math.floor((Date.now() - Date.parse(iso)) / 1000)
+        )
+        return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+      }
+
+      // Counts up from when the analysis was queued or started, every second
+      // until it's done.
+      let timerInterval = null
+      const showTimer = (since) => {
+        const timer = document.getElementById('analysis-timer')
+        clearInterval(timerInterval)
+        timer.hidden = !since
+        if (!since) return
+        const tick = () => {
+          timer.textContent = elapsedSince(since)
+        }
+        tick()
+        timerInterval = setInterval(tick, 1000)
+      }
+
+      // Whether the last state seen was busy, so a failed check still tries
+      // again, and whether its rule changes were being made, to say when
+      // they're done.
+      let analysisBusy = false
+      let wasApplying = false
+      let justApplied = false
+      // The analysis shown, so "Apply recommended changes" applies that one.
+      let shownAnalysisId = null
+      // Writes the status only when it changes: screen readers announce
+      // every write to it.
+      const setAnalysisStatus = (text) => {
+        const status = document.getElementById('analysis-status')
+        if (status.textContent !== text) status.textContent = text
+      }
+
+      // A line's inline markdown as nodes: `code` and **bold**, the rest text.
+      const inlineMarkdown = (text) => {
+        const nodes = []
+        let last = 0
+        for (const match of text.matchAll(/`[^`]+`|\*\*[^*]+\*\*/g)) {
+          const [token] = match
+          nodes.push(
+            text.slice(last, match.index),
+            token.startsWith('`')
+              ? el({ tag: 'code', text: token.slice(1, -1) })
+              : el({ tag: 'strong', text: token.slice(2, -2) })
+          )
+          last = match.index + token.length
+        }
+        nodes.push(text.slice(last))
+        return nodes.filter((node) => node !== '')
+      }
+
+      // The report's markdown as elements, built as text, never HTML:
+      // headings, paragraphs, nested lists and code blocks. Tables and links
+      // show as plain text.
+      const renderMarkdown = (markdown) => {
+        // Where the next line goes: the blocks so far, the paragraph being
+        // added to, the lists open at each indent (outermost first) and the
+        // code block being filled.
+        const state = { blocks: [], paragraph: null, lists: [], code: null }
+        for (const line of markdown.split('\n')) {
+          addCodeLine(state, line) ||
+            addBlankLine(state, line) ||
+            addHeading(state, line) ||
+            addBoldHeading(state, line) ||
+            addListItem(state, line) ||
+            addContinuation(state, line) ||
+            addParagraphLine(state, line)
+        }
+        return state.blocks
+      }
+
+      // Each add… takes a line if it's that kind, and says whether it did.
+      const addCodeLine = (state, line) => {
+        const isFence = line.trimStart().startsWith('```')
+        if (state.code) {
+          if (isFence) state.code = null
+          else state.code.textContent += `${line}\n`
+          return true
+        }
+        if (!isFence) return false
+        state.paragraph = null
+        state.code = el({ tag: 'code' })
+        state.blocks.push(el({ tag: 'pre', children: [state.code] }))
+        return true
+      }
+
+      const addBlankLine = (state, line) => {
+        if (line.trim()) return false
+        state.paragraph = null
+        return true
+      }
+
+      const addHeading = (state, line) => {
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+        if (!heading) return false
+        state.paragraph = null
+        state.lists = []
+        // A report's sections are ## headings, their subsections ###.
+        const tag = ['h3', 'h3', 'h4'][heading[1].length - 1] ?? 'h5'
+        state.blocks.push(el({ tag, children: inlineMarkdown(heading[2]) }))
+        return true
+      }
+
+      // A line all in bold, outside a list or paragraph, heads a subsection,
+      // as older reports wrote them, e.g. "**Theme 1: Test data …**".
+      const addBoldHeading = (state, line) => {
+        const bold = /^\*\*([^*]+)\*\*$/.exec(line.trim())
+        if (!bold || state.paragraph || line.startsWith(' ')) return false
+        state.lists = []
+        state.blocks.push(el({ tag: 'h4', children: inlineMarkdown(bold[1]) }))
+        return true
+      }
+
+      // Starts a list where the indent or kind of list changes. A numbered
+      // list carries on from its item's number, so one split by a paragraph
+      // doesn't restart at 1.
+      const addListItem = (state, line) => {
+        const item = /^(\s*)([-*]|(\d+)\.)\s+(.*)$/.exec(line)
+        if (!item) return false
+        state.paragraph = null
+        const [, spaces, , number, text] = item
+        const indent = spaces.length
+        const tag = number ? 'ol' : 'ul'
+        const { lists } = state
+        while (lists.length && indent < lists.at(-1).indent) lists.pop()
+        const open = lists.at(-1)
+        if (
+          open?.indent === indent &&
+          open.node.tagName !== tag.toUpperCase()
+        ) {
+          lists.pop()
+        }
+        if (!lists.length || indent > lists.at(-1).indent) {
+          const list = el({
+            tag,
+            ...(number && number !== '1' ? { attrs: { start: number } } : {})
+          })
+          if (lists.length) lists.at(-1).node.lastElementChild.append(list)
+          else state.blocks.push(list)
+          lists.push({ indent, node: list })
+        }
+        lists
+          .at(-1)
+          .node.append(el({ tag: 'li', children: inlineMarkdown(text) }))
+        return true
+      }
+
+      // An indented line carries on the innermost item it's indented under,
+      // closing any lists nested deeper.
+      const addContinuation = (state, line) => {
+        const indent = line.length - line.trimStart().length
+        const { lists } = state
+        if (!lists.length || indent === 0) return false
+        while (lists.length > 1 && lists.at(-1).indent >= indent) lists.pop()
+        lists
+          .at(-1)
+          .node.lastElementChild.append(' ', ...inlineMarkdown(line.trim()))
+        return true
+      }
+
+      const addParagraphLine = (state, line) => {
+        state.lists = []
+        if (state.paragraph) {
+          state.paragraph.append(' ', ...inlineMarkdown(line.trim()))
+        } else {
+          state.paragraph = el({
+            tag: 'p',
+            children: inlineMarkdown(line.trim())
+          })
+          state.blocks.push(state.paragraph)
+        }
+        return true
+      }
+
+      // What applying the report changed in the rules, and what it left,
+      // before the report.
+      const changesSection = (changes, id) =>
+        changes
+          ? [
+              el({ tag: 'h3', text: 'Changes made' }),
+              ...renderMarkdown(changes.made),
+              ...(changes.notDone
+                ? [
+                    el({ tag: 'h3', text: 'Not done' }),
+                    ...renderMarkdown(changes.notDone)
+                  ]
+                : []),
+              el({
+                tag: 'p',
+                text: `Review them with git diff, then commit what it changed here (the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md) on a branch off main, with this report and its snapshot: .ai/pr-review/insights/applied-analyses/${id}.md and .json. The rest of .ai/pr-review/insights stays on the branch the bridge runs from.`
+              }),
+              ...(changes.repos?.length
+                ? [
+                    el({
+                      tag: 'p',
+                      text: `Lint or rule changes are in ${changes.repos.join(', ')}: run each repo's tests, then raise a PR for each. A setting that needed code fixes may be easier to review in a PR of its own; Changes made says which ones did.`
+                    })
+                  ]
+                : []),
+              ...(changes.skipped?.length
+                ? [
+                    el({
+                      tag: 'p',
+                      text: describeSkipped(changes.skipped).trim()
+                    })
+                  ]
+                : []),
+              ...(changes.why ?? []).flatMap(whySection)
+            ]
+          : []
+
+      // A PR's Why section, drafted when the changes were made, to paste
+      // into its description so a reviewer can judge them on the problems
+      // they fix.
+      const whySection = ({ repo, section }) => {
+        const copy = el({
+          tag: 'button',
+          text: 'Copy',
+          attrs: { type: 'button' }
+        })
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(section)
+            copy.textContent = 'Copied'
+          } catch (error) {
+            console.error(error)
+            copy.textContent = "Couldn't copy: select the text instead"
+          }
+        })
+        return [
+          el({ tag: 'h3', text: `Why section for the ${repo} PR` }),
+          el({
+            tag: 'pre',
+            className: 'why-section',
+            children: [el({ tag: 'code', text: section })]
+          }),
+          copy
+        ]
+      }
+
+      // The rules the proposals move, rename, merge or drop, after the report.
+      // Applying doesn't save those in a submodule it left alone.
+      const renamesSection = ({ renames, changes }) => {
+        const leftAlone = new Set(changes?.skipped?.map(({ path }) => path))
+        return renames.length === 0
+          ? []
+          : [
+              el({ tag: 'h3', text: 'Rule renames' }),
+              el({
+                tag: 'p',
+                text: "Saved when its rule changes are applied, so findings citing a rule's old name count under its new one."
+              }),
+              el({
+                tag: 'ul',
+                children: renames.map(({ from, to, repo }) =>
+                  el({
+                    tag: 'li',
+                    children: [
+                      el({ tag: 'code', text: from }),
+                      ' → ',
+                      to ? el({ tag: 'code', text: to }) : 'dropped',
+                      ...(leftAlone.has(repo)
+                        ? [` (not saved: ${repo} was left alone)`]
+                        : [])
+                    ]
+                  })
+                )
+              })
+            ]
+      }
+
+      // The model and effort the analysis uses, e.g. "Opus with high effort".
+      const describeUses = ({ model, effort }) =>
+        `It uses ${model.charAt(0).toUpperCase()}${model.slice(1)} with ${effort} effort.`
+
+      // The tokens Claude runs used recently, top right, as on the dashboard.
+      const showTokens = ({ recentTokens, tokenWindowHours }) => {
+        document.getElementById('status').textContent =
+          recentTokens === undefined
+            ? ''
+            : `${formatTokens(recentTokens)} tokens in the last ${tokenWindowHours} hours`
+      }
+
+      // The report below the buttons: what applying it changed, if it has
+      // been, then the report and the rules it renames. Hidden while another
+      // analysis runs, as it's about to be replaced.
+      const showReport = ({ analysis, analysing }) => {
+        const report = document.getElementById('report')
+        report.hidden = !analysis || analysing
+        if (report.hidden || report.dataset.shown === shownVersion(analysis)) {
+          return
+        }
+        report.dataset.shown = shownVersion(analysis)
+        report.replaceChildren(
+          ...changesSection(analysis.changes, analysis.id),
+          ...aboutSection(analysis),
+          el({ tag: 'h2', text: 'Analysis recommendations' }),
+          ...foldSections(
+            withRenames({
+              blocks: renderMarkdown(withoutTitle(analysis.report)),
+              renames: renamesSection(analysis)
+            })
+          )
+        )
+      }
+
+      // A section that opens and closes, collapsed at first, with the
+      // dashboard's chevron left of its heading.
+      const foldable = (heading) =>
+        el({
+          tag: 'details',
+          children: [
+            el({
+              tag: 'summary',
+              children: [
+                el({
+                  tag: 'span',
+                  className: 'marker',
+                  attrs: { 'aria-hidden': 'true' }
+                }),
+                heading
+              ]
+            })
+          ]
+        })
+
+      // The report's blocks with each section (h3) and subsection (h4)
+      // folded under its heading. Anything before the first section stays as
+      // it is.
+      const foldSections = (blocks) => {
+        const top = []
+        let section = null
+        let subsection = null
+        for (const block of blocks) {
+          if (block.tagName === 'H3') {
+            section = foldable(block)
+            top.push(section)
+            subsection = null
+          } else if (block.tagName === 'H4' && section) {
+            subsection = foldable(block)
+            section.append(subsection)
+          } else if (section) {
+            const into = subsection ?? section
+            into.append(block)
+          } else {
+            top.push(block)
+          }
+        }
+        return top
+      }
+
+      // What got in the analysis's own way, before its recommendations: tool
+      // calls refused or failed and other problems it worked around, and
+      // what the model said could be better. Folded, as it's about the run,
+      // not the rules. Nothing if all went well.
+      const aboutSection = ({ issues = [], notes = '' }) => {
+        if (!issues.length && !notes.trim()) return []
+        const problems = issues.length
+          ? ` (${plural({ count: issues.length, noun: 'problem' })} while it ran)`
+          : ''
+        const section = foldable(
+          el({ tag: 'h3', text: `About this analysis${problems}` })
+        )
+        section.append(
+          ...(issues.length
+            ? [
+                el({
+                  tag: 'ul',
+                  children: issues.map((issue) =>
+                    el({ tag: 'li', text: issue })
+                  )
+                })
+              ]
+            : []),
+          ...renderMarkdown(notes)
+        )
+        return [section]
+      }
+
+      // The report's blocks with the rule renames just before its "Not enough
+      // evidence yet" section ("Watch list" in older reports), so that one
+      // stays last; at the end if the report has no such section.
+      const withRenames = ({ blocks, renames }) => {
+        const last = blocks.findIndex(
+          (block) =>
+            block.tagName === 'H3' &&
+            /not enough evidence yet|watch list/i.test(block.textContent)
+        )
+        return last === -1
+          ? [...blocks, ...renames]
+          : [...blocks.slice(0, last), ...renames, ...blocks.slice(last)]
+      }
+
+      // The report without a title of its own, which older reports have, e.g.
+      // "# Coding-rule insights: first run (24 PR reviews, …)": the page heads
+      // it. Its sections are ## headings.
+      const withoutTitle = (report) => report.replace(/^\s*# [^\n]*\n/, '')
+
+      // Which analysis the report shows, and whether applied, so polling
+      // doesn't redraw it unchanged.
+      const shownVersion = (analysis) =>
+        `${analysis.id}:${analysis.appliedOn ?? ''}`
+
+      const showAnalysis = (state) => {
+        const { status, analysis } = state
+        const analysing = status === 'queued' || status === 'running'
+        const busy = analysing || status === 'applying'
+        // The snapshot it saves changes the rules-run reminder.
+        if (wasApplying && !busy) load()
+        justApplied = wasApplying ? status === 'idle' : justApplied && !busy
+        wasApplying = status === 'applying'
+        analysisBusy = busy
+        shownAnalysisId = analysis?.id ?? null
+        // Once an analysis is ready, the choice is to apply it or discard it.
+        const choosing = Boolean(analysis && !analysis.appliedOn && !analysing)
+        const analyse = document.getElementById('analyse')
+        analyse.hidden = choosing
+        analyse.disabled = busy
+        analyse.textContent = analysing ? 'Analysing…' : 'Analyse'
+        const apply = document.getElementById('apply')
+        apply.hidden = !choosing
+        apply.disabled = busy
+        apply.textContent =
+          status === 'applying' ? 'Applying…' : 'Apply recommended changes'
+        const discard = document.getElementById('discard')
+        discard.hidden = !choosing
+        discard.disabled = busy
+        if (state.uses) {
+          document.getElementById('analysis-uses').textContent = describeUses(
+            state.uses
+          )
+        }
+        showTokens(state)
+        const text = describeAnalysis(state)
+        setAnalysisStatus(text)
+        document
+          .getElementById('analysis-status')
+          .classList.toggle('visually-hidden', text === FINISHED)
+        showTimer(busy ? state.since : null)
+
+        showReport({ analysis, analysing })
+        if (busy) setTimeout(loadAnalysis, ANALYSIS_POLL_MS)
+      }
+
+      const loadAnalysis = async () => {
+        try {
+          showAnalysis(
+            await (await api({ path: '/api/rules-analysis' })).json()
+          )
+        } catch (error) {
+          console.error("Couldn't read the rules analysis", error)
+          setAnalysisStatus(
+            "Couldn't read the rules analysis. The bridge's log says why."
+          )
+          if (analysisBusy) setTimeout(loadAnalysis, ANALYSIS_POLL_MS)
+        }
+      }
+
+      const startAnalysis = async () => {
+        try {
+          showAnalysis(
+            await (
+              await api({ path: '/api/rules-analysis', method: 'POST' })
+            ).json()
+          )
+        } catch (error) {
+          setAnalysisStatus(`Couldn't start the analysis: ${error.message}`)
+          // Another tab may have started one: show where it stands.
+          setTimeout(loadAnalysis, ANALYSIS_POLL_MS)
+        }
+      }
+
+      // Shows or hides the warning that it's early to analyse, keeping the
+      // Analyse button out of use while it's showing.
+      const showAnalyseWarning = (shown) => {
+        document.getElementById('analyse-warning').hidden = !shown
+        document.getElementById('analyse').disabled = shown
+      }
+
+      // Before the reminder says it's due, warns under the button first.
+      document.getElementById('analyse').onclick = () => {
+        if (!latestRulesRun || latestRulesRun.due) {
+          startAnalysis()
+          return
+        }
+        document.getElementById('analyse-warning-text').textContent =
+          `Recommend waiting for at least ${latestRulesRun.prsPerRun} new PRs, for a big enough sample to show patterns. Analyse anyway?`
+        showAnalyseWarning(true)
+        document.getElementById('analyse-continue').focus()
+      }
+
+      // The button that had focus hides with the warning, so focus moves to
+      // the status, which says what's happening.
+      document.getElementById('analyse-continue').onclick = () => {
+        showAnalyseWarning(false)
+        document.getElementById('analysis-status').focus()
+        startAnalysis()
+      }
+
+      document.getElementById('analyse-cancel').onclick = () => {
+        showAnalyseWarning(false)
+        document.getElementById('analyse').focus()
+      }
+
+      document.getElementById('apply').onclick = async () => {
+        if (
+          !confirm(
+            "Have the model make this report's changes? It edits the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md here. It switches each submodule, and nrf-library if it's beside nrf-solution, with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag, and edits their own rules and docs. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. Review the changes with git diff, commit what it changed here on a branch off main with the report and snapshot it saves in .ai/pr-review/insights/applied-analyses, and raise a PR for each repo it changed, pasting in the Why section it drafts for each."
+          )
+        ) {
+          return
+        }
+        try {
+          const response = await api({
+            path: '/api/rules-analysis/apply',
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: shownAnalysisId })
+          })
+          showAnalysis(await response.json())
+          document.getElementById('analysis-status').focus()
+        } catch (error) {
+          setAnalysisStatus(`Couldn't apply the rule changes: ${error.message}`)
+          document
+            .getElementById('analysis-status')
+            .classList.remove('visually-hidden')
+        }
+      }
+
+      // Forgets the analysis shown, unapplied, for the Analyse button to come
+      // back.
+      document.getElementById('discard').onclick = async () => {
+        try {
+          const response = await api({
+            path: '/api/rules-analysis/discard',
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: shownAnalysisId })
+          })
+          showAnalysis(await response.json())
+          // A newer analysis is kept, unread, so its Apply button may show
+          // instead.
+          const analyse = document.getElementById('analyse')
+          ;(analyse.hidden ? document.getElementById('apply') : analyse).focus()
+        } catch (error) {
+          setAnalysisStatus(`Couldn't discard the analysis: ${error.message}`)
+          document
+            .getElementById('analysis-status')
+            .classList.remove('visually-hidden')
+        }
+      }
+
+      // What the analysis would read: the findings since the rules were last
+      // updated, from how many PR reviews of how many PRs, plus reviews while
+      // coding, and whether the last update has yet to merge to main.
+      const show = (report) => {
+        const { rulesRun: status, unpulled: count } = report
+        const rulesRun = document.getElementById('rules-run')
+        const since = status.lastUpdate
+          ? 'Since the last rules update'
+          : 'With no rules update yet'
+        const waiting = status.unmerged
+          ? " The last applied analysis's changes haven't merged to main yet: the count restarts once they do."
+          : ''
+        rulesRun.textContent = `${since}, ${plural({ count: report.findings, noun: 'finding' })} from ${plural({ count: report.reviews, noun: 'review' })} of ${plural({ count: report.prs, noun: 'new PR' })} plus ${plural({ count: report.codingReviews, noun: 'review' })} while coding.${waiting}`
+        latestRulesRun = status
+        rulesRun.hidden = false
+        const unpulled = document.getElementById('unpulled')
+        unpulled.hidden = !count
+        unpulled.textContent = count
+          ? `Main has ${plural({ count, noun: 'review' })} you haven't pulled. Pull main before analysing, so the analysis includes them.`
+          : ''
+      }
+
+      const load = async () => {
+        try {
+          show(await (await api({ path: '/api/insights?since=update' })).json())
+        } catch (error) {
+          console.error("Couldn't read when the rules are due", error)
+          const rulesRun = document.getElementById('rules-run')
+          rulesRun.textContent =
+            error instanceof TypeError
+              ? "Can't reach the bridge. Is it running?"
+              : "Couldn't read when the rules are next due an update. The bridge's log says why."
+          rulesRun.hidden = false
+        }
+      }
+
+      load()
+      loadAnalysis()
+    </script>
+  </body>
+</html>

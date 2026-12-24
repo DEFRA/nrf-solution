@@ -16,15 +16,17 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
 
 ## Parameters
 
-1. **Files to review** (optional) — specific file paths to review; defaults to every file changed on the current branch vs `origin/main`, committed or not (see step 2)
+1. **Files to review** (optional) — specific file paths to review, and optionally the commit the changes started from; defaults to every file changed on the current branch vs `origin/main`, committed or not (see step 2)
 2. **GitHub PR URL** (optional) — if provided, use `gh pr diff <url>` to get the changed files instead of git diff
+
+Review the whole branch, or the whole PR, by default: new code can break code it doesn't touch. Pass **Files to review** and the commit a batch started from only when the user asks for it, on an unusually large unmerged branch where reviewing everything again on every run costs too much.
 
 ## Steps
 
 1. Read [.ai/rules/index.md](../../rules/index.md) and all files it links to, to load the project coding standards.
 2. Identify files to review:
    - If a GitHub PR URL was provided, run `gh pr diff <url> --name-only` to get the changed files, and `gh pr diff <url>` to read the diff content.
-   - Otherwise, if files were passed as a parameter, use those.
+   - Otherwise, if files were passed as a parameter, use those. Read their diff since the commit given (`git diff <commit> -- <files>`, plus any untracked ones in full), and review the lines it changes; read the rest of each file for context, and report what's outside the change only if the change makes it wrong.
    - Otherwise combine all of these, after `git fetch origin main`: `git diff --name-only origin/main...HEAD` (committed on the branch), `git diff --name-only HEAD` (staged and unstaged) and `git ls-files --others --exclude-standard` (untracked).
    - Review every one of those files, whoever wrote it, including uncommitted work carried over from an earlier session. Code in the PR is in scope even if this session didn't write it.
    - If there are no files, report that there is nothing to review and stop.
@@ -40,6 +42,7 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
    - For a new journey scenario, check whether an existing scenario's seed could reach the outcome, and flag tags that limit it to an environment or stub mode.
    - For each inline JSDoc type (`{{ ... }}`, `Awaited<ReturnType<...>>`, `import(...)` shapes) and each new `@typedef`, grep the repo for the same or an equivalent shape. A shape that already has a typedef, or that is written out in two or more places, is a Blocker under the typedef rule in `javascript.md`.
    - For each new exported option, enum value or fault in a test helper, check that a test in the files under review uses it. Report an unused one as a Suggestion: coverage tools do not measure `src/test-utils/`.
+   - For each exported function, schema or constant whose behaviour the change alters (what it accepts, returns or throws), grep the repo for its callers, and check each still works with it. A caller it breaks is a Blocker, even though the caller isn't under review.
    - Report every match that breaks a rule. List any other repeated value or shape you decided not to report, with the reason, under "Matches not reported" (see the output format), so nothing is dropped silently.
    - For each finding from any step, search the other files under review for the same problem (e.g. one test that mocks an internal helper means checking every changed test's `vi.mock` calls). List every instance in the finding, not one example.
 7. Output a structured report grouped by file (format below). Within each file, group findings by severity:

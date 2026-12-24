@@ -1,0 +1,19 @@
+{
+  "name": "nrf-pr-review",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/index.js",
+    "insights": "node scripts/insights.js",
+    "test": "node --test test/*.test.js",
+    "lint": "../../frontend/node_modules/.bin/eslint .",
+    "format": "../../frontend/node_modules/.bin/prettier --config ../../frontend/.prettierrc.js --write src test web scripts eslint-rules eslint.config.js"
+  },
+  "dependencies": {
+    "@slack/bolt": "^5.2.1",
+    "chart.js": "^4.6.3"
+  }
+}

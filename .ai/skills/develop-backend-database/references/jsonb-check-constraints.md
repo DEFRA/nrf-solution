@@ -8,8 +8,8 @@ the column is already applied). `schema-dump.mjs` (used by `generate-db-diagram`
 constraints, so the structure then reaches both the diagram and the catalogue
 without anyone hand-writing it.
 
-Worked example: `catchments` on `quote_edp_results` — column in changeSet `30`,
-constraint in changeSet `31` (`backend/changelog/db.changelog-3.2.xml`).
+Worked example: `catchments` on `quote_edp_impacts`, created with its
+constraint in changeSet `48` (`backend/changelog/db.changelog-4.1.xml`).
 
 Three things that decide whether the constraint is worth having:
 

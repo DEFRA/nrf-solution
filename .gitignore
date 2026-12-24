@@ -20,3 +20,6 @@ compose/sscl-sftp/keys/
 
 # AC test coverage reports are local-only (written by the check-ac-test-coverage skill)
 docs/ac-test-coverage-results/
+
+# Git worktrees, your own and the PR review bridge's for your PRs
+.worktrees/

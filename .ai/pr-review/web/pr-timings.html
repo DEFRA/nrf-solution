@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NRF PR stats</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="stylesheet" href="/common.css" />
+    <style>
+      .period-filter {
+        display: flex;
+        gap: 8px;
+        border: 0;
+        padding: 0;
+        margin: 24px 0 12px;
+      }
+      .period-filter button[aria-pressed='true'] {
+        background: var(--cta);
+        border-color: var(--cta);
+        color: #000;
+      }
+      .chart {
+        position: relative;
+        height: 320px;
+      }
+      .chart.short {
+        height: 200px;
+      }
+      .chart-title {
+        margin: 16px 0 4px;
+        font-size: 1rem;
+      }
+      .legend {
+        display: flex;
+        gap: 20px;
+        margin: 0 0 8px;
+        padding: 0;
+        list-style: none;
+      }
+      .legend li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .legend .key {
+        width: 16px;
+        height: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>
+        <!-- The GitHub mark (Octicons mark-github, MIT licence), as in the favicon: a
+             rounded block of the heading's green with the octocat cut out,
+             cropped so the octocat's body meets the bottom edge. -->
+        <svg class="logo" viewBox="0.69 0.69 14.62 14.62" aria-hidden="true">
+          <mask id="logo-cutout">
+            <rect width="16" height="16" fill="#fff" />
+            <g transform="translate(0.2 0.1) scale(0.975)">
+              <circle cx="8" cy="8" r="7.6" fill="#000" />
+              <path
+                fill="#fff"
+                d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+              />
+            </g>
+          </mask>
+          <rect
+            x="0.69"
+            y="0.69"
+            width="14.62"
+            height="14.62"
+            rx="2.6"
+            fill="currentColor"
+            mask="url(#logo-cutout)"
+          />
+        </svg>
+        Nature Restoration Fund PR reviews
+      </h1>
+    </header>
+    <nav>
+      <a href="/">Reviews dashboard</a>
+      <a href="/insights">Insights</a>
+      <a href="/improve-rules">Improve rules &amp; skills</a>
+      <a href="/pr-timings" aria-current="page">PR stats</a>
+    </nav>
+
+    <!-- Above both sections, as it sets the period of every chart. -->
+    <fieldset class="period-filter">
+      <legend class="visually-hidden">Period shown</legend>
+      <button type="button" data-period="threeMonths" aria-pressed="true">
+        Last 3 months
+      </button>
+      <button type="button" data-period="month" aria-pressed="false">
+        Last month
+      </button>
+    </fieldset>
+    <section id="timings" aria-labelledby="timings-heading">
+      <h2 id="timings-heading">How long PRs take</h2>
+      <!-- Says the PRs are being read, or why they couldn't be. -->
+      <p id="timings-status" class="muted">Reading PRs from GitHub…</p>
+      <div id="timings-chart" hidden>
+        <ul class="legend"></ul>
+        <div class="chart">
+          <canvas id="timings-canvas" role="img"></canvas>
+        </div>
+      </div>
+    </section>
+    <!-- Two charts, one over the other on the same time axis, rather than
+         one chart with two y-axes: their scales differ, and a second axis
+         would make the lines' crossings mean nothing. -->
+    <section id="merged" aria-labelledby="merged-heading">
+      <h2 id="merged-heading">Work merged</h2>
+      <p id="merged-about" class="muted"></p>
+      <div id="merged-charts" hidden>
+        <h3 class="chart-title">PRs merged</h3>
+        <div class="chart short">
+          <canvas id="merged-canvas" role="img"></canvas>
+        </div>
+        <h3 class="chart-title">Lines changed</h3>
+        <div class="chart short">
+          <canvas id="lines-canvas" role="img"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <script src="/chart.js"></script>
+    <script src="/common.js"></script>
+    <script>
+      const TOKEN = '{{token}}'
+
+      const DAY_MS = 24 * 60 * 60 * 1000
+
+      const cssVar = (name) =>
+        getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+      // A line for each step's median wait, by day or week. Time open is dashed, so
+      // it reads apart where the lines meet.
+      const TIMING_SERIES = [
+        {
+          key: 'firstReview',
+          label: 'Ready to first review',
+          color: '#338ced'
+        },
+        { key: 'approval', label: 'Ready to approval', color: '#e76624' },
+        {
+          key: 'merge',
+          label: 'Ready to merged',
+          color: '#9b59d0',
+          dash: [6, 4]
+        }
+      ]
+
+      // A number of hours, short: "45 min", "5.2 hours", "3.1 days".
+      // Times are in working hours; two working days or more are given in
+      // days, as long as the bridge says a working day is.
+      const formatHours = (hours) => {
+        const dayHours = timingsData.workingDayHours
+        if (hours < 1) return `${Math.round(hours * 60)} min`
+        if (hours < 2 * dayHours) return `${hours.toFixed(1)} working hours`
+        return `${(hours / dayHours).toFixed(1)} working days`
+      }
+
+      let timingsChart
+
+      // Both periods, read together; the one shown.
+      let timingsData
+      let period = 'threeMonths'
+
+      // Half a day or week, to centre a point in it.
+      const halfOf = (bucket) => (bucket === 'week' ? 3.5 : 0.5) * DAY_MS
+
+      const showPeriod = () => {
+        document.querySelectorAll('.period-filter button').forEach((button) => {
+          button.setAttribute(
+            'aria-pressed',
+            String(button.dataset.period === period)
+          )
+        })
+        if (timingsData) {
+          const timings = {
+            ...timingsData.periods[period],
+            repos: timingsData.repos
+          }
+          showTimings(timings)
+          showMerged(timings)
+        }
+      }
+
+      document.querySelectorAll('.period-filter button').forEach((button) => {
+        button.onclick = () => {
+          period = button.dataset.period
+          showPeriod()
+        }
+      })
+
+      // The time axis every chart shares: a tick on each day or week.
+      const timeAxis = ({ timings, times }) => {
+        const half = halfOf(timings.bucket)
+        return {
+          type: 'linear',
+          // Bar charts pad their x-axis by default; none here, so the bars
+          // sit under the line chart's points.
+          offset: false,
+          min: times[0] - half,
+          max: times.at(-1) + half,
+          grid: { display: false },
+          border: { color: cssVar('--line') },
+          afterBuildTicks: (axis) => {
+            axis.ticks = times.map((value) => ({ value }))
+          },
+          ticks: {
+            color: cssVar('--muted'),
+            autoSkip: true,
+            callback: (value) =>
+              formatDate(
+                timings.points[times.indexOf(value)]?.date ?? ''
+              ).replace(/ \d{4}$/, '')
+          }
+        }
+      }
+      // A y-axis from zero, with recessive grid lines. Every chart's y-axis
+      // is the same width, so their days or weeks line up down the page.
+      const valueAxis = (title) => ({
+        beginAtZero: true,
+        afterFit: (axis) => {
+          axis.width = 72
+        },
+        grid: { color: cssVar('--line'), lineWidth: 1 },
+        border: { display: false },
+        title: { display: true, text: title, color: cssVar('--muted') },
+        ticks: { color: cssVar('--muted'), precision: 0, maxTicksLimit: 6 }
+      })
+      const timingsScales = ({ timings, times }) => ({
+        x: timeAxis({ timings, times }),
+        y: valueAxis('Median working hours')
+      })
+
+      // A tooltip titled with the day or week, each line from label.
+      const tooltipOf = ({ timings, label }) => ({
+        backgroundColor: cssVar('--panel-raised'),
+        borderColor: cssVar('--line'),
+        borderWidth: 1,
+        titleColor: cssVar('--text'),
+        bodyColor: cssVar('--text'),
+        callbacks: {
+          title: ([item]) =>
+            `${timings.bucket === 'week' ? 'Week of ' : ''}${formatDate(timings.points[item.dataIndex].date)}`,
+          label
+        }
+      })
+      const timingsTooltip = ({ timings }) => ({
+        ...tooltipOf({
+          timings,
+          label: (item) => {
+            const { key, label } = TIMING_SERIES[item.datasetIndex]
+            const { count } = timings.points[item.dataIndex].metrics[key]
+            return `${label}: ${formatHours(item.parsed.y)} (${plural({ count, noun: 'PR' })})`
+          }
+        }),
+        // A step with no PRs that day or week has no point to describe.
+        filter: (item) => item.parsed.y !== null
+      })
+
+      const showTimingsLegend = () => {
+        document.querySelector('#timings .legend').replaceChildren(
+          ...TIMING_SERIES.map(({ label, color, dash }) =>
+            el({
+              tag: 'li',
+              children: [
+                el({
+                  tag: 'span',
+                  className: 'key',
+                  attrs: {
+                    style: dash
+                      ? `background: repeating-linear-gradient(90deg, ${color} 0 6px, transparent 6px 10px)`
+                      : `background: ${color}`,
+                    'aria-hidden': 'true'
+                  }
+                }),
+                label
+              ]
+            })
+          )
+        )
+      }
+
+      // Median time to a PR's first review and approval, from when it was
+      // ready for review, and how long it was open, so the reader can see
+      // whether PRs are waiting longer.
+      const showTimings = (timings) => {
+        const chart = document.getElementById('timings-chart')
+        timingsChart?.destroy()
+        chart.hidden = false
+        showTimingsLegend()
+        // Each point sits in the middle of its day or week.
+        const times = timings.points.map(
+          ({ date }) =>
+            new Date(`${date}T00:00:00`).getTime() + halfOf(timings.bucket)
+        )
+        const canvas = document.getElementById('timings-canvas')
+        canvas.setAttribute(
+          'aria-label',
+          'Line chart of the median working hours to first review, to approval and to merge over time.'
+        )
+        timingsChart = new Chart(canvas, {
+          type: 'line',
+          data: {
+            datasets: TIMING_SERIES.map(({ key, label, color, dash }) => ({
+              label,
+              data: timings.points.map((point, index) => ({
+                x: times[index],
+                y: point.metrics[key].medianHours
+              })),
+              spanGaps: true,
+              borderColor: color,
+              backgroundColor: color,
+              borderDash: dash ?? [],
+              borderWidth: 2,
+              pointRadius: 4,
+              pointHoverRadius: 5,
+              pointBorderColor: cssVar('--page'),
+              pointBorderWidth: 2
+            }))
+          },
+          options: {
+            maintainAspectRatio: false,
+            animation: false,
+            // No padding for the markers at the sides, which the half step
+            // either side of the first and last points leaves room for, so
+            // the plot lines up with the bar charts below.
+            layout: { autoPadding: false, padding: { top: 16, bottom: 6 } },
+            interaction: { mode: 'index', intersect: false },
+            scales: timingsScales({ timings, times }),
+            plugins: {
+              legend: { display: false },
+              tooltip: timingsTooltip({ timings })
+            }
+          }
+        })
+      }
+
+      let mergedChart
+      let linesChart
+      // A whole number with thousands separators: "12,345".
+      const formatCount = (count) => count.toLocaleString('en-GB')
+      // The PRs merged each day or week, and the lines they changed, in the
+      // timings chart's colours.
+      const MERGED_SERIES = [
+        {
+          canvas: 'merged-canvas',
+          value: ({ merged }) => merged.count,
+          axis: 'PRs',
+          color: TIMING_SERIES[0].color,
+          label: (value) => plural({ count: value, noun: 'PR' }) + ' merged',
+          describe: 'Bar chart of the number of PRs merged'
+        },
+        {
+          canvas: 'lines-canvas',
+          value: ({ merged }) => merged.linesChanged,
+          axis: 'Lines',
+          color: TIMING_SERIES[2].color,
+          label: (value) => `${formatCount(value)} lines changed`,
+          describe: 'Bar chart of the lines changed by the PRs merged'
+        }
+      ]
+      // One bar chart for a measure of the PRs merged, on the shared axis.
+      const mergedChartOf = ({ series, timings, times }) =>
+        new Chart(document.getElementById(series.canvas), {
+          type: 'bar',
+          data: {
+            datasets: [
+              {
+                data: timings.points.map((point, index) => ({
+                  x: times[index],
+                  y: series.value(point)
+                })),
+                backgroundColor: series.color,
+                borderRadius: { topLeft: 4, topRight: 4 },
+                borderSkipped: 'start',
+                barPercentage: 0.5,
+                categoryPercentage: 1
+              }
+            ]
+          },
+          options: {
+            maintainAspectRatio: false,
+            animation: false,
+            layout: { padding: { top: 8 } },
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+              x: timeAxis({ timings, times }),
+              y: valueAxis(series.axis)
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: tooltipOf({
+                timings,
+                label: (item) => series.label(item.parsed.y)
+              })
+            }
+          }
+        })
+      // How many PRs merged, and how much they changed, so the reader can
+      // see how much work lands each day or week.
+      const showMerged = (timings) => {
+        mergedChart?.destroy()
+        linesChart?.destroy()
+        const { count, linesChanged } = timings.merged
+        document.getElementById('merged-about').textContent =
+          `PRs merged by ${timings.bucket} in the ${plural({ count: timings.repos.length, noun: 'nrf-* repo' })}, from ${formatDate(timings.from)}: ${plural({ count, noun: 'PR' })} in all, changing ${formatCount(linesChanged)} lines. Lines changed are lines added plus lines removed, including generated files such as package-lock.json. Dependabot's and other bots' PRs don't count.`
+        document.getElementById('merged-charts').hidden = false
+        const times = timings.points.map(
+          ({ date }) =>
+            new Date(`${date}T00:00:00`).getTime() + halfOf(timings.bucket)
+        )
+        ;[mergedChart, linesChart] = MERGED_SERIES.map((series) => {
+          document
+            .getElementById(series.canvas)
+            .setAttribute(
+              'aria-label',
+              `${series.describe}, by ${timings.bucket}.`
+            )
+          return mergedChartOf({ series, timings, times })
+        })
+      }
+      const loadTimings = async () => {
+        const status = document.getElementById('timings-status')
+        try {
+          const response = await api({ path: '/api/pr-timings' })
+          timingsData = await response.json()
+          showPeriod()
+          status.hidden = true
+        } catch (error) {
+          console.error('PR timings request failed', error)
+          status.textContent =
+            error instanceof TypeError
+              ? "Can't reach the bridge. Is it running?"
+              : error.message
+        }
+      }
+
+      loadTimings()
+    </script>
+  </body>
+</html>
