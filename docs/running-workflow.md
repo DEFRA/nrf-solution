@@ -206,6 +206,18 @@ To update all submodules to the latest, on their current branches:
 git submodule update --remote --merge
 ```
 
+### `prune-merged-branches.sh`
+
+Deletes local branches in each submodule whose PR has been merged or closed.
+It keeps branches that have no upstream branch, have commits that aren't in the PR,
+have an open PR or no PR, or are checked out in any worktree, and says why.
+Requires the GitHub CLI (`gh`), logged in.
+
+```sh
+./prune-merged-branches.sh --dry-run # only list what would be deleted
+./prune-merged-branches.sh
+```
+
 ### `format.sh`
 
 Runs code formatters for all three services (frontend, backend, impact-assessor).
