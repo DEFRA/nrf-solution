@@ -32,3 +32,9 @@ export const fakeLogger = () => ({
   warn: mock.fn(),
   error: mock.fn()
 })
+
+/**
+ * Lets promises already under way settle.
+ * @returns {Promise<void>} Resolves once they have
+ */
+export const settle = () => new Promise((resolve) => setImmediate(resolve))

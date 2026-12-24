@@ -72,7 +72,14 @@ import {
 import { recheckPullRequest, reviewPullRequests } from './review.js'
 import { createRulesAnalyser } from './rules-analyser.js'
 import { INSIGHTS_PAGE_FILE, PAGE_FILE, startWebServer } from './web.js'
-import { readLastSeen, scanStart, writeLastSeen } from './last-seen.js'
+import {
+  createScanQueue,
+  readLastSeen,
+  scanStart,
+  scanStartAfterDrop,
+  writeLastSeen
+} from './last-seen.js'
+import { createSlackReceiver, onReconnect } from './slack-connection.js'
 import {
   checkOutMain,
   checkOutPullRequests,
@@ -127,9 +134,13 @@ if (missingTokens.length > 0) {
   process.exit(1)
 }
 
+const receiver = createSlackReceiver({
+  appToken: process.env.SLACK_APP_TOKEN,
+  logLevel: LogLevel.INFO
+})
 const app = new App({
   token: process.env.SLACK_BOT_TOKEN,
-  appToken: process.env.SLACK_APP_TOKEN,
+  receiver,
   socketMode: true,
   logLevel: LogLevel.INFO
 })
@@ -1453,26 +1464,58 @@ function recordSeen(ts) {
 let seenWrites = Promise.resolve()
 
 /**
- * Offers again any PR linked since the bridge last ran (see scanStart),
- * including in threads, that it hasn't reviewed, so a restart loses nothing.
+ * Reads the latest message seen as of now: a message arriving during the read
+ * waits its turn, so it can't hide those missed before it.
+ * @returns {Promise<number | undefined>} When it was posted (ms), if known
+ */
+function lastSeenNow() {
+  const reading = seenWrites.then(() => readLastSeen(config.lastSeenFile))
+  seenWrites = reading
+  return reading
+}
+
+/**
+ * Makes the catch-up for each time Slack reconnects: it offers any PR linked
+ * while disconnected. Unlike at startup, PRs skipped or failed before then
+ * aren't offered again.
+ * @param {string} botUserId - The bot's Slack user ID
+ * @returns {() => Promise<void>} The catch-up
+ */
+function createReconnectCatchUp(botUserId) {
+  const scanFrom = createScanQueue((since) =>
+    offerUnfinishedLinks({
+      botUserId,
+      since,
+      // Those that arrived live: their PRs may have been skipped since.
+      handled: new Set(jobs.list().map((job) => job.messageTs))
+    })
+  )
+  return async () =>
+    scanFrom(
+      scanStartAfterDrop({
+        lastSeen: await lastSeenNow(),
+        now: Date.now(),
+        maxAgeMs: config.catchUpMaxAgeMs
+      })
+    )
+}
+
+/**
+ * Offers any PR linked since a time, including in threads, that the bridge
+ * hasn't reviewed, so a restart or a dropped connection loses nothing.
  * A message with 💬 from the bridge (or ❓ from older reviews), or ✅ because
  * its PRs are approved, is skipped; one with nothing to raise has no reaction, so its PRs are looked
  * up again, but already reviewed at that commit, they aren't offered. PRs
  * that were skipped or whose review failed are offered again too. Reviews
  * restored without their Slack message are linked back to it first.
- * @param {string} botUserId - The bot's Slack user ID
+ * @param {{ botUserId: string, since: Date, handled?: Set<string | undefined> }} scan - The bot's Slack user ID, when to scan from, and the timestamps of messages to leave out
  */
-async function offerUnfinishedLinks(botUserId) {
-  const since = scanStart({
-    lastSeen: await readLastSeen(config.lastSeenFile),
-    now: Date.now(),
-    minAgeMs: config.pendingMaxAgeMs,
-    maxAgeMs: config.catchUpMaxAgeMs
-  })
+async function offerUnfinishedLinks({ botUserId, since, handled = new Set() }) {
   const { messages, isFinished } = await readWeekOfLinks({ botUserId, since })
   for (const message of messages) {
     if (
       Number(message.ts) * 1000 >= since.getTime() &&
+      !handled.has(message.ts) &&
       !isFinished(message) &&
       isNewPost(message) &&
       message.user !== botUserId
@@ -1728,11 +1771,26 @@ async function keepRefreshing(lastDelay) {
   setTimeout(() => keepRefreshing(delay), delay).unref()
 }
 
+// Read before connecting, as a message arriving then would move it on.
+const lastSeenBeforeStart = await readLastSeen(config.lastSeenFile)
 await app.start()
 app.logger.info(`Listening for PR links in channel ${ALLOWED_CHANNEL_ID} only`)
 const { user_id: botUserId } = await app.client.auth.test()
+onReconnect({
+  receiver,
+  catchUp: createReconnectCatchUp(botUserId),
+  logger: app.logger
+})
 try {
-  await offerUnfinishedLinks(botUserId)
+  await offerUnfinishedLinks({
+    botUserId,
+    since: scanStart({
+      lastSeen: lastSeenBeforeStart,
+      now: Date.now(),
+      minAgeMs: config.pendingMaxAgeMs,
+      maxAgeMs: config.catchUpMaxAgeMs
+    })
+  })
   await trackPullRequestsFromGitHub()
   await keepRefreshing()
 } finally {

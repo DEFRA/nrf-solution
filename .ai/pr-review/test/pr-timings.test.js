@@ -8,6 +8,7 @@ import {
   toTiming
 } from '../src/pr-timings.js'
 import { person } from './fixtures.js'
+import { settle } from './helpers.js'
 
 const HOUR_MS = 60 * 60 * 1000
 
@@ -367,7 +368,7 @@ describe('createPullRequestTimings', () => {
     time = new Date(now.getTime() + 61 * 60 * 1000)
 
     const given = await read()
-    await new Promise((resolve) => setImmediate(resolve))
+    await settle()
 
     assert.equal(given, first)
     // Two calls for each read: the repos, then their PRs.
@@ -392,7 +393,7 @@ describe('createPullRequestTimings', () => {
     time = new Date(now.getTime() + 61 * 60 * 1000)
 
     await read()
-    await new Promise((resolve) => setImmediate(resolve))
+    await settle()
 
     assert.equal(await read(), first)
     assert.match(logger.warn.mock.calls[0].arguments[0], /rate limited/)

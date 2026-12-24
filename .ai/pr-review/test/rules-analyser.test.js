@@ -10,6 +10,7 @@ import {
   savedAnalysis,
   silentLogger
 } from './fixtures.js'
+import { settle } from './helpers.js'
 
 const logger = silentLogger
 const { snapshot, ...shownAnalysis } = savedAnalysis
@@ -140,7 +141,7 @@ describe('createRulesAnalyser', () => {
     )
     work.resolve()
     await work.promise
-    await new Promise(setImmediate)
+    await settle()
 
     assert.equal((await analyser.state()).status, 'idle')
     assert.equal(tasks.length, 0)
@@ -174,7 +175,7 @@ describe('createRulesAnalyser', () => {
     })
 
     await analyser.apply({ id: savedAnalysis.id })
-    await new Promise(setImmediate)
+    await settle()
 
     const { status, error } = await analyser.state()
     assert.equal(status, 'failed')

@@ -46,3 +46,35 @@ export function scanStart({ lastSeen, now, minAgeMs, maxAgeMs }) {
   const from = Math.min(lastSeen ?? now, now - minAgeMs)
   return new Date(Math.max(from, now - maxAgeMs))
 }
+
+/**
+ * Where a scan after a dropped connection starts: just after the last message
+ * seen, so that message's PRs aren't offered again, and at most maxAgeMs back.
+ * @param {{ lastSeen?: number, now: number, maxAgeMs: number }} scan - When the last message seen was posted (ms), the time now, and the longest look-back
+ * @returns {Date} When to scan from
+ */
+export const scanStartAfterDrop = ({ now, lastSeen = now, maxAgeMs }) =>
+  // Dates drop the fraction of a millisecond that Slack's timestamps have.
+  new Date(Math.max(Math.floor(lastSeen) + 1, now - maxAgeMs))
+
+/**
+ * Runs scans one at a time. One that fails has its messages scanned by the
+ * next, however many have arrived since.
+ * @param {(since: Date) => Promise<void>} scan - Scans from a time
+ * @returns {(since: Date) => Promise<void>} Queues a scan, and fails if it does
+ */
+export function createScanQueue(scan) {
+  let lastRun = Promise.resolve()
+  let failedSince
+  const runFrom = async (since) => {
+    const from = failedSince && failedSince < since ? failedSince : since
+    failedSince = from
+    await scan(from)
+    failedSince = undefined
+  }
+  return (since) => {
+    const run = lastRun.then(() => runFrom(since))
+    lastRun = run.catch(() => {})
+    return run
+  }
+}

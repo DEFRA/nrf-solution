@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 
 import { createWorkQueue } from '../src/work-queue.js'
+import { settle } from './helpers.js'
 
 // Work that runs until it's told to finish, noting that it started.
 const held = ({ started, name }) => {
@@ -20,8 +21,6 @@ const held = ({ started, name }) => {
     }
   }
 }
-
-const settle = () => new Promise((resolve) => setImmediate(resolve))
 
 describe('createWorkQueue', () => {
   it('runs work in different repos at once, up to the limit', async () => {
