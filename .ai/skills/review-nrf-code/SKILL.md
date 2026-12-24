@@ -30,11 +30,14 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
    - If there are no files, report that there is nothing to review and stop.
 3. For each file, read the file and any associated test files in the same directory (`*.test.js`, `*.acceptance.test.js`).
 4. Run the automated checks and report each failure as a Blocker:
-   - `npm run lint` in the repo, which includes `local/no-object-jsdoc-type` (no `{object}` JSDoc types).
-   - `node .ai/skills/tools/check-fixture-literals.mjs <repo-dir>` from the nrf-solution root, which lists literals in the changed test lines that a fixture already holds.
+   - `npm run format:check` and `npm run lint` in the repo. Lint includes the team's own rules in `eslint-rules/`, such as `local/no-object-jsdoc-type` (no `{object}` JSDoc types).
+   - `node .ai/skills/tools/check-fixture-literals.mjs <repo-dir>` from the nrf-solution root. On the changed test lines, it lists literals a fixture already holds, literals another test file types, literals typed 3 or more times in one file, and helpers and `vi.mock` factories another test file already has.
 5. Review each file against the rules loaded in step 1, going through the Checklist at the top of `javascript.md` and `tests.md` one line at a time.
 6. **Check across files.** The review in step 5 reads one file at a time, so it misses copies spread over several files. For the files under review:
-   - For each string, number or date literal in a test file that a test could share (names, IDs, texts, times, expected messages), grep every test file in the repo and `src/test-utils/fixtures/` for the same value. A value typed in two or more test files, or already held by a fixture, is a Blocker under the fixture rule in `tests.md`; name every file and line.
+   - Check each match the script in step 4 reports; grep the test files yourself only for values it can't see, such as numbers and dates. A value typed in two or more test files, or already held by a fixture, is a Blocker under the fixture rule in `tests.md`; name every file and line.
+   - For each new Joi chain, limit, pattern, allowlist, formatter or endpoint path in source, grep `node_modules/@defra/nrf-library/src` and the repo for an existing one.
+   - For each thing the change adds, extracts or changes (fixture, helper, fragment, schema, export, behaviour), grep every submodule for copies, callers, fixtures and docs still on the old version (`index.md > Every change`; `docs/contributing.md > Changing an API contract`).
+   - For a new journey scenario, check whether an existing scenario's seed could reach the outcome, and flag tags that limit it to an environment or stub mode.
    - For each inline JSDoc type (`{{ ... }}`, `Awaited<ReturnType<...>>`, `import(...)` shapes) and each new `@typedef`, grep the repo for the same or an equivalent shape. A shape that already has a typedef, or that is written out in two or more places, is a Blocker under the typedef rule in `javascript.md`.
    - For each new exported option, enum value or fault in a test helper, check that a test in the files under review uses it. Report an unused one as a Suggestion: coverage tools do not measure `src/test-utils/`.
    - Report every match that breaks a rule. List any other repeated value or shape you decided not to report, with the reason, under "Matches not reported" (see the output format), so nothing is dropped silently.

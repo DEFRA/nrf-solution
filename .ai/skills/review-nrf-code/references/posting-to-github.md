@@ -20,7 +20,7 @@ _Reviewed by <model>_
 ```
 
 - **Label:** `🤖 **Blocker:**`, `🤖 **Suggestion:**` or `🤖 **Nit:**`.
-- **Model:** the exact ID of the model that reviewed, from the end of the report, for example `claude-opus-5-6` or `gpt-6.3-astra`. If you're posting for a reviewer that ran as a subagent, that may not be your own. If several models reviewed, give only those that raised this finding, separated by commas. Leave the line out if the report doesn't name a model.
+- **Model:** the exact ID of the model that reviewed, from the end of the report, as `<model-id>`, written as the model's own ID (never copy an example). If you're posting for a reviewer that ran as a subagent, that may not be your own. If several models reviewed, give only those that raised this finding, separated by commas. Leave the line out if the report doesn't name a model.
 - **ID:** the one step 8 of SKILL.md printed for the finding, so the comment can be matched to its log entry (GitHub hides it). Leave the line out if the findings weren't recorded.
 
 The review `body` has, with a blank line between each:
