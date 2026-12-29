@@ -27,7 +27,7 @@ The reviewer has the diff open next to the description. Give them what the diff 
 - Plain language. No filler, no emojis, no restating the acceptance criteria, no "all tests pass" or test counts.
 - Mention only what a reviewer needs to know, for example:
   - a new `env:` config key that needs wiring into `compose.yml`, `compose.override.yml` or deployment config
-  - merge or release order, or a half-working state if this PR lands alone
+  - old test quotes that need deleting before a migration can run
   - other callers or repos affected, and known gaps or follow-ups
 - Before submitting, delete any line a reviewer could get from the diff or the ticket.
 

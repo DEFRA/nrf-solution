@@ -13,7 +13,7 @@ A single-repo PR:
 
 ## Notes
 
-- The redirect target is built in the next PR, so it 404s until that merges. Release them together.
+- The redirect target is built in the next PR, so it 404s until that merges.
 
 ## Merge Danger
 **Reversible change:** yes

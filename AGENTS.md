@@ -20,6 +20,13 @@ Guidance for AI coding agents working in this meta-repo. Keep this file **distil
 - Be direct and concise: no greetings or filler; keep responses to the length the task needs.
 - Implement one approach. If there's a real alternative worth knowing about, mention it in a sentence; write alternative implementations or comparisons only when asked.
 
+## Not live yet
+
+The service has no live users or real quotes, so build, review and write specs and stories for the current requirement only. This holds until the team removes this section:
+
+- **Old quotes and users are test data that can be deleted.** Don't backfill them, or make a column nullable or add a fallback or test only to cope with rows saved before it existed. If a migration would fail on old rows, say in the PR that they need deleting first. Reference data (EDPs, base prices, spatial layers) is real, so migrate it properly.
+- **Services can be incompatible for a short time while they deploy.** Make a breaking change in one step, with a PR for each service it affects, linked by `Depends-On`. Don't support the old and new contract together, split the change into compatible stages, or plan or ask for a deploy order. Every caller must still be updated: one that no PR updates is a bug.
+
 ## Repo layout
 
 Meta-repo. Service code lives in git submodules — each is an independent repo with its own CI/CD:
