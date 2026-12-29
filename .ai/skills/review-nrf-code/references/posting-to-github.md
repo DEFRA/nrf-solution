@@ -29,4 +29,4 @@ The review `body` has, with a blank line between each:
 2. Any findings with no line in the diff, each as ``- `<file>`: `` followed by its label, text and ID line as above, without the model line.
 3. `_Reviewed by <model>_`, naming every model that reviewed, if known.
 
-> **Note:** `gh` may only be used for `gh pr diff`, `gh pr view --json headRefOid`, and `gh api` calls to the PR's `reviews` and `comments` endpoints (posting, and deleting a comment you posted by mistake). Do not use any other `gh` subcommands (e.g. `gh pr create`, `gh pr merge`, `gh issue`).
+> **Note:** `gh` may only be used for `gh pr diff`, `gh pr view --json` for `headRefOid` and `body`, and `gh api` calls to the PR's `reviews` and `comments` endpoints (posting, and deleting a comment you posted by mistake). Do not use any other `gh` subcommands (e.g. `gh pr create`, `gh pr merge`, `gh issue`).
