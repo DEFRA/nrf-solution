@@ -42,9 +42,12 @@ Every PR says what could go wrong if it's merged:
 ```
 
 - Reversible: can it be undone by reverting the commit? A migration that drops, renames or rewrites data, or a message sent to users, is not.
-- Blast radius: if it goes wrong, how much is affected. For example Low for one page's wording, High for auth, payments or every quote.
+- Blast radius: how much is affected if the change has a fault. Rate the worst plausible fault, not how likely it is:
+  - High: it could stop users completing the core quote or request to use (RTU) journey, from start to commitment certificate. This includes wrongly refusing them, or a new check or service call that blocks them when it fails. Auth and payments are always High.
+  - Medium: something users or staff rely on breaks, but the core journey can still be completed.
+  - Low: wording, styling, tests or docs.
 - Write your best judgement from the diff, and ask the user to confirm it before creating the PR.
-- A PR marked not reversible, or with a High blast radius, needs a person to approve it with a comment saying they reviewed the code. The PR review bridge holds back its ✅ until they do.
+- A PR marked not reversible, or with a High blast radius, must have at least one human review: a person approves it with a comment saying they reviewed the code. An agent's review doesn't count. The PR review bridge holds back its ✅ until they do.
 
 ### Title
 

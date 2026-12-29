@@ -17,7 +17,7 @@ A single-repo PR:
 
 ## Merge Danger
 **Reversible change:** yes
-**Blast Radius:** Medium - the quote journey's levy step fails if the impact assessor is down
+**Blast Radius:** High - users can't get past the quote journey's levy step if the impact assessor is down
 ```
 
 A cross-repo PR, with the footer above the `Depends-On` lines:
