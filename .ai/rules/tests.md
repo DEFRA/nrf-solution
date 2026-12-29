@@ -11,7 +11,7 @@ Re-check every changed test file against this list before committing. Each line 
 - [ ] Expected values are literals or test fixtures, never constants the code under test reads (lint catches `routePath` and `statusCodes`). (Constants vs literals in expectations)
 - [ ] Any at-most-once or find-or-create operation has a parallel (`Promise.all`) test for every branch a second request can reach. (Concurrency)
 - [ ] Acceptance tests read back through the API, not the database, and every test asserts the outcome the change delivers, never a status code alone. (Acceptance tests)
-- [ ] DOM queries by role, label or text, through `loadPage`; no `JSDOM` in a test. (Testing DOM / HTML)
+- [ ] DOM tests query with Testing Library by role, label or text, and click or type with `user-event`; pages come through `loadPage`; no `querySelector` assertions or `new JSDOM` in a test. (Testing DOM / HTML)
 
 ## Types of test
 
@@ -49,6 +49,7 @@ Re-check every changed test file against this list before committing. Each line 
 
 - Query with Testing Library by role, label or text through `loadPage`, never by CSS class or `closest('.govuk-…')`.
 - Never construct a `JSDOM` in a test (`new JSDOM(response.result)`) or parse `response.result` yourself. `loadPage` already returns a `document` you can query with Testing Library, so use it for every UI test. If a test needs something `loadPage` doesn't return, such as the session cookie for a second request, extend `loadPage` (as admin-frontend's `loadPageWithCookie` does) rather than dropping to raw JSDOM.
+- Client-side script tests use Testing Library too: query by role, label or text rather than raw `querySelector`, and click or type with `@testing-library/user-event`, not `fireEvent`, `element.click()` or `dispatchEvent`. If a repo doesn't have `user-event`, install it. Run the script over the page the server really renders, through `loadPage`, not elements built with `createElement`. Setting `// @vitest-environment jsdom` for these tests is fine.
 - Component tests: wrap `renderComponent` output through a `src/test-utils/` helper (as `render-nunjucks-component.js` does) and query it with `within(...)`.
 - Use `toBeInTheDocument()` (from `@testing-library/jest-dom`) rather than `toBeTruthy()` for DOM presence assertions — `getByTestId` etc. throw when absent, so `toBeTruthy()` is always true for present elements and adds no assertion value
 
