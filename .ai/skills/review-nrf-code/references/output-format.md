@@ -26,4 +26,18 @@ After the per-file findings, if the searches in step 6 of SKILL.md found matches
 
 If there are none, omit this section.
 
+Then say what the change was checked against:
+
+```
+### Requirements
+Checked against NRF2-1234 and its spec, [Capacity check (feature)](https://...).
+```
+
+If something was missing, say so instead, addressed to the user:
+
+- **No spec linked:** "Checked against NRF2-1234 only, as it doesn't link to a feature spec. **Question for the user:** which Confluence feature page does it belong to? Please link it from the ticket, so reviews can check against it." If they give a page, the main agent runs this review again with its URL as a parameter.
+- **No ticket found, or a script failed:** say which, with the error, and that the change wasn't checked against its requirements. For missing credentials, point to `docs/ai/atlassian-credentials.md`.
+
+This section is for the user: leave it out of anything posted to GitHub.
+
 End with a one-line summary: total files reviewed, total blockers, total suggestions, total nits. After it, on a line of its own, name the model that did the review by its exact ID, without any context window suffix such as `[1m]`: `_Reviewed by <model-id>_`. Leave it out if you don't know your model.
