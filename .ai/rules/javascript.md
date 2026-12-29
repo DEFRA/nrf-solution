@@ -28,7 +28,7 @@ Re-check every changed file against this list before committing. Each line is a 
 
 - Use short, single-purpose functions. Any over 75 lines will be failed by SonarQube, but aim to make them shorter. When a handler or function grows beyond ~20 lines, look for a named helper to extract — especially for logic that can be tested independently (rate limiting, cache reads, transformations). Keep controllers thin: they should orchestrate calls to helpers, not contain the logic themselves.
 - If there are multiple function params, use an object param instead
-- JSDoc every function that takes a structured param (all params, private and test helpers too), typed as callers really pass it (`import('@hapi/hapi').Request`); reuse or add a `@typedef` in the repo rather than repeat an inline shape (`Db` in the backend).
+- JSDoc every function that takes a structured param (all params, private and test helpers too), typed as callers really pass it (`import('@hapi/hapi').Request`); reuse or add a `@typedef` in the repo rather than repeat an inline shape (`Db` in the backend). When you add or tighten a typedef (`number[]` → `[number, number]`), grep the repo for every other spelling of that shape, including `ReturnType<typeof fn>` and sibling typedefs with the same field, and switch each copy in the same change.
 - Keep JSDoc directly above its function.
 - `@returns` covers every path: a property from an optional source is optional or guaranteed.
 - Name every function (a `const` arrow counts; short inline callbacks are fine) and prefer named exports; a page-level default export is still a named function.
