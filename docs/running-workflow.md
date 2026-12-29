@@ -138,7 +138,7 @@ Beyond start/stop, the dashboard wires up a few helpers defined in the `Tiltfile
 **Manual resources (`dev` label)**
 
 - `format` — runs `./format.sh` in the containers (same as the script below).
-- `lint` — lint for all three code services (backend/frontend `npm run lint`, impact-assessor `ruff check`).
+- `lint` — lint for all four code services (backend/frontend/admin-frontend `npm run lint`, impact-assessor `ruff check`). Every service is linted even when one fails.
 - `test-impact-assessor` — impact-assessor pytest suite, in the container.
 
 **Auto-triggered resources**
