@@ -36,6 +36,9 @@ export const headSha = '3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a'
 
 export const messageTs = '1765880000.000100'
 
+/** The thread the PR was linked in, which a reply in it isn't. */
+export const parentTs = '1765870000.000100'
+
 /** A PR as a job or report records it. */
 export const prDetails = {
   pr: pullRequest,

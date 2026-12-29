@@ -39,6 +39,7 @@ import {
   messageTs,
   myLogin,
   otherReviewerLogin,
+  parentTs,
   passingChecks,
   prDetails,
   pullRequest,
@@ -56,9 +57,6 @@ import {
   staticChecks,
   strangerLogin
 } from './fixtures.js'
-
-// The thread the PR was linked in, which a reply in it isn't.
-const parentTs = '1765870000.000100'
 
 // Claude's replies to a review's findings.
 const reviewId = feedbackItem().id
@@ -941,6 +939,86 @@ describe('createOwnPullRequests', () => {
       `Comments on <${pullRequest.url}|nrf-frontend#412> addressed in \`${pushedSha.slice(0, 7)}\` (1 fixed). @${reviewerLogin} ready for another look.`
     )
     assert.equal(jobs.get(job.id).reviewNudge, undefined)
+  })
+
+  describe("when the PR's Slack message hasn't been found yet", () => {
+    const waitingReply = `🤖 ${needsYourDecision} ${designReply}`
+    const decisions = [
+      { id: 'T1', status: 'fixed', reply: fixedReply },
+      { id: 'T2', status: 'needs-you', reply: designReply }
+    ]
+    const threads = [
+      reviewThread({ id: 'T1', authors: [reviewerLogin] }),
+      reviewThread({ id: 'T2', authors: [reviewerLogin] })
+    ]
+    const waitingThread = () => {
+      const thread = reviewThread({
+        id: 'T2',
+        authors: [reviewerLogin, myLogin]
+      })
+      thread.comments[1].body = waitingReply
+      return thread
+    }
+    const addressUnlinked = async (replyInThread) => {
+      const context = setUp({ replyInThread, threads, decisions })
+      const { jobs, job, own, runQueued } = context
+      jobs.update({ id: job.id, messageTs: undefined, threadTs: undefined })
+      own.queueAddress({ id: job.id, headSha })
+      await runQueued()
+      return context
+    }
+
+    it('holds back both messages, then sends each once the PR is linked', async () => {
+      const replyInThread = mock.fn(async () => {})
+      const { jobs, job, own } = await addressUnlinked(replyInThread)
+      await own.refresh({ job, view, threads: [waitingThread()] })
+      assert.equal(replyInThread.mock.callCount(), 0)
+
+      jobs.update({ id: job.id, messageTs, threadTs: parentTs })
+      await own.refresh({ job, view, threads: [waitingThread()] })
+      await own.refresh({ job, view, threads: [waitingThread()] })
+
+      assert.equal(replyInThread.mock.callCount(), 1)
+      const [toYou] = replyInThread.mock.calls[0].arguments
+      assert.equal(toYou.threadTs, parentTs)
+      assert.ok(toYou.text.includes('1 comment needs your decision'))
+
+      await own.refresh({ job, view, threads: [] })
+
+      assert.equal(replyInThread.mock.callCount(), 2)
+      const [toReviewers] = replyInThread.mock.calls[1].arguments
+      assert.equal(toReviewers.threadTs, parentTs)
+      assert.match(toReviewers.text, /1 fixed.*ready for another look/)
+    })
+
+    it('tells only the reviewers if you decided before the PR was linked', async () => {
+      const replyInThread = mock.fn(async () => {})
+      const { jobs, job, own } = await addressUnlinked(replyInThread)
+
+      jobs.update({ id: job.id, messageTs, threadTs: parentTs })
+      await own.refresh({ job, view, threads: [] })
+
+      assert.equal(replyInThread.mock.callCount(), 1)
+      assert.match(
+        replyInThread.mock.calls[0].arguments[0].text,
+        /ready for another look/
+      )
+    })
+
+    it('tries again to tell you when Slack fails', async () => {
+      const replyInThread = mock.fn(async () => {})
+      const { jobs, job, own } = await addressUnlinked(replyInThread)
+      replyInThread.mock.mockImplementationOnce(async () => {
+        throw slackScopeError()
+      })
+
+      jobs.update({ id: job.id, messageTs, threadTs: parentTs })
+      await own.refresh({ job, view, threads: [waitingThread()] })
+      await own.refresh({ job, view, threads: [waitingThread()] })
+
+      assert.equal(replyInThread.mock.callCount(), 2)
+      assert.equal(jobs.get(job.id).decisionsUntold, undefined)
+    })
   })
 
   it('tags you in Slack when every comment is left for you', async () => {

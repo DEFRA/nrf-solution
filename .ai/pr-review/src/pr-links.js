@@ -2,6 +2,13 @@ const PR_URL_PATTERN =
   /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/g
 
 /**
+ * What a PR is matched by. GitHub names are case-insensitive.
+ * @param {Pick<import('./types.js').PullRequest, 'repo' | 'number'>} pr - A PR
+ * @returns {string} Its repo in lower case, and its number
+ */
+export const prKey = ({ repo, number }) => `${repo.toLowerCase()}#${number}`
+
+/**
  * Finds GitHub pull request links in a Slack message event, including links
  * inside attachments and blocks (where the GitHub Slack app puts them).
  * @param {{ event: { text?: string, attachments?: unknown[], blocks?: unknown[] }, owner: string }} message - The Slack message event, and the GitHub owner whose PRs to accept
@@ -17,7 +24,7 @@ export function findPullRequests({ event, owner }) {
     // GitHub names are case-insensitive. . and .. aren't repos, and would be
     // unsafe as folder names.
     const repoName = repo.toLowerCase()
-    const key = `${repoName}#${number}`
+    const key = prKey({ repo, number: Number(number) })
     const isOwners = prOwner.toLowerCase() === owner.toLowerCase()
     if (!isOwners || /^\.+$/.test(repoName)) {
       ignored.add(url)

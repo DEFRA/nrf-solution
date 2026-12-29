@@ -1195,6 +1195,12 @@
             lines.push(['error', `Couldn't reply in Slack: ${last.slackError}`])
           }
         }
+        if (!job.messageTs && (job.reviewNudge || job.decisionsUntold)) {
+          lines.push([
+            'no-reviews',
+            'Slack reply held back: no message linking this PR found in Slack yet'
+          ])
+        }
         if (job.addressError) {
           lines.push([
             'error',

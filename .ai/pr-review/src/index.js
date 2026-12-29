@@ -80,6 +80,7 @@ import {
   writeLastSeen
 } from './last-seen.js'
 import { createSlackReceiver, onReconnect } from './slack-connection.js'
+import { createSlackLinks } from './slack-links.js'
 import {
   checkOutMain,
   checkOutPullRequests,
@@ -1558,47 +1559,33 @@ async function readWeekOfLinks({ botUserId, since }) {
     ...messages.filter(isFinished),
     ...messages.filter((message) => !isFinished(message))
   ]) {
-    await relinkReviews(message)
+    await slackLinks.remember(message)
   }
   return { messages, isFinished }
 }
 
 /**
- * Links PRs with no Slack message (reviews restored from reports saved before
- * they kept it, and PRs found on GitHub) back to a message linking them, so
- * ✅ on approval and replies in the thread reach it. A review's report saves
- * the link too.
- * @param {import('./channel.js').SlackMessage} message - A message in the allowed channel
+ * Saves a job's Slack message in its review's report, if it has one. Best
+ * effort: it only logs a failure.
+ * @param {import('./slack-links.js').LinkedJob} linked - The job, and where its PR was linked
  */
-async function relinkReviews(message) {
-  const { accepted } = findPullRequests({
-    event: message,
-    owner: config.githubOwner
-  })
-  const link = {
-    messageTs: message.ts,
-    threadTs: message.thread_ts ?? message.ts
+async function saveSlackLink({ job, link }) {
+  if (!job.reportPath) {
+    return
   }
-  for (const job of jobs.list()) {
-    const isUnlinked =
-      !job.messageTs &&
-      accepted.some(
-        (pr) => pr.repo === job.pr.repo && pr.number === job.pr.number
+  await setReportFields({ reportPath: job.reportPath, fields: link }).catch(
+    (error) =>
+      app.logger.warn(
+        `Couldn't save the Slack message for ${job.pr.url}: ${error.message}`
       )
-    if (!isUnlinked) {
-      continue
-    }
-    jobs.update({ id: job.id, ...link })
-    if (job.reportPath) {
-      await setReportFields({ reportPath: job.reportPath, fields: link }).catch(
-        (error) =>
-          app.logger.warn(
-            `Couldn't save the Slack message for ${job.pr.url}: ${error.message}`
-          )
-      )
-    }
-  }
+  )
 }
+
+const slackLinks = createSlackLinks({
+  jobs,
+  owner: config.githubOwner,
+  saveLink: saveSlackLink
+})
 
 app.event('message', async ({ event, context }) => {
   const isOwnMessage =
@@ -1612,9 +1599,11 @@ app.event('message', async ({ event, context }) => {
     return
   }
   recordSeen(event.ts)
-  await relinkReviews(event).catch((error) =>
-    app.logger.warn(`Couldn't link ${event.ts} to its PRs: ${error.message}`)
-  )
+  await slackLinks
+    .remember(event)
+    .catch((error) =>
+      app.logger.warn(`Couldn't link ${event.ts} to its PRs: ${error.message}`)
+    )
   offerAll(event)
 })
 
@@ -1693,9 +1682,9 @@ setInterval(
 /**
  * Starts tracking open PRs the bridge has no record of that you opened, have
  * reviewed or have been asked to review, such as one whose Slack link was too
- * old for the startup scan. Found this way, a PR has no Slack message to
- * react to. One you approved whose approval was dismissed by new commits is
- * waiting for your review again.
+ * old for the startup scan. Each is linked to its message from the last week
+ * of the channel, if it has one. One you approved whose approval was
+ * dismissed by new commits is waiting for your review again.
  */
 async function trackPullRequestsFromGitHub() {
   try {
@@ -1710,13 +1699,16 @@ async function trackPullRequestsFromGitHub() {
         .list()
         .some((job) => job.pr.repo === pr.repo && job.pr.number === pr.number)
     for (const pr of found.filter((candidate) => !isTracked(candidate))) {
-      app.logger.info(`Found ${pr.url} on GitHub, not in Slack`)
+      app.logger.info(`Found ${pr.url} on GitHub`)
       const job = await offerReview({
         pr,
-        messageTs: undefined,
-        threadTs: undefined,
+        // Its message may be too old for the scan to have offered it. Known
+        // now, it puts the PR in its message's group.
+        ...slackLinks.linkFor(pr),
         isFromBot: false
       })
+      // In case its message arrived while it was being added.
+      await slackLinks.linkJobs()
       if (job?.status === 'pending' && settings.autoReview) {
         app.logger.info(`Auto-reviewing ${pr.url} and its group`)
         await decide({ id: job.id, review: true, onlyIds: new Set([job.id]) })

@@ -118,7 +118,7 @@ const UNDELIVERABLE = /HTTP (404|422)/
  * @property {number[]} handled - The last comment of each thread addressed, so it isn't addressed again
  * @property {string[]} [handledReviews] - The feedback addressed (keyed by handledKey), so it isn't addressed again
  * @property {AddressCounts} done - Replies posted so far
- * @property {boolean} [slackPosted] - Set once the Slack thread has been told
+ * @property {boolean} [slackPosted] - Set once the Slack thread has been told, or what to tell it is held back on the job
  * @property {string} [slackError] - Why the Slack thread couldn't be told
  */
 
@@ -1115,18 +1115,66 @@ export function createOwnPullRequests({
     ) {
       await autoFix({ job: updated, view, waiting })
     }
-    const readyForReviewers =
-      updated.reviewNudge &&
-      !isBusy &&
-      waitingCount(waiting) === 0 &&
-      (updated.own?.needsYou?.length ?? 0) === 0
-    if (readyForReviewers && (updated.threadTs ?? updated.messageTs)) {
-      await nudgeReviewers(updated).catch((error) =>
+    if (!isBusy && (updated.threadTs ?? updated.messageTs)) {
+      await tellHeldBack({ job: updated, waiting }).catch((error) =>
         logger.warn(
-          `Couldn't tell the reviewers of ${job.pr.url} in Slack: ${error.data?.error ?? error.message}`
+          `Couldn't reply in the Slack thread for ${job.pr.url}: ${error.data?.error ?? error.message}`
         )
       )
     }
+  }
+
+  /**
+   * Tells the PR's Slack thread what was held back: you, about comments left
+   * for you before its Slack message was found, and the reviewers once
+   * nothing is waiting for you.
+   * @param {{ job: import('./jobs.js').Job, waiting: WaitingComments }} pr - Its job, linked to its Slack message, and the comments that can be addressed unattended
+   */
+  async function tellHeldBack({ job, waiting }) {
+    if (job.decisionsUntold) {
+      await tellDecisions(job)
+    }
+    const readyForReviewers =
+      job.reviewNudge &&
+      waitingCount(waiting) === 0 &&
+      (job.own?.needsYou?.length ?? 0) === 0
+    if (readyForReviewers) {
+      await nudgeReviewers(job)
+    }
+  }
+
+  /**
+   * Tags you in the PR's Slack thread with the comments still waiting for
+   * your decision, if any. Tried again on the next refresh if Slack fails.
+   * @param {import('./jobs.js').Job} job - One of your PRs, whose comments left for you were held back
+   */
+  async function tellDecisions(job) {
+    const needsYou = job.own?.needsYou ?? []
+    jobs.update({ id: job.id, decisionsUntold: undefined })
+    if (needsYou.length === 0) {
+      return
+    }
+    try {
+      await sendDecisions({ job, needsYou })
+    } catch (error) {
+      jobs.update({ id: job.id, decisionsUntold: true })
+      throw error
+    }
+  }
+
+  /**
+   * Tags you in the PR's Slack thread with comments left for you.
+   * @param {{ job: import('./jobs.js').Job, needsYou: NeedsYou[] }} decisions - The PR's job, linked to its Slack message, and the comments
+   */
+  async function sendDecisions({ job, needsYou }) {
+    await slack.replyInThread({
+      threadTs: job.threadTs ?? job.messageTs,
+      text: decisionsMessage({
+        pr: job.pr,
+        owner: await people.mention(myLogin),
+        needsYou
+      })
+    })
   }
 
   /**
@@ -1880,27 +1928,24 @@ export function createOwnPullRequests({
   /**
    * Replies in the PR's Slack thread that its comments are addressed, tagging
    * the reviewers. Best effort: the replies on GitHub are what matter, so a
-   * failure (such as a missing chat:write scope) is only recorded.
+   * failure (such as a missing chat:write scope) is only recorded. With no
+   * Slack message found for the PR yet, it's held back until there is.
    * @param {{ job: import('./jobs.js').Job, pending: PendingAddress }} addressed - The PR's job, and what was done
    */
   async function tellReviewers({ job, pending }) {
-    const threadTs = job.threadTs ?? job.messageTs
-    if (pending.slackPosted || !threadTs) {
+    if (pending.slackPosted) {
       return
     }
     const nudge = mergeNudge({ earlier: job.reviewNudge, pending })
+    if (!(job.threadTs ?? job.messageTs)) {
+      holdBack({ job, pending, nudge })
+      return
+    }
     const withYou =
       pending.needsYou.length > 0 || (job.own?.needsYou?.length ?? 0) > 0
     try {
       if (pending.needsYou.length > 0) {
-        await slack.replyInThread({
-          threadTs,
-          text: decisionsMessage({
-            pr: job.pr,
-            owner: await people.mention(myLogin),
-            needsYou: pending.needsYou
-          })
-        })
+        await sendDecisions({ job, needsYou: pending.needsYou })
       }
       jobs.update({ id: job.id, reviewNudge: nudge })
       if (nudge && !withYou) {
@@ -1911,6 +1956,21 @@ export function createOwnPullRequests({
       pending.slackError = error.data?.error ?? error.message
       logger.warn(
         `Couldn't reply in the Slack thread for ${job.pr.url}: ${pending.slackError}`
+      )
+    }
+  }
+
+  /**
+   * Keeps what to tell a PR's Slack thread until its message is found.
+   * @param {{ job: import('./jobs.js').Job, pending: PendingAddress, nudge?: ReviewNudge }} untold - The PR's job, what was done, and what to tell the reviewers
+   */
+  function holdBack({ job, pending, nudge }) {
+    const decisionsUntold = job.decisionsUntold || pending.needsYou.length > 0
+    jobs.update({ id: job.id, reviewNudge: nudge, decisionsUntold })
+    pending.slackPosted = true
+    if (nudge || decisionsUntold) {
+      logger.info(
+        `Holding back the Slack reply for ${job.pr.url}: no Slack message linking it found yet`
       )
     }
   }

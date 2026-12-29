@@ -61,7 +61,8 @@ import { randomUUID } from 'node:crypto'
  * @property {number} [localCommits] - How many of your commits in one of your PRs' worktrees aren't on GitHub, rebased onto the PR's head at the last checkout, to go out with the next push
  * @property {number[]} [handledComments] - Last comments of threads already addressed, so they aren't addressed again
  * @property {string[]} [handledReviews] - Feedback outside threads already addressed, keyed by own-prs' handledKey, so it isn't addressed again
- * @property {import('./own-prs.js').ReviewNudge} [reviewNudge] - Replies not yet told to the reviewers in Slack, held back while comments wait for your decision
+ * @property {import('./own-prs.js').ReviewNudge} [reviewNudge] - Replies not yet told to the reviewers in Slack, held back while comments wait for your decision, or until the PR's Slack message is found
+ * @property {boolean} [decisionsUntold] - Whether you're still to be told in Slack about comments left for you, held back until the PR's Slack message is found
  * @property {'queued' | 'running'} [checksFixing] - Where fixing your PR's failed checks and SonarCloud issues has got to
  * @property {string} [checksFixHead] - The commit fixing them was last tried on, so it isn't tried there again
  * @property {import('./own-prs.js').ScanRerun} [scanRerun] - The re-run of the SonarCloud scan after its analysis of one of your PRs failed
