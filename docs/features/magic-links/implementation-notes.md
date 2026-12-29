@@ -102,7 +102,7 @@ The POST reads the saved NRL reference from the `retrieveQuote` session and call
 3. The token is redeemed with `redeemEmailQuoteLinkToken`. `invalid` and
    `not_found` render the page not found page (404).
 4. On `valid` or `expired` the quote is read with the plain `GET`. If it has
-   been committed to since the link was sent (`commitmentCertificateCreatedAt`
+   been committed to since the link was sent (`commitmentCertificate`
    is set), `startAlreadyCommittedSession` saves only the NRL reference and the
    user is redirected (302) to `/request-to-use/already-committed`. If the read
    fails, an `expired` link carries on to step 5, because the link expired page

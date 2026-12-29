@@ -41,7 +41,7 @@ flowchart TD
 
   read -- "fails, valid link" --> readerror(["Standard error page"])
   read -- "fails, expired link" --> expired
-  read -- succeeds --> committed{"commitmentCertificateCreatedAt set?"}
+  read -- succeeds --> committed{"commitmentCertificate set?"}
   committed -- yes --> dropout["Reset the session, select the request to use journey and save only retrieveQuote.nrlReference"]
   dropout --> alreadycommitted(["Already committed page"])
   committed -- no --> live{"accessStatus?"}
