@@ -21,8 +21,7 @@ Common cases:
 
 - For each caller that breaks or silently changes behaviour, either raise a companion PR (with `Depends-On` lines) or state in the PR description why it's safe (e.g. the feature isn't user facing yet).
 - A caller that keeps working by accident (e.g. a check that can no longer be true) still needs updating — dead branches and mocks of the old contract hide regressions.
-- Say which repo should merge first.
-- For migrations that drop or rename columns, note in the PR that the previous app version still queries them (so an app rollback needs a DB rollback) and what the `<rollback>` does not restore.
+- Make the change in one step and don't keep the old contract working: while the service isn't live, services can be incompatible for a short time while they deploy (see `AGENTS.md > Not live yet`).
 
 ## Commits and PR titles
 
