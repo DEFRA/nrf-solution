@@ -14,7 +14,7 @@ Arguments: `$ARGUMENTS`, in this order, all optional:
 - **Base**: base branch override.
 - **Codex model**: any argument starting with `gpt-`, in any position. Default `gpt-6.3-astra`.
 - **`major`**: the literal word, in any position. Reports and posts only `blocking` and `major` findings.
-- **`post`**: the literal word, in any position. Posts the findings to the PR (step 8) without asking first; the comments are still listed before they are sent.
+- **`post`**: the literal word, in any position. Posts the `blocking` and `major` findings to the PR (step 8) without asking first; the comments are still listed before they are sent.
 
 **Review only.** Never fix what is under review: do not edit, commit or push to the reviewed repos or branches, and do not offer to. A finding may suggest a fix for the author to make. Code broken or changed to prove a finding stays in the scratch directory.
 
@@ -30,9 +30,9 @@ Resolve Repo to an absolute path, `<repo>`. Run every `git` command as `git -C <
    - Base is `origin/<Base>` if given, else the PR's base, else `origin/main`.
    - Stop if the diff is empty. If Target is `HEAD` and the tree is dirty, say that uncommitted changes are excluded.
 
-2. Give Codex and the Claude bug reviewer this prompt, with the repo path and SHAs filled in:
+2. Give Codex and the Claude bug reviewer this prompt, with the repo path and SHAs filled in. Leave out the sentences from "The service is not live" to "is a bug" if the root `AGENTS.md` no longer has its "Not live yet" section:
 
-   > Review `git -C <repo> diff <base-sha>...<head-sha>` for bugs, regressions, security issues and missing tests. Do not report coding standards or style: a separate review covers them. The working tree may be on another revision: read files only with `git -C <repo> show <head-sha>:<path>`. Do not read commit messages or PR text. Do not edit files. For each finding give severity, path, line and a concrete failure scenario. Severity is one of: `blocking` (breaks production, loses or exposes data, or fails a main journey), `major` (a real bug, or a missing test for important behaviour, to fix before merge) or `minor` (anything else worth fixing).
+   > Review `git -C <repo> diff <base-sha>...<head-sha>` for bugs, regressions, security issues and missing tests. Do not report coding standards or style: a separate review covers them. The working tree may be on another revision: read files only with `git -C <repo> show <head-sha>:<path>`. Do not read commit messages or PR text. Do not edit files. The service is not live: old quotes and users are test data that can be deleted, and services can be incompatible for a short time while they deploy. Do not report missing backfills, handling for old rows, support for an old contract or deploy order. Reference data (EDPs, base prices, spatial layers) is real, and a caller left on an old contract is a bug. For each finding give severity, path, line and a concrete failure scenario. Severity is one of: `blocking` (breaks production, loses or exposes data, or fails a main journey), `major` (a real bug, or a missing test for important behaviour, to fix before merge) or `minor` (anything else worth fixing).
 
 3. Start all three before reading any result:
    - Codex, as a background command, with the prompt saved to a scratch file first (its backticks would be executed inside double quotes): `codex exec -C <repo> -m <codex-model> -c model_reasoning_effort=medium -s read-only --ephemeral -o <result-file> - < <prompt-file>`
@@ -44,41 +44,43 @@ Resolve Repo to an absolute path, `<repo>`. Run every `git` command as `git -C <
 
      Give the subagent `<clone>` as the repo, the list of changed files and these differences from that skill:
      - Skip its `git fetch`, and do not pass the PR URL. Do not read commit messages or PR text, and do not post.
-     - Lint `<clone>`: `npm run lint`, or `<repo>/.venv/bin/ruff check .` for impact-assessor. If the repo has no linter or it cannot run, say so. Run `check-fixture-literals.mjs` on `<clone>`.
-     - Do not edit any file, `.ai/rules/` included: return each rule change it would make as a proposal.
+     - Skip its ticket and spec check (`checking-requirements.md`), its Merge Danger check and the report's Requirements section: step 4 does them.
+     - Check `<clone>` with `npm run format:check` and `npm run lint`, or `<repo>/.venv/bin/ruff format --check .` and `<repo>/.venv/bin/ruff check .` for impact-assessor. If the repo has no such check or it cannot run, say so. Run `check-fixture-literals.mjs` on `<clone>`.
+     - Do not record the findings (its step 8), and do not edit any file.
 
 4. Check every finding against `git -C <repo> show <head-sha>:<path>`.
-   - Drop a finding only if it is wrong. If Codex or the Claude bug reviewer reports standards or style, keep it only if the standards review found it too. For a standards finding, also check that the rule it names is in `.ai/rules/` and that this diff added or changed the code; drop it otherwise. A standards `Blocker` becomes `major` and a `Suggestion` becomes `minor`. If other tests partly cover it, keep it as `minor` and say what is covered.
+   - Drop a finding only if it is wrong, or if "Not live yet" in the root `AGENTS.md` rules it out. If Codex or the Claude bug reviewer reports standards or style, keep it only if the standards review found it too. For a standards finding, also check that this diff added or changed the code and that any rule it names is in `.ai/rules/`; drop it otherwise. Keep one that names no rule if the problem is real. A standards `Blocker` becomes `major`, and a `Suggestion` or `Nit` becomes `minor`. If other tests partly cover it, keep it as `minor` and say what is covered.
    - Prove any finding that a test cannot fail: export the head with `git -C <repo> archive <head-sha>` to a scratch directory, link the repo's installed dependencies, break the code there and run the test. If it cannot be run, mark the finding "not proven by running".
-   - If Target is a PR, only now read its title and body, then each Jira ticket they name with [util-read-jira-ticket](../util-read-jira-ticket/SKILL.md). Compare the diff with every acceptance criterion. Add each mismatch as a finding tagged `AC check`, and correct any finding or suggested fix that contradicts a criterion: that needs a product decision, not just a code change. If there is no ticket or it cannot be read, say so in the report.
-   - If a ticket number was given, only now read that ticket the same way, and compare its acceptance criteria with all the reviewed branches together. A criterion is a mismatch only if none of them meets it and `origin/main` in the repo it belongs to does not already meet it. List the criteria that no reviewed branch covers, and say where each is met or that it is missing.
+   - Only now check the diff against its Jira ticket and feature spec, following [checking-requirements.md](../review-nrf-code/references/checking-requirements.md) to find, read and compare them. Tag each finding `AC check`. Its `Blocker` becomes `major`, or `blocking` if it fits that definition in step 2, and its `Suggestion` becomes `minor`. Correct any finding or suggested fix that contradicts a requirement: that needs a product decision, not just a code change.
+   - If Target is a PR, check the `## Merge Danger` section of its body as step 6 of [review-nrf-code](../review-nrf-code/SKILL.md) describes. Add a section that understates the danger as a `major` finding tagged `Standards`.
+   - If a ticket number was given, use that ticket, and compare it and its spec with all the reviewed branches together. A criterion is a mismatch only if none of them meets it and `origin/main` in the repo it belongs to does not already meet it. List the criteria that no reviewed branch covers, and say where each is met or that it is missing.
    - For a finding that depends on another PR (a `Depends-On:` line, a PR named in the body, a code comment or another finding), read that PR's state with `gh pr view <url> --json state` before keeping it. Never ask for a change in a closed or merged PR: ask for it in the one under review.
-     - Merged: drop the finding unless the PR under review needs that change released first and it is not; then say what waits for the release.
+     - Merged: drop the finding.
      - Closed without merging: keep it, and ask the PR under review to name where that change now lives, or to stop depending on it.
    - Merge duplicates last, across Claude, Codex, the standards review and the AC check. Two findings are duplicates if one fix would resolve both, even when the path, line or wording differs. Keep the clearest one, list every affected line in it, and tag every reviewer that raised it. A missing test for a bug already listed belongs in that bug's finding.
    - If Target is a PR, only now read what has already been raised: `gh api --paginate` on `repos/<owner>/<repo>/pulls/<num>/comments`, `pulls/<num>/reviews` and `issues/<num>/comments`, plus any review the user has shared in this session. Compare by problem, not by line or wording, and include resolved threads. Mark a match "already raised" with a link or its source. If ours adds something new, say what in one sentence.
 
 5. Output the repo, the reviewed SHAs and the Claude and Codex model IDs used, then one list grouped by `blocking`, `major` and `minor`, each tagged `Claude`, `Codex`, `both`, `Standards` or `AC check` (more than one if merged). List dropped findings at the end with the reason. With `major`, leave out minor and dropped findings but give their counts ("3 minor and 1 dropped not shown"), so a short report does not read as a clean one. If Codex or the Claude bug reviewer failed, put "Single-model review: <name> failed, <reason>" first.
 
-6. End with a line on coding standards: "Coding standards checked at <short-head-sha>: <n> major, <n> minor", plus any check that could not run. If the standards review failed, say "Coding standards not checked: <reason>" instead. Then list its proposed rule changes, if any. Make them in `.ai/rules/` only if the user asks.
+6. End with a line on coding standards: "Coding standards checked at <short-head-sha>: <n> major, <n> minor", plus any check that could not run. If the standards review failed, say "Coding standards not checked: <reason>" instead. Then name the ticket and spec checked, or say which could not be found or read. If the ticket links to no spec, ask the user for one, unless `checking-requirements.md` says that kind of ticket does not need it.
 
 7. Ask for the next step, unless `post` was given (then go to step 8). Use the AskUserQuestion tool, or a numbered list if it is not available. Put the counts in the question, for example "Frontend PR 682: 0 blocking, 1 major, 2 minor. What next?". Offer only the options that apply, at most four, in this order:
-   - **Post all to the PR**: Target is a PR and there are findings to post. Say how many comments.
-   - **Choose which to post**: as above, with two or more findings. Then ask for the numbers.
+   - **Post blocking and major to the PR**: Target is a PR and there are any to post. Say how many comments, and how many `minor` findings are left out.
+   - **Choose which to post**: Target is a PR and there are `minor` findings shown, or two or more findings. Then ask for the numbers. This is the only way to post a `minor` finding.
    - **Show minor findings**: `major` was given and some were hidden. Show them, then ask again.
    - **Retry coding standards**: the standards review failed. Run it again, then ask again.
    - **Finish**: do nothing more.
 
    If only "Finish" applies, do not ask: say there is nothing to post and stop.
 
-   If more than four apply, leave out "Choose which to post" and say in the "Post all" description that they can reply with numbers instead.
+   If more than four apply, leave out "Choose which to post" and say in the "Post blocking and major" description that they can reply with numbers instead.
 
-8. Post to GitHub only on `post` or the user's choice in step 7. First show the exact text to be sent: the review `body`, then a numbered list of comments, each with its path, line(s) and full text including the signature. Unless `post` was given, get a yes to that text before sending it. If they change the wording, show the changed comments again. Read [posting-to-github.md](../review-nrf-code/references/posting-to-github.md) and follow it for line numbers, the API call and the allowed `gh` commands, with these differences:
+8. Post to GitHub only on `post` or the user's choice in step 7. Post `blocking` and `major` findings, and a `minor` one only if the user picked it by number: `post` or a general yes does not cover it. Tell the user which findings were not posted. First show the exact text to be sent: the review `body`, then a numbered list of comments, each with its path, line(s) and full text including the signature. Unless `post` was given, get a yes to that text before sending it. If they change the wording, show the changed comments again. Read [posting-to-github.md](../review-nrf-code/references/posting-to-github.md) and follow it for line numbers, the API call and the allowed `gh` commands, with these differences:
    - Use the reviewed head SHA as `commit_id` and take line numbers from the diff in step 2. If the PR's head has moved since, say so in the review `body`.
    - If a finding is on a line outside the diff, GitHub rejects the comment. Put it on the changed line that causes the problem and name the real path and line in the text. If no changed line causes it, put it in the review `body`.
    - Start each comment with `**Blocking:**`, `**Major:**` or `**Minor:**`.
    - End each comment with a signature naming only the models that raised the finding, by exact model ID: `_Found by Claude (<claude-model-id>) and Codex (<codex-model-id>)_`, or just the one. For a `Standards` finding use `_Found by Claude (<claude-model-id>), coding standards check_`, and for an `AC check` finding use `_Found by Claude (<claude-model-id>), acceptance criteria check_`.
    - End the review `body` with `_Multi-model review by Claude (<claude-model-id>) and Codex (<codex-model-id>), at <short-head-sha>_`. If Codex or the Claude bug reviewer failed, name only the one that ran and include the "Single-model review" line.
-   - Leave out dropped findings, "already raised" findings, the coding standards line and proposed rule changes. Never post a finding that came from someone else's review. If nothing is left, say so and post nothing.
+   - Leave out dropped findings, "already raised" findings and the coding standards, ticket and spec lines. Never post a finding that came from someone else's review. If nothing is left, say so and post nothing.
    - Read the PR's comments again just before posting, in case one was added since step 4.
    - Afterwards, give the user the review's URL.
