@@ -5,6 +5,7 @@
 ## Prerequisites
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+  - On Linux you can use Docker Engine with the Compose plugin instead. It must be Docker Engine 25 or later (check with `docker version`), because the MongoDB health check in `compose.yml` uses `start_interval`.
 - [Tilt](https://tilt.dev) — see [install instructions](#install)
 - [nvm](https://github.com/nvm-sh/nvm) — for running `format.sh` locally (not needed to run the stack)
 
