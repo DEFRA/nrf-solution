@@ -164,7 +164,7 @@ const pathOf = createRepoLocator(repoPaths)
 // Tells your agent's reviews and your own apart from everyone else's.
 const myLogin = await fetchMyLogin()
 const jobs = createJobStore({
-  reports: (await readReports(config.reportsDir)).map(withLeftForYou)
+  reports: withLeftForYou(await readReports(config.reportsDir))
 })
 await pruneTokens({ file: config.usageFile }).catch((error) =>
   app.logger.warn(`Couldn't tidy the token log: ${error.message}`)
@@ -410,7 +410,11 @@ function summarise({
     nits: counts.nit,
     findings: review.findings,
     comments: postable.length,
-    leftForYou: asLeft({ findings: left, headSha, model }),
+    leftForYou: [
+      // Any a follow-up check left on this job before it was reviewed.
+      ...(jobs.get(job.id).leftForYou ?? []),
+      ...asLeft({ findings: left, headSha, model })
+    ],
     ...(model && { model }),
     posted,
     alreadyRaised,

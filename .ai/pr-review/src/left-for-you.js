@@ -1,6 +1,6 @@
 /**
  * A finding the agent didn't post, for you to post or dismiss.
- * @typedef {import('./types.js').Finding & { headSha: string, model?: string, dismissed?: boolean, posting?: boolean }} LeftFinding
+ * @typedef {import('./types.js').Finding & { headSha: string, model?: string, dismissed?: boolean }} LeftFinding
  */
 
 /**
@@ -34,21 +34,27 @@ export const asLeft = ({ findings, headSha, model }) =>
   findings.map((finding) => ({ ...finding, headSha, ...(model && { model }) }))
 
 /**
- * A report of a review saved before any findings were left for you, given
- * what the page needs to show and post them. One already posted had them all
- * posted, so is left alone.
- * @param {import('./reports.js').ReportSummary} report - A saved report
- * @returns {import('./reports.js').ReportSummary} It, with its findings split if they're still to post
+ * Splits the findings of reviews saved before any were left for you, so the
+ * page can show and post them. Only each PR's latest review, as the page
+ * shows no other, and only if it's still to post: otherwise they were all
+ * posted.
+ * @param {import('./reports.js').ReportSummary[]} reports - The saved reports, newest first
+ * @returns {import('./reports.js').ReportSummary[]} Them, with those findings split
  */
-export function withLeftForYou(report) {
-  const { findings, headSha, model, posted, leftForYou } = report
-  if (posted !== false || leftForYou || !findings) return report
-  const { postable, left } = splitFindings(findings)
-  return {
-    ...report,
-    comments: postable.length,
-    leftForYou: asLeft({ findings: left, headSha, model })
-  }
+export function withLeftForYou(reports) {
+  const seen = new Set()
+  return reports.map((report) => {
+    const { pr, findings, headSha, model, posted, leftForYou } = report
+    const isLatest = !seen.has(pr.url)
+    seen.add(pr.url)
+    if (!isLatest || posted !== false || leftForYou || !findings) return report
+    const { postable, left } = splitFindings(findings)
+    return {
+      ...report,
+      comments: postable.length,
+      leftForYou: asLeft({ findings: left, headSha, model })
+    }
+  })
 }
 
 /** @typedef {{ id: string, findingId: string }} LeftChoice - A PR's job, and the finding you chose */
@@ -74,16 +80,9 @@ export function createLeftForYou({ jobs, saveFields, post, logger }) {
     jobs
       .list()
       .filter((job) => job.pr.url === pr.url && job.leftForYou?.length > 0)
-  // Marked while it's posted, so clicking twice can't post it twice. Only
-  // held in memory: after a restart part way it's still listed, and posting
-  // it again checks whether it's on the PR.
-  const markPosting = ({ id, findingId, posting }) =>
-    jobs.update({
-      id,
-      leftForYou: leftOn(id).map((each) =>
-        each.id === findingId ? { ...each, posting } : each
-      )
-    })
+  // Points being posted, so clicking twice posts once: both wait for the
+  // same post.
+  const posting = new Map()
 
   const add = async ({ id, findings }) => {
     if (findings.length === 0) return
@@ -99,33 +98,47 @@ export function createLeftForYou({ jobs, saveFields, post, logger }) {
     }
   }
 
-  const postOne = async ({ id, findingId }) => {
-    const { headSha, model, posting, dismissed, ...finding } = leftOn(id).find(
-      (each) => each.id === findingId
-    )
-    markPosting({ id, findingId, posting: true })
-    let result
-    try {
-      const { pr } = jobs.get(id)
-      result = await post({ pr, headSha, model, findings: [finding] })
-    } catch (error) {
-      markPosting({ id, findingId, posting: undefined })
-      throw error
-    }
-    const { comments, posted, postedByYou = 0 } = jobs.get(id)
+  // Takes a point off once it's on the PR. A review finishing meanwhile may
+  // have moved it to another of the PR's jobs.
+  const takeOff = async ({ id, findingId, alreadyRaised }) => {
+    const holder =
+      jobsWithLeft(jobs.get(id).pr).find(({ leftForYou }) =>
+        leftForYou.some((each) => each.id === findingId)
+      ) ?? jobs.get(id)
+    const { comments, posted, postedByYou = 0, leftForYou = [] } = holder
     await save({
-      id,
+      id: holder.id,
       fields: {
-        leftForYou: leftOn(id).filter((each) => each.id !== findingId),
-        ...(!result.alreadyRaised && { postedByYou: postedByYou + 1 }),
+        leftForYou: leftForYou.filter((each) => each.id !== findingId),
+        ...(!alreadyRaised && { postedByYou: postedByYou + 1 }),
         // With nothing of its own to post, the review is now on the PR, so
         // it no longer needs a note that there's nothing to raise.
-        ...(!result.alreadyRaised &&
+        ...(!alreadyRaised &&
           posted === false &&
           comments === 0 && { posted: true })
       }
     })
+  }
+
+  const postOne = async ({ id, findingId }) => {
+    const { headSha, model, dismissed, ...finding } = leftOn(id).find(
+      (each) => each.id === findingId
+    )
+    const { pr } = jobs.get(id)
+    const result = await post({ pr, headSha, model, findings: [finding] })
+    await takeOff({ id, findingId, ...result })
     return result
+  }
+
+  const postOnce = (choice) => {
+    const { findingId } = choice
+    if (!posting.has(findingId)) {
+      posting.set(
+        findingId,
+        postOne(choice).finally(() => posting.delete(findingId))
+      )
+    }
+    return posting.get(findingId)
   }
 
   const dismiss = ({ id, findingId }) =>
@@ -142,7 +155,7 @@ export function createLeftForYou({ jobs, saveFields, post, logger }) {
     add,
     on: (pr) => jobsWithLeft(pr).flatMap(({ leftForYou }) => leftForYou),
     moveTo,
-    post: postOne,
+    post: postOnce,
     dismiss
   }
 }

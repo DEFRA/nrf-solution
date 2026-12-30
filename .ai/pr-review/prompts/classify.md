@@ -1,4 +1,7 @@
-- `severity`: as the skill defines them: `blocker`, `suggestion` or `nit`.
+- `severity`:
+  - `blocker`: it clearly breaks a rule, or contradicts or doesn't meet a clear requirement, or the code is wrong. A small fix doesn't make a rule break less than a blocker.
+  - `suggestion`: whether it breaks a rule is a judgement (does this journey scenario repeat a lower-level test?), or no rule covers it but it would be good to address, or it's a question about a requirement.
+  - `nit`: minor and cosmetic, and no rule covers it. If `ruleStatus` is `covered`, it's never a nit.
 - `concern`: what the problem is about, whether or not a rule covers it:
   - `readability`: hard to read or understand, such as unclear test titles, names or constants.
   - `maintainability`: harder to change than it needs to be, such as duplicated code that should be extracted, tight coupling, or dead code.
@@ -14,7 +17,7 @@
 - `category`: a short kebab-case label for the kind of problem. Findings from many reviews are grouped by it, so reuse one of these if it fits: {{categories}}. Only make a new one if none fits (for example `test-fixtures`, `jsdoc-types`, `error-logging`, `naming`, `duplication`). The category names the kind of problem, so it should fit the `concern`: `duplication` is repeated code that should be shared (maintainability), not a bug that duplicates data, which is a `logic-error`.
 - `rule`: the heading in a rules file (nrf-solution's `.ai/rules/`, or the submodule's own `.ai/rules/`) that covers it, as `<file> > <heading>`, for example `tests.md > Fixtures`, written as it reads in the file. Only a rules file counts: a skill, a lint setting or a doc that covers it isn't a rule, so give null, as you do when nothing covers it.
 - `ruleStatus`:
-  - `covered`: an existing rule clearly covers it, so the problem is that it wasn't followed.
+  - `covered`: an existing rule clearly covers this kind of problem. A `blocker` clearly breaks it; for a `suggestion`, whether it's broken here is a judgement.
   - `unclear`: a rule exists but is too vague or ambiguous to have prevented it.
   - `missing`: no rule covers it, and it's a general problem likely to come up again.
   - `one-off`: specific to this change and not worth a rule.

@@ -59,20 +59,22 @@ describe('splitFindings', () => {
 
 describe('withLeftForYou', () => {
   const findings = [blockerFinding, nitFinding]
+  const old = { pr: pullRequest, headSha, posted: false, findings }
 
-  it('splits the findings of an old review still to post', () => {
-    const report = withLeftForYou({ headSha, posted: false, findings })
+  it("splits the findings of a PR's latest review if they're still to post", () => {
+    const [latest, earlier] = withLeftForYou([old, old])
 
-    assert.equal(report.comments, 1)
-    assert.deepEqual(report.leftForYou, [{ ...nitFinding, headSha }])
+    assert.equal(latest.comments, 1)
+    assert.deepEqual(latest.leftForYou, [{ ...nitFinding, headSha }])
+    assert.equal(earlier, old)
   })
 
   it('leaves alone one already posted, or already split', () => {
     for (const report of [
-      { headSha, posted: true, findings },
-      { headSha, posted: false, findings, leftForYou: [] }
+      { ...old, posted: true },
+      { ...old, leftForYou: [] }
     ]) {
-      assert.equal(withLeftForYou(report), report)
+      assert.deepEqual(withLeftForYou([report]), [report])
     }
   })
 })
@@ -173,7 +175,7 @@ describe('createLeftForYou', () => {
 
     await assert.rejects(left.post({ id, findingId }), /offline/)
 
-    assert.deepEqual(job().leftForYou, [{ ...leftNit, posting: undefined }])
+    assert.deepEqual(job().leftForYou, [leftNit])
   })
 
   it('keeps a dismissed one, marked, so it is not raised again', async () => {
@@ -183,6 +185,43 @@ describe('createLeftForYou', () => {
 
     assert.deepEqual(left.on(pullRequest), [{ ...leftNit, dismissed: true }])
     assert.equal(post.mock.callCount(), 0)
+  })
+
+  it('posts once when clicked twice', async () => {
+    const { id, job, post, left } = await setUp()
+
+    await Promise.all([1, 2].map(() => left.post({ id, findingId })))
+
+    assert.equal(post.mock.callCount(), 1)
+    assert.equal(job().postedByYou, 1)
+  })
+
+  it('saves nothing about a post under way, so a restart can try it again', async () => {
+    const { id, saved, left } = await setUp()
+    const other = { ...leftNit, id: 'b2' }
+
+    const posting = left.post({ id, findingId })
+    await left.add({ id, findings: [other] })
+
+    assert.deepEqual(saved.mock.calls[1].arguments[0].fields.leftForYou, [
+      leftNit,
+      other
+    ])
+    await posting
+  })
+
+  it('takes one off the review it moved to while being posted', async () => {
+    const { promise, resolve } = Promise.withResolvers()
+    const { jobs, id, left } = await setUp({ post: () => promise })
+    const next = jobs.add(prDetails)
+
+    const posting = left.post({ id, findingId })
+    await left.moveTo(next)
+    resolve({ alreadyRaised: false })
+    await posting
+
+    assert.deepEqual(left.on(pullRequest), [])
+    assert.equal(jobs.get(next.id).postedByYou, 1)
   })
 
   it("moves them to the PR's next review", async () => {

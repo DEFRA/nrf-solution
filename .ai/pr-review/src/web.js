@@ -348,9 +348,7 @@ export async function startWebServer({
   const decideLeft = async ({ response, match: [, id, findingId, action] }) => {
     const isWaiting = store
       .get(id)
-      ?.leftForYou?.some(
-        (left) => left.id === findingId && !left.dismissed && !left.posting
-      )
+      ?.leftForYou?.some((left) => left.id === findingId && !left.dismissed)
     if (!isWaiting) {
       send({
         response,

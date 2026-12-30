@@ -7,7 +7,7 @@ Reviews PRs linked in #nrf-engineering-prs with Claude Code, and helps with your
 - **Others' PRs:** PRs linked in the channel appear at http://localhost:4747.
   - **Review** runs the `review-nrf-code` skill. Linked or `Depends-On:` PRs are reviewed together.
   - Findings are posted as one GitHub review of 🤖 comments, never an approval. Points already raised are skipped.
-  - Only blockers, and suggestions a coding rule clearly covers, are posted. Nits, and suggestions the reviewer has any doubt about, are listed under the PR as **Left for you**, each with **Post** and **Dismiss**, and you get a desktop notification if they're on. This applies with auto-review on too, and to follow-ups.
+  - Only blockers, and suggestions a coding rule clearly covers, are posted. Nits, and suggestions the reviewer has any doubt about, are listed under the PR as **Left for you**, each with **Post** and **Dismiss**, and you get a desktop notification if they're on. This applies with auto-review on too, and to follow-ups. They're saved with the review, so a restart keeps them, except on a PR you reviewed outside the bridge.
   - Nothing is said in the PR's Slack thread when the review is done: you do that once you've reviewed it yourself.
   - **Auto-review** reviews and posts without asking.
 - **Follow-ups:** after new commits or replies to its comments, it resolves fixed threads and replies on the rest. It reads the whole PR, focusing on the new commits and what they break elsewhere, and reviews the whole PR afresh when they rework much of it. It never raises what its open threads already cover, or what's been left for you, dismissed or not.

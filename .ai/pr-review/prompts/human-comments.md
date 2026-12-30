@@ -34,4 +34,4 @@ Return JSON matching the schema: `findings`, each with the comment's `index`, an
 - `file`, `line`: where the problem is. For a comment with no `file`, the file it names, or "unknown", and null for the line.
 {{classification}}
 
-Judge `severity` by the problem, as a reviewer following the rules would: `blocker` if it breaks a rule or the code is wrong, `suggestion` if it would be better changed, `nit` if it's cosmetic. In `summary`, describe the problem in your own words: don't quote the comment or name anyone.
+Judge `severity` by the problem, as a reviewer following the rules would, not by how the comment puts it. In `summary`, describe the problem in your own words: don't quote the comment or name anyone.
