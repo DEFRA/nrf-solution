@@ -50,7 +50,7 @@ Re-check every changed test file against this list before committing. Each line 
 - Query with Testing Library by role, label or text through `loadPage`, never by CSS class or `closest('.govuk-…')`.
 - Never construct a `JSDOM` in a test (`new JSDOM(response.result)`) or parse `response.result` yourself. `loadPage` already returns a `document` you can query with Testing Library, so use it for every UI test. If a test needs something `loadPage` doesn't return, such as the session cookie for a second request, extend `loadPage` (as admin-frontend's `loadPageWithCookie` does) rather than dropping to raw JSDOM.
 - Client-side script tests use Testing Library too: query by role, label or text rather than raw `querySelector`, and click or type with `@testing-library/user-event`, not `fireEvent`, `element.click()` or `dispatchEvent`. If a repo doesn't have `user-event`, install it. Run the script over the page the server really renders, through `loadPage`, not elements built with `createElement`. Setting `// @vitest-environment jsdom` for these tests is fine.
-- Component tests: wrap `renderComponent` output through a `src/test-utils/` helper (as `render-nunjucks-component.js` does) and query it with `within(...)`.
+- Component tests: render with the repo's component helper, which returns a jsdom `document`, and query it with `within(document.body)`.
 - Use `toBeInTheDocument()` (from `@testing-library/jest-dom`) rather than `toBeTruthy()` for DOM presence assertions — `getByTestId` etc. throw when absent, so `toBeTruthy()` is always true for present elements and adds no assertion value
 
 ## Test readability
