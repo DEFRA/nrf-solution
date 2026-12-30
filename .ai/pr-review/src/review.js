@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path'
 import { config } from './config.js'
 import { STREAMED_OUTPUT, progressReader } from './analysis-progress.js'
 import { loadPrompt } from './prompt.js'
+import { requirementsPrompt } from './requirements.js'
 import { SOLUTION_PATH } from './workspace.js'
 import { modelOf, resultOf, runClaudeCode } from './claude.js'
 import { FINDING_PROPERTIES } from './insights.js'
@@ -136,6 +137,9 @@ export async function reviewPullRequests({ targets, categories }) {
           .map(({ path }) => path)
           .filter((path) => path !== SOLUTION_PATH)
           .join(', ') || 'none',
+      requirements: await requirementsPrompt({
+        urls: reviewed.map(({ pr }) => pr.url)
+      }),
       classification: await classification(categories)
     }
   })
@@ -664,6 +668,7 @@ export async function recheckPullRequest({
       sinceSha,
       checkedSha,
       threads: describeThreads(threads),
+      requirements: await requirementsPrompt({ urls: [target.pr.url] }),
       classification: await classification(categories)
     }
   })

@@ -37,7 +37,7 @@ export const FINDING_PROPERTIES = {
       'docs'
     ]
   },
-  preventableBy: { enum: ['lint', 'rule', 'none'] },
+  preventableBy: { enum: ['lint', 'rule', 'spec', 'none'] },
   category: { type: 'string' },
   rule: { type: ['string', 'null'] },
   ruleStatus: { enum: ['covered', 'unclear', 'missing', 'one-off'] },

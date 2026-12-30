@@ -25,11 +25,13 @@ const KEEP_MS = 24 * 60 * 60 * 1000
 
 /**
  * @param {Record<string, string | undefined>} env - An environment
- * @returns {Record<string, string | undefined>} It without Slack tokens or Anthropic API credentials
+ * @returns {Record<string, string | undefined>} It without Slack tokens, your Atlassian login or Anthropic API credentials
  */
 export const claudeEnv = (env) =>
   Object.fromEntries(
-    Object.entries(childEnv(env)).filter(([name]) => !BILLING_ENV.has(name))
+    Object.entries(childEnv(env)).filter(
+      ([name]) => !BILLING_ENV.has(name) && !name.startsWith('ATLASSIAN_')
+    )
   )
 
 /**

@@ -350,6 +350,7 @@ describe('summariseInsights', () => {
     const noFindings = { count: 0, fixed: 0, disputed: 0, ignored: 0 }
 
     assert.deepEqual(summary.by.concern.security, noFindings)
+    assert.deepEqual(summary.by.preventableBy.spec, noFindings)
     assert.deepEqual(summary.by.stage.coding, noFindings)
     assert.deepEqual(summary.by.ruleStatus.unclear, noFindings)
   })

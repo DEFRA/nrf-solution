@@ -21,10 +21,11 @@ const fiveHours = 5 * HOUR
 const now = Date.parse('2026-12-16T18:00:00Z')
 
 describe('claudeEnv', () => {
-  it('leaves out Slack tokens and Anthropic API credentials, and keeps the rest', () => {
+  it('leaves out Slack tokens, the Atlassian login and Anthropic API credentials, and keeps the rest', () => {
     const env = claudeEnv({
       PATH: '/bin',
       SLACK_BOT_TOKEN: 'slack',
+      ATLASSIAN_TOKEN: 'atlassian',
       ANTHROPIC_API_KEY: 'key',
       ANTHROPIC_AUTH_TOKEN: 'token',
       ANTHROPIC_BASE_URL: 'https://proxy',

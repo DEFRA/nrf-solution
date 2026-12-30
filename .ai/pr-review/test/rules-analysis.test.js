@@ -10,6 +10,7 @@ import {
   createPullRequestFinder,
   missingRules,
   raisedByPeople,
+  wrongAssumptions,
   withPullRequestRefs
 } from '../src/rules-analysis.js'
 import { readAllRuleSections, ruleSections } from '../src/rule-sections.js'
@@ -326,6 +327,27 @@ describe('raisedByPeople', () => {
     })
 
     assert.equal(raisedByPeople({ findings, reviews })[0].agentReviewed, true)
+  })
+})
+
+describe('wrongAssumptions', () => {
+  it('lists each finding a clearer spec would have prevented, and who raised it', () => {
+    const assumption = { ...suggestionFinding, preventableBy: 'spec' }
+    const { findings } = logsOf([
+      loggedReview({ findings: [blockerFinding, assumption] }),
+      loggedReview({ source: 'human', findings: [assumption] })
+    ])
+
+    assert.deepEqual(
+      wrongAssumptions(findings).map(({ source, summary }) => ({
+        source,
+        summary
+      })),
+      ['review', 'human'].map((source) => ({
+        source,
+        summary: suggestionFinding.summary
+      }))
+    )
   })
 })
 

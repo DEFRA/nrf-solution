@@ -209,6 +209,28 @@ export function raisedByPeople({ findings, reviews }) {
 }
 
 /**
+ * A finding caused by a wrong assumption about what the service needs.
+ * @typedef {Pick<import('./insights.js').LoggedFinding, 'ref' | 'file' | 'source' | 'severity' | 'summary'>} WrongAssumption
+ */
+
+/**
+ * Wrong assumptions one by one: they're all classified alike, so are one
+ * pattern, which shows only a few examples.
+ * @param {import('./insights.js').LoggedFinding[]} findings - The findings in the window
+ * @returns {WrongAssumption[]} Each finding a clearer spec would have prevented
+ */
+export const wrongAssumptions = (findings) =>
+  findings
+    .filter(({ preventableBy }) => preventableBy === 'spec')
+    .map(({ ref, file, source, severity, summary }) => ({
+      ref,
+      file,
+      source,
+      severity,
+      summary
+    }))
+
+/**
  * @param {{ owner: string, repo: string, branch: string, gh: typeof run }} lookup - The repo's owner and name, the branch, and how to run gh
  * @returns {Promise<number | null>} The number of the latest PR from the branch, open or not, or null if it has none
  */
@@ -323,6 +345,7 @@ async function sectionLastChanged({ section, cwd, logger }) {
  * @property {Map<string, import('./rule-sections.js').RuleSection>} sections - The rules' headings
  * @property {import('./patterns.js').Patterns} patterns - The findings in the window, collated into patterns
  * @property {RaisedByPerson[]} fromPeople - What people raised in the window
+ * @property {WrongAssumption[]} assumptions - The wrong assumptions found in the window
  * @property {ReturnType<typeof earlierCounts>} earlier - Each pattern's counts before the window
  * @property {import('./insights.js').InsightsSummary} outcomes - What authors did about the findings in the window
  */
@@ -383,6 +406,7 @@ async function readInsights({ cwd, submodules, logger, onStep }) {
     sections,
     patterns: collatePatterns(window),
     fromPeople: raisedByPeople({ findings: window.findings, reviews }),
+    assumptions: wrongAssumptions(window.findings),
     earlier: earlierCounts(window.earlier),
     outcomes: summariseInsights({
       findings: window.findings,
@@ -647,6 +671,7 @@ async function analysisPrompt({ insights, cwd, submodules, audit }) {
     sections,
     patterns,
     fromPeople,
+    assumptions,
     earlier,
     outcomes
   } = insights
@@ -659,6 +684,7 @@ async function analysisPrompt({ insights, cwd, submodules, audit }) {
         : '(all of them, as no analysis has been applied yet)',
       patterns: toJson(patterns),
       fromPeople: toJson(fromPeople),
+      wrongAssumptions: toJson(assumptions),
       earlier: toJson(earlier),
       outcomes: toJson(outcomes),
       lastRun: lastRun ? toJson(lastRun) : 'null (this is the first run)',

@@ -10,7 +10,7 @@
  * @typedef {'blocker' | 'suggestion' | 'nit'} Severity
  * @typedef {'readability' | 'maintainability' | 'correctness' | 'security' | 'accessibility' | 'performance'} Concern
  * @typedef {'javascript' | 'html' | 'styling' | 'tests' | 'python' | 'sql-migrations' | 'config-infra' | 'docs'} Area
- * @typedef {'lint' | 'rule' | 'none'} PreventableBy
+ * @typedef {'lint' | 'rule' | 'spec' | 'none'} PreventableBy
  * @typedef {'covered' | 'unclear' | 'missing' | 'one-off'} RuleStatus
  */
 
@@ -22,7 +22,7 @@
  * @property {Concern} concern - What kind of problem it is, at heart
  * @property {boolean} ruleNotFollowed - Whether an existing rule covers it and wasn't followed
  * @property {Area} area - What kind of code it's in
- * @property {PreventableBy} preventableBy - What would stop it recurring: a lint setting, a written rule, or neither
+ * @property {PreventableBy} preventableBy - What would stop it recurring: a lint setting, a written rule, a clearer spec (it follows a wrong assumption), or none of them
  * @property {string} category - Short kebab-case label, e.g. test-fixtures
  * @property {string | null} rule - Rule file and heading that covers it, e.g. "tests.md > Fixtures"
  * @property {RuleStatus} ruleStatus - How the rules relate to it
