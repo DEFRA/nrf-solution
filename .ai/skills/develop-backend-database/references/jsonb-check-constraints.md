@@ -15,8 +15,7 @@ Three things that decide whether the constraint is worth having:
 
 - **Assert required keys, types and ranges — not the absence of extra keys.** A
   permissive constraint lets the producer (e.g. the impact assessor) add a field
-  without a lockstep migration and deploy. Forbidding unknown keys turns every
-  upstream addition into a coordinated release.
+  the backend doesn't use without a backend migration.
 - **Use `jsonb_path_exists(col, '...')`, never the `@?` operator.** Liquibase sends
   changeSets through JDBC, which rewrites the `?` in `@?` as a bind parameter
   (`@$1`) and the changeSet fails with a syntax error. The function form is
