@@ -47,7 +47,7 @@ const FIELDS = {
     'config-infra',
     'docs'
   ),
-  preventableBy: oneOf('lint', 'rule', 'none'),
+  preventableBy: oneOf('lint', 'rule', 'spec', 'none'),
   category: isText,
   rule: isTextOrNull,
   ruleStatus: oneOf('covered', 'unclear', 'missing', 'one-off'),

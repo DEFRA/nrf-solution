@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Reviews code changes against project coding standards. Use proactively after writing or modifying code.
+description: Reviews code changes against project coding standards and its Jira ticket. Use proactively after writing or modifying code.
 tools: Read, Grep, Glob, Bash
 model: inherit
 memory: project

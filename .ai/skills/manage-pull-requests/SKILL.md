@@ -47,7 +47,7 @@ Every PR says what could go wrong if it's merged:
   - Medium: something users or staff rely on breaks, but the core journey can still be completed.
   - Low: wording, styling, tests or docs.
 - Write your best judgement from the diff, and ask the user to confirm it before creating the PR.
-- A PR marked not reversible, or with a High blast radius, must have at least one human review: a person approves it with a comment saying they reviewed the code. An agent's review doesn't count. The PR review bridge holds back its ✅ until they do.
+- A PR marked not reversible, or with a High blast radius, must have at least one human review: a person approves it. An agent's review doesn't count. The PR review bridge holds back its ✅ until they do.
 
 ### Title
 

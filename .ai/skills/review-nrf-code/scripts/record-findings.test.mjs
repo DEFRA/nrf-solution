@@ -86,6 +86,22 @@ describe('record-findings', () => {
     assert.equal(logged.findings, 0)
   })
 
+  it('logs a wrong assumption a clearer spec would have prevented', () => {
+    const assumption = {
+      ...finding,
+      ruleNotFollowed: false,
+      preventableBy: 'spec',
+      category: 'wrong-assumption',
+      rule: null,
+      ruleStatus: 'missing',
+      summary:
+        'assumes a committed quote can be repriced, but its levy is fixed'
+    }
+    record({ input: { ...review, findings: [assumption] } })
+
+    assert.equal(log('findings')[0].preventableBy, 'spec')
+  })
+
   it('keeps the IDs of findings already logged when run again', () => {
     const twoAlike = { ...review, findings: [finding, finding] }
     record({ input: twoAlike })

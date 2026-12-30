@@ -1,6 +1,6 @@
 # Classifying findings
 
-- `severity`: as the skill defines them: `blocker`, `suggestion` or `nit`.
+- `severity`: `blocker`, `suggestion` or `nit`, as step 7 of SKILL.md defines them. If `ruleStatus` is `covered`, it's never `nit`.
 - `concern`: what the problem is about, whether or not a rule covers it:
   - `readability`: hard to read or understand, such as unclear test titles, names or constants.
   - `maintainability`: harder to change than it needs to be, such as duplicated code that should be extracted, tight coupling, or dead code.
@@ -11,12 +11,13 @@
 - `preventableBy`: what would stop it recurring:
   - `lint`: an ESLint, Stylelint, Prettier or Ruff setting could catch it automatically. Use this for nits wherever you can.
   - `rule`: it needs a written rule in `.ai/rules/`, because a tool can't check it.
+  - `spec`: the code follows a wrong assumption about what the service needs, whether from a spec, ticket or AC that's wrong, silent or ambiguous, or one the author made without checking. For example, it handles a case that can't happen, or misses that something is fixed, unique or always present. Use it over `lint`, `rule` and `none` when the assumption is the root cause, even if what shows is needless complexity. Use it too for an assumption you're asking about, and where the ticket and spec disagree. Its `category` is `wrong-assumption`, its `rule` is null and its `ruleStatus` is `missing` (so it isn't set aside as a one-off). A bug in code whose requirement was clear isn't one.
   - `none`: no general rule or lint setting could prevent it, such as a logic error or an edge case specific to this change. If an existing rule covers its kind of problem, use `rule`, even if this instance is specific.
 - `category`: a short kebab-case label for the kind of problem. Findings from many reviews are grouped by it, so reuse one that `node .ai/skills/review-nrf-code/scripts/record-findings.mjs --categories` lists if it fits. Only make a new one if none fits (for example `test-fixtures`, `stale-wording`, `jsdoc-types`, `missing-tests`, `missing-validation`, `error-logging`, `naming`, `formatting`, `duplication`). The category names the kind of problem, so it should fit the `concern`: `duplication` is repeated code that should be shared (maintainability), not a bug that duplicates data, which is a `logic-error`.
 - `rule`: the rule file and heading that covers it, for example `tests.md > Fixtures`, or null if none does.
 - `ruleStatus`:
-  - `covered`: an existing rule clearly covers it, so the problem is that it wasn't followed.
+  - `covered`: an existing rule clearly covers this kind of problem. A `blocker` clearly breaks it; for a `suggestion`, whether it's broken here is a judgement.
   - `unclear`: a rule exists but is too vague or ambiguous to have prevented it.
   - `missing`: no rule covers it, and it's a general problem likely to come up again.
   - `one-off`: specific to this change and not worth a rule.
-- `summary`: one sentence describing the general problem, not this PR's feature (say "test retypes a value a fixture holds", not "quote-summary test retypes the developer's email").
+- `summary`: one sentence describing the general problem, not this PR's feature (say "test retypes a value a fixture holds", not "quote-summary test retypes the developer's email"). For a `wrong-assumption`, name the assumption and what's true instead, so the spec can be fixed (say "assumes a committed quote can be repriced, but its levy is fixed"). If it's still a question, say what needs confirming ("assumes an amendment can refer to another amendment, which the spec doesn't say").
