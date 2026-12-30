@@ -7,7 +7,7 @@ If a GitHub PR URL was provided, after outputting the report ask the user whethe
 Each comment costs the author time, so post only what they clearly need to act on:
 
 - **Blockers:** post them.
-- **Suggestions:** post one only if a rule in `.ai/rules/` clearly covers it, and you're sure that the rule applies here and it's worth the author's time. If in any doubt, don't.
+- **Suggestions:** post one only if a rule in `.ai/rules/` clearly covers that kind of problem, and you're sure it's worth the author's time here. If in any doubt, don't.
 - **Nits:** don't post them.
 
 List what you don't post in the report's "Left for you" section (see [output-format.md](output-format.md)), and tell the user. Post one of those only when they ask for it by name or number. A general yes to posting the review, or a `post` argument, doesn't cover them.

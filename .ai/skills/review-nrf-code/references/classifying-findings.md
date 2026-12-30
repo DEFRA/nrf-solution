@@ -1,6 +1,6 @@
 # Classifying findings
 
-- `severity`: as the skill defines them: `blocker`, `suggestion` or `nit`.
+- `severity`: `blocker`, `suggestion` or `nit`, as step 7 of SKILL.md defines them. If `ruleStatus` is `covered`, it's never `nit`.
 - `concern`: what the problem is about, whether or not a rule covers it:
   - `readability`: hard to read or understand, such as unclear test titles, names or constants.
   - `maintainability`: harder to change than it needs to be, such as duplicated code that should be extracted, tight coupling, or dead code.
@@ -16,7 +16,7 @@
 - `category`: a short kebab-case label for the kind of problem. Findings from many reviews are grouped by it, so reuse one that `node .ai/skills/review-nrf-code/scripts/record-findings.mjs --categories` lists if it fits. Only make a new one if none fits (for example `test-fixtures`, `stale-wording`, `jsdoc-types`, `missing-tests`, `missing-validation`, `error-logging`, `naming`, `formatting`, `duplication`). The category names the kind of problem, so it should fit the `concern`: `duplication` is repeated code that should be shared (maintainability), not a bug that duplicates data, which is a `logic-error`.
 - `rule`: the rule file and heading that covers it, for example `tests.md > Fixtures`, or null if none does.
 - `ruleStatus`:
-  - `covered`: an existing rule clearly covers it, so the problem is that it wasn't followed.
+  - `covered`: an existing rule clearly covers this kind of problem. A `blocker` clearly breaks it; for a `suggestion`, whether it's broken here is a judgement.
   - `unclear`: a rule exists but is too vague or ambiguous to have prevented it.
   - `missing`: no rule covers it, and it's a general problem likely to come up again.
   - `one-off`: specific to this change and not worth a rule.

@@ -45,9 +45,9 @@ Claude Code starts the subagent itself, from `context: fork` above; other tools 
    - Report every match that breaks a rule. List any other repeated value or shape you decided not to report, with the reason, under "Matches not reported" (see the output format), so nothing is dropped silently.
    - For each finding from any step, search the other files under review for the same problem (e.g. one test that mocks an internal helper means checking every changed test's `vi.mock` calls). List every instance in the finding, not one example.
 7. Output a structured report grouped by file (format below). Within each file, group findings by severity:
-   - **Blocker** — violates a project rule, or contradicts or doesn't meet a clear requirement, and must be fixed before merge
-   - **Suggestion** — improvement that would be good to address but breaks no rule outright, such as code that meets a rule's purpose but misses a detail of it, or a question about a requirement
-   - **Nit** — minor and cosmetic (formatting, word choice, ordering)
+   - **Blocker** — clearly breaks a project rule, or contradicts or doesn't meet a clear requirement, or the code is wrong, and must be fixed before merge. A small fix doesn't make a rule break less than a Blocker
+   - **Suggestion** — whether it breaks a rule is a judgement (does this journey scenario repeat a lower-level test?), or no rule covers it but it would be good to address, or it's a question about a requirement
+   - **Nit** — minor and cosmetic (word choice, ordering), and no rule covers it: a rule break is never a Nit, as Nits aren't posted
 
 8. **Record the findings**, unless the caller says not to. Do this even when there are none: a clean review counts too. Don't edit `.ai/rules/` or any lint config: rules are changed separately, from the findings of many reviews.
    - Classify each finding as [classifying-findings.md](references/classifying-findings.md) describes.
@@ -72,7 +72,7 @@ When a PR has new commits since the last review, checking only those commits sho
 
 Only if a GitHub PR URL was provided: after the report, ask the user whether to post it on the PR. Post only if they confirm, or if the caller explicitly asked to post (for example a `post` argument). A PR URL alone is not consent to publish. To post, read [posting-to-github.md](references/posting-to-github.md) and follow it. Never use `gh` subcommands other than those it lists.
 
-Post only Blockers, and Suggestions a rule in `.ai/rules/` clearly covers. Everything else, including every Nit, stays in the report for the user to decide: see "What to post" in that file.
+Post only Blockers, and Suggestions about a rule in `.ai/rules/` that clearly covers that kind of problem. Everything else, including every Nit, stays in the report for the user to decide: see "What to post" in that file.
 
 ## Subagent behaviour
 
