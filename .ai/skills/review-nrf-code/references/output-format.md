@@ -36,6 +36,7 @@ Checked against NRF2-1234 and its spec, [Capacity check (feature)](https://...).
 If something was missing, say so instead, addressed to the user:
 
 - **No spec linked:** "Checked against NRF2-1234 only, as it doesn't link to a feature spec. **Question for the user (main agent: always pass this on):** which Confluence feature page does it belong to? Please link it from the ticket, so reviews can check against it." If they give a page, the main agent runs this review again with its URL as a parameter.
+- **No spec linked, for a bug fix, tech debt or other technical work:** "Checked against NRF2-1234, a bug fix, so it needs no feature spec." Don't ask for one.
 - **No ticket found, or a script failed:** say which, with the error, and that the change wasn't checked against its requirements. For missing credentials, point to `docs/ai/atlassian-credentials.md`.
 
 This section is for the user: leave it out of anything posted to GitHub.

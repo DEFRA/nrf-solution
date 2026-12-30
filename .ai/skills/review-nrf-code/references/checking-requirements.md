@@ -29,4 +29,4 @@ Give one finding for each assumption, not one for each thing that follows from i
 
 The repos are public, so describe the discrepancy in your own words: don't quote the ticket or spec, or name anyone in them.
 
-Add the report's Requirements section as [output-format.md](output-format.md) shows. If the ticket links to no feature spec, it asks the user for one.
+Add the report's Requirements section as [output-format.md](output-format.md) shows. If the ticket links to no feature spec, it asks the user for one, unless the ticket is a bug fix (type `Bug`), tech debt (label `tech-debt`) or other technical work, such as security, logging or infrastructure (often labelled `PRR` or `security`). Those don't need a spec, so check against the ticket alone.
