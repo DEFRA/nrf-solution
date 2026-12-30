@@ -23,7 +23,8 @@ if (!confirmation.headers.get('location')?.includes('email-confirmation')) {
   fail(`Retrieve email not requested, redirected to ${confirmation.headers.get('location')}`)
 }
 
-const body = await findEmail(email, 'retrieve', requestedAt, 40)
+// Matching on the reference skips a retrieve email just sent for an earlier quote
+const body = await findEmail(email, `/request-to-use/retrieve/${reference}/`, requestedAt, 40)
 const retrieveUrl = body.match(/\((https?:\/\/[^)\s]*\/request-to-use\/retrieve\/[^)\s]+?)\)/)?.[1]
 if (!retrieveUrl) fail('No retrieve link found in the retrieve-quote email')
 
