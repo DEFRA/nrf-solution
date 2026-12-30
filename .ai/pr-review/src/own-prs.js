@@ -29,6 +29,7 @@ import {
   checkOutBranch,
   conflictMarkers,
   finishRun,
+  isWorktreeSettled,
   mergeBase,
   pushBranch
 } from './workspace.js'
@@ -474,6 +475,13 @@ const FAILED_TASKS = {
   branchUpdateError: 'fix merge conflicts'
 }
 
+/** Where each of those jobs records the PR's head commit it ran on. */
+const FAILED_HEADS = {
+  addressError: 'addressHead',
+  checksFixError: 'checksFixHead',
+  branchUpdateError: 'branchUpdateHead'
+}
+
 const NO_DECISION = {
   status: 'needs-you',
   reply: 'No decision was made on this.'
@@ -835,7 +843,7 @@ function pendingFrom({ result, waiting, startSha, headSha, myLogin }) {
  * addresses the team's with Claude (changing and pushing the code, and
  * replying in each thread), tells the reviewers in the PR's Slack thread, and
  * flags a PR once it's ready to merge.
- * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, commentOnPullRequest: typeof commentOnPullRequest, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fetchServiceErrors: typeof fetchServiceErrors, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, Claude, and the failed checks and SonarCloud issues with Claude's fixes for them
+ * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, commentOnPullRequest: typeof commentOnPullRequest, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers, finishRun: typeof finishRun, isWorktreeSettled: typeof isWorktreeSettled }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fetchServiceErrors: typeof fetchServiceErrors, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, Claude, and the failed checks and SonarCloud issues with Claude's fixes for them
  */
 export function createOwnPullRequests({
   jobs,
@@ -861,7 +869,8 @@ export function createOwnPullRequests({
     pushBranch,
     mergeBase,
     conflictMarkers,
-    finishRun
+    finishRun,
+    isWorktreeSettled
   },
   resolve = resolveConflicts,
   address = addressComments,
@@ -971,6 +980,7 @@ export function createOwnPullRequests({
    * @param {{ id: string, field: keyof typeof FAILED_TASKS, error: Error & { worktree?: string, reason?: string, summary?: string } }} failed - The job, which of its errors to set, and the error
    */
   function recordFailure({ id, field, error }) {
+    const headSha = jobs.get(id)?.[FAILED_HEADS[field]]
     jobs.update(
       error.worktree
         ? {
@@ -979,6 +989,7 @@ export function createOwnPullRequests({
               name: error.worktree,
               reason: error.reason,
               task: FAILED_TASKS[field],
+              ...(headSha && { headSha }),
               ...(error.summary && { summary: error.summary.slice(0, 1000) })
             }
           }
@@ -1094,6 +1105,35 @@ export function createOwnPullRequests({
   }
 
   /**
+   * Stops saying a PR's worktree needs you once you've dealt with it: the PR
+   * has a new commit since, and the worktree holds nothing that isn't on
+   * GitHub. A new commit alone doesn't show that, such as main merged in.
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView }} pr - Its job, and the PR as GitHub has it now
+   */
+  async function clearSettledWorktree({ job, view }) {
+    const { id, pr, stuckWorktree } = job
+    const stuckAt = stuckWorktree?.headSha
+    if (!stuckAt || stuckAt === view.headSha) return
+    try {
+      const repoPath = await pathOf(pr)
+      const { branch } = view
+      const isSettled = await workspace.isWorktreeSettled({
+        pr,
+        repoPath,
+        branch
+      })
+      // Not if a run you started meanwhile has got stuck again.
+      if (isSettled && jobs.get(id).stuckWorktree === stuckWorktree) {
+        jobs.update({ id, stuckWorktree: undefined })
+      }
+    } catch (error) {
+      logger.warn(
+        `Couldn't tell whether ${stuckWorktree.name} still needs you: ${error.message}`
+      )
+    }
+  }
+
+  /**
    * Updates one of your open PRs' comments and whether it's ready to merge,
    * and with auto-fix on, queues addressing new comments, or else, once its
    * checks have finished, fixing those that failed and SonarCloud's new
@@ -1108,12 +1148,15 @@ export function createOwnPullRequests({
       updated.pendingAddress ||
       updated.checksFixing ||
       updated.branchUpdating
+    if (!isBusy) {
+      await clearSettledWorktree({ job: updated, view })
+    }
     if (
       settings.autoAddress &&
       !isBusy &&
       !(await rerunForMovedDependencies({ job: updated, view }))
     ) {
-      await autoFix({ job: updated, view, waiting })
+      await autoFix({ job: jobs.get(job.id), view, waiting })
     }
     if (!isBusy && (updated.threadTs ?? updated.messageTs)) {
       await tellHeldBack({ job: updated, waiting }).catch((error) =>

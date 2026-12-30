@@ -604,6 +604,9 @@ describe('createOwnPullRequests', () => {
     mergeStateStatus: 'BLOCKED'
   }
 
+  const uncommittedReason = 'it has uncommitted changes'
+  const addressTask = 'address comments'
+
   const setUp = ({
     threads = [reviewThread({ id: 'T1', authors: [reviewerLogin] })],
     decisions = [{ id: 'T1', status: 'fixed', reply: 'Passed the error.' }],
@@ -653,7 +656,8 @@ describe('createOwnPullRequests', () => {
       pushBranch: mock.fn(async () => pushed),
       mergeBase: mock.fn(async () => ({ conflicts, baseSha: mainSha })),
       conflictMarkers: mock.fn(async () => markers),
-      finishRun: mock.fn(async () => {})
+      finishRun: mock.fn(async () => {}),
+      isWorktreeSettled: mock.fn(async () => true)
     }
     const resolve = mock.fn(async () => resolved)
     const address = mock.fn(async () => ({
@@ -805,7 +809,7 @@ describe('createOwnPullRequests', () => {
     workspace.checkOutBranch.mock.mockImplementation(async () => {
       throw new WorktreeNeedsYou({
         worktree: '.worktrees/frontend-412',
-        reason: 'it has uncommitted changes'
+        reason: uncommittedReason
       })
     })
 
@@ -817,6 +821,71 @@ describe('createOwnPullRequests', () => {
     assert.equal(workspace.checkOutBranch.mock.callCount(), 1)
     assert.ok(jobs.get(job.id).stuckWorktree)
     assert.equal(address.mock.callCount(), 0)
+  })
+
+  describe('once a worktree that needs you is dealt with', () => {
+    /**
+     * @param {{ settled?: boolean, isWorktreeSettled?: () => Promise<boolean>, runAt?: string }} [options] - Whether everything in the worktree is on GitHub, or how that's checked, and the PR's head when the run starts
+     * @returns {Promise<{ stuckAt: (head: string) => Promise<unknown>, runs: () => number }>} A PR whose run got stuck: what it says once refreshed at a head commit, and how many runs there have been
+     */
+    const setUpStuck = async ({
+      settled = true,
+      isWorktreeSettled = async () => settled,
+      runAt = headSha
+    } = {}) => {
+      const { jobs, job, own, github, workspace, runQueued } = setUp({
+        autoAddress: true
+      })
+      workspace.isWorktreeSettled.mock.mockImplementation(isWorktreeSettled)
+      workspace.checkOutBranch.mock.mockImplementation(async () => {
+        throw new WorktreeNeedsYou({
+          worktree: '.worktrees/frontend-412',
+          reason: uncommittedReason
+        })
+      })
+      await own.refresh({ job, view })
+      const runView = { ...view, headSha: runAt }
+      github.fetchPullRequest.mock.mockImplementation(async () => runView)
+      await runQueued()
+      const stuckAt = async (head) => {
+        await own.refresh({
+          job: jobs.get(job.id),
+          view: { ...view, headSha: head },
+          threads: []
+        })
+        return jobs.get(job.id).stuckWorktree
+      }
+      return { stuckAt, runs: () => workspace.checkOutBranch.mock.callCount() }
+    }
+
+    it('stops saying so when the PR has a new commit and nothing is left in it', async () => {
+      const { stuckAt } = await setUpStuck()
+
+      assert.equal(await stuckAt(pushedSha), undefined)
+    })
+
+    it('keeps saying so while the worktree still holds work', async () => {
+      const { stuckAt } = await setUpStuck({ settled: false })
+
+      assert.ok(await stuckAt(pushedSha))
+    })
+
+    it('keeps saying so on the commit the run got stuck on, though the PR moved before it started', async () => {
+      const { stuckAt, runs } = await setUpStuck({ runAt: pushedSha })
+
+      assert.ok(await stuckAt(pushedSha))
+      assert.equal(runs(), 1)
+    })
+
+    it("keeps saying so if it can't tell", async () => {
+      const { stuckAt } = await setUpStuck({
+        isWorktreeSettled: async () => {
+          throw new Error('offline')
+        }
+      })
+
+      assert.ok(await stuckAt(pushedSha))
+    })
   })
 
   it('addresses, pushes, replies and tells the reviewers in Slack', async () => {
@@ -833,7 +902,7 @@ describe('createOwnPullRequests', () => {
       pr: pullRequest,
       repoPath: frontendPath,
       branch: branchName,
-      task: 'address comments'
+      task: addressTask
     })
     assert.deepEqual(workspace.pushBranch.mock.calls[0].arguments[0], {
       path: frontendPath,
@@ -2049,7 +2118,7 @@ describe('createOwnPullRequests', () => {
     workspace.checkOutBranch.mock.mockImplementationOnce(async () => {
       throw new WorktreeNeedsYou({
         worktree,
-        reason: 'it has uncommitted changes'
+        reason: uncommittedReason
       })
     })
 
@@ -2059,8 +2128,9 @@ describe('createOwnPullRequests', () => {
     assert.equal(address.mock.callCount(), 0)
     assert.deepEqual(jobs.get(job.id).stuckWorktree, {
       name: worktree,
-      reason: 'it has uncommitted changes',
-      task: 'address comments'
+      reason: uncommittedReason,
+      task: addressTask,
+      headSha
     })
     assert.equal(jobs.get(job.id).addressError, undefined)
     own.queueAddress({ id: job.id, headSha })

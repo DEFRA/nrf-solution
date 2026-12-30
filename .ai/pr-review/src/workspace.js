@@ -915,6 +915,28 @@ export async function finishRun({ pr, repoPath }) {
 }
 
 /**
+ * Whether one of your PRs' worktrees holds nothing that isn't on GitHub:
+ * no uncommitted changes, operation in progress or commits of its own.
+ * @param {{ pr: import('./types.js').PullRequest, repoPath: string, branch: string }} worktree - The PR, its repo's path in nrf-solution, and its head branch
+ * @returns {Promise<boolean>} Whether it's all on GitHub, or the worktree has gone
+ */
+export async function isWorktreeSettled({ pr, repoPath, branch }) {
+  const dir = ownWorktreeDir({ pr, repoPath })
+  if (repoPath.startsWith(OTHER_REPOS_DIR) || !existsSync(dir)) {
+    return true
+  }
+  await git({ cwd: dir, args: ['fetch', 'origin', branchRefspec(branch)] })
+  if (
+    (await hasUncommittedChanges(dir)) ||
+    (await hasOperationInProgress(dir))
+  ) {
+    return false
+  }
+  const base = await ownCommitsBase({ dir, branch })
+  return (await countCommits({ dir, range: `${base}..HEAD` })) === 0
+}
+
+/**
  * Sets aside the changes the bridge's own run left in a worktree when it
  * stopped part way (restarted, say), in a stash named for it, so the next
  * run starts again from the PR's branch: a new run wouldn't know what the
