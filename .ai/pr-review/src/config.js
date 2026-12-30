@@ -39,6 +39,8 @@ export const config = {
   // 4 times in 5.
   prsPerRulesRun: 30,
   promptsDir: join(prReviewDir, 'prompts'),
+  // Installs the Node version a repo's .nvmrc names, for a run that changes it.
+  installNodeScript: join(prReviewDir, 'scripts', 'install-node.js'),
   // This checkout of nrf-solution, so its files can be found in the
   // workspace's checkout too. Your PRs are worked on in worktrees under its
   // .worktrees, where you can step in.

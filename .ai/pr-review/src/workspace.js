@@ -13,6 +13,7 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 
 import { claudeEnv } from './claude.js'
 import { config } from './config.js'
+import { installNode, nodeEnv } from './node-version.js'
 import { run, childEnv } from './run.js'
 
 // Git hooks off, and no Slack tokens: a PR's hooks are untrusted, and running
@@ -699,17 +700,38 @@ const INSTALLED_MARKER = join('node_modules', '.pr-review-installed')
 const INSTALL_TIMEOUT_MS = 15 * 60 * 1000
 
 /**
+ * Installs the Node version a commit's .nvmrc names, so the repo's checks and
+ * git hooks can run.
+ * @param {{ dir: string, commit?: string }} repo - Where the repo is, and the commit to read .nvmrc at
+ * @returns {Promise<string | undefined>} The folder that version is in, if .nvmrc names one
+ */
+async function installNodeFor({ dir, commit = 'HEAD' }) {
+  const nvmrc = await git({
+    cwd: dir,
+    args: ['show', `${commit}:.nvmrc`]
+  }).catch(() => '')
+  return installNode({ nvmrc }).catch((error) => {
+    throw new WorktreeNeedsYou({
+      worktree: worktreeName(dir),
+      reason:
+        "nvm couldn't install the Node version .nvmrc names, so its checks can't run",
+      details: outputTail(error)
+    })
+  })
+}
+
+/**
  * Runs npm ci in a worktree, then the repo's client build if it has one,
  * which some tests and the pre-commit checks need.
- * @param {string} dir - One of your PRs' worktrees
+ * @param {{ dir: string, nodeDir?: string }} worktree - One of your PRs' worktrees, and the folder its Node version is in
  */
-async function installAndBuild(dir) {
+async function installAndBuild({ dir, nodeDir }) {
   const npm = (args) =>
     run({
       command: 'npm',
       args,
       cwd: dir,
-      env: claudeEnv(process.env),
+      env: nodeEnv(nodeDir),
       timeoutMs: INSTALL_TIMEOUT_MS
     })
   await npm(['ci'])
@@ -726,9 +748,9 @@ async function installAndBuild(dir) {
  * package-lock.json has changed since they were installed, so a Claude run
  * can run the repo's checks and commit through its hooks without having to
  * remember to install them first.
- * @param {string} dir - One of your PRs' worktrees
+ * @param {{ dir: string, nodeDir?: string }} worktree - One of your PRs' worktrees, and the folder its Node version is in
  */
-async function installPackages(dir) {
+async function installPackages({ dir, nodeDir }) {
   const lockFile = join(dir, 'package-lock.json')
   if (!existsSync(lockFile)) {
     return
@@ -740,7 +762,7 @@ async function installPackages(dir) {
   if ((await readFile(marker, 'utf8').catch(() => '')) === lock) {
     return
   }
-  await installAndBuild(dir).catch((error) => {
+  await installAndBuild({ dir, nodeDir }).catch((error) => {
     throw new WorktreeNeedsYou({
       worktree: worktreeName(dir),
       reason: "npm ci or the client build fails in it, so its checks can't run",
@@ -761,8 +783,9 @@ async function installPackages(dir) {
  * worktree with uncommitted changes or an operation in progress is left
  * alone for you, so nothing is lost. Uncommitted changes left by the
  * bridge's own run, which stopped part way (see startRun), are set aside in a
- * stash first, so the run starts again from the PR's branch. Its
- * packages are installed (see installPackages). A repo that isn't an
+ * stash first, so the run starts again from the PR's branch. Its Node
+ * version and packages are installed (see installNodeFor and
+ * installPackages). A repo that isn't an
  * nrf-solution submodule is checked out in the workspace.
  * @param {{ pr: import('./types.js').PullRequest, repoPath: string, branch: string, task: string }} checkout - The PR, its repo's path in nrf-solution (from the repo locator), its head branch, and what the bridge is about to do in it ("address comments")
  * @returns {Promise<{ path: string, headSha: string, githubSha: string, setAsideRun?: string } & CaughtUp>} Where it's checked out, the commit checked out, GitHub's head of the branch (headSha, unless you have commits not on GitHub), how many of those you have, any set aside as they clashed with it, and the stash holding a stopped run's changes, if it set them aside
@@ -781,7 +804,8 @@ export async function checkOutBranch({ pr, repoPath, branch, task }) {
   }
   const setAsideRun = await setAsideStoppedRun(dir)
   const caughtUp = await bringUpToDate({ dir, branch })
-  await installPackages(dir)
+  const nodeDir = await installNodeFor({ dir })
+  await installPackages({ dir, nodeDir })
   const [headSha, githubSha] = (
     await git({ cwd: dir, args: ['rev-parse', 'HEAD', `origin/${branch}`] })
   )
@@ -1028,6 +1052,8 @@ export async function mergeBase({ path, base }) {
   const baseSha = (
     await git({ cwd: repoDir, args: ['rev-parse', `origin/${base}`] })
   ).trim()
+  // Merging can change .nvmrc, before Claude commits any conflicts it resolves.
+  await installNodeFor({ dir: repoDir, commit: baseSha })
   try {
     await git({ cwd: repoDir, args: ['merge', '--no-edit', baseSha] })
     return { conflicts: [], baseSha }
@@ -1200,11 +1226,12 @@ async function checkBeforePush({ path, startSha, baseSha }) {
   if (!after['git:pre-commit-hook']) {
     return
   }
+  const nodeDir = await installNodeFor({ dir: path })
   await run({
     command: 'npm',
     args: ['run', 'git:pre-commit-hook'],
     cwd: path,
-    env: claudeEnv(process.env),
+    env: nodeEnv(nodeDir),
     timeoutMs: CHECKS_TIMEOUT_MS
   }).catch((error) => {
     throw new WorktreeNeedsYou({

@@ -357,6 +357,12 @@ const filesIn = (path) => {
 const dirsFor = (path) => (isAbsolute(path) ? [path] : [])
 
 /**
+ * @param {string} path - Where a PR's repo lives
+ * @returns {string} The command that installs the Node version its .nvmrc names
+ */
+const installNodeCommand = (path) => `node ${config.installNodeScript} ${path}`
+
+/**
  * Tools for addressing comments on your own PR: as a review's, plus editing
  * and committing in the PR's repo and running its npm scripts. Never pushing:
  * the bridge pushes once the run is done. gh pr view is limited to the PR's
@@ -381,6 +387,7 @@ export function addressTools({ path, url }) {
     ...['add', 'commit', 'status', 'rm', 'mv'].map(
       (command) => `Bash(git -C ${path} ${command}:*)`
     ),
+    `Bash(${installNodeCommand(path)})`,
     `Bash(npm --prefix ${path} ci:*)`,
     `Bash(npm --prefix ${path} test:*)`,
     // No colon, so lint:fix, format:check and the like are covered too;
@@ -439,6 +446,7 @@ export async function addressComments({
       url: pr.url,
       repo: pr.repo,
       path,
+      installNode: installNodeCommand(path),
       branch,
       sha: headSha,
       threads: describeThreads(threads),
@@ -504,6 +512,7 @@ export async function fixChecks({
       url: pr.url,
       repo: pr.repo,
       path,
+      installNode: installNodeCommand(path),
       branch,
       sha: headSha,
       // Escaped as for threads: logs and messages quote the PR's code.
@@ -568,6 +577,7 @@ export async function resolveConflicts({
       url: pr.url,
       repo: pr.repo,
       path,
+      installNode: installNodeCommand(path),
       branch,
       base,
       files: files.map((file) => `- \`${file}\``).join('\n')

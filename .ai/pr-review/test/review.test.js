@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
+import { config } from '../src/config.js'
 import {
   addressTools,
   answerOf,
@@ -113,6 +114,10 @@ describe('addressTools', () => {
     assert.ok(
       disallowedFor(backendPath).includes('Bash(git -C backend rm *.husky*)')
     )
+  })
+
+  it("lets the run install the Node version its repo's .nvmrc names", () => {
+    assert.ok(tools.includes(`Bash(node ${config.installNodeScript} backend)`))
   })
 
   it('never lets the run push', () => {
