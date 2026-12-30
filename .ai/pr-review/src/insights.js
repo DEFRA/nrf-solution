@@ -97,6 +97,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
  * @property {string} [model] - The exact model the review ran on, e.g. claude-opus-5-5
  * @property {boolean} [agentReviewed] - For what a person raised: whether an AI reviewer had commented on the PR too, so missed it
  * @property {boolean} [modelAssumed] - Set when the model was filled in later from the bridge's default, for runs from before it was recorded
+ * @property {boolean} [fromComments] - Set when it was logged later from the comments on GitHub, as its reviewer hadn't committed their insights
  */
 
 /**
@@ -123,6 +124,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
  * @property {number | null} findings - How many findings it recorded, or null for a migrated review
  * @property {string} [model] - The exact model it ran on, e.g. claude-opus-5-5, to compare what each finds; missing for people's comments and migrated reviews
  * @property {boolean} [modelAssumed] - Set when the model was filled in later from the bridge's default, for runs from before it was recorded
+ * @property {boolean} [fromComments] - Set when it was logged later from the comments on GitHub, as its reviewer hadn't committed their insights
  * @property {string} [effort] - The effort it ran at, e.g. low, if one was set
  * @property {string} [headSha] - The commit reviewed
  * @property {number} [linesChanged] - Lines the PR or branch adds and removes, to compare reviews of different sizes
