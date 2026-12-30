@@ -227,6 +227,22 @@ describe('postReview', () => {
     assert.ok(fallback.body.includes(blockerLine))
   })
 
+  it('posts on the latest commit when GitHub no longer has the one reviewed', async () => {
+    let attempts = 0
+    const run = mock.fn(async () => {
+      attempts += 1
+      if (attempts < 3) throw new Error('HTTP 422')
+      return '{}'
+    })
+
+    await postReview({ pr: pullRequest, headSha, findings, run })
+
+    assert.deepEqual(
+      postedReviews(run).map((review) => review.commit_id),
+      [headSha, headSha, undefined]
+    )
+  })
+
   it("doesn't post again after any other failure, which may have gone through", async () => {
     const run = mock.fn(async () => {
       throw new Error('gh api timed out after 1 min')

@@ -187,7 +187,7 @@ export async function withoutRepeats({ pr, findings, logger, run }) {
     }
   } catch (error) {
     logger.warn(
-      `Couldn't check ${pr.url} for comments already raised, so posting every finding: ${error.message}`
+      `Couldn't check ${pr.url} for comments already raised, so treating every finding as new: ${error.message}`
     )
     return none
   }

@@ -16,7 +16,9 @@ import {
 import {
   allSettingsOff,
   analysisId,
+  findingId,
   messageTs,
+  nitFinding,
   prDetails,
   pushedSha,
   silentLogger,
@@ -64,6 +66,7 @@ describe('startWebServer', () => {
   const logger = silentLogger
   const onDecision = mock.fn(async () => {})
   const onPost = mock.fn(async () => {})
+  const onLeftForYou = mock.fn(async () => {})
   const onRecheck = mock.fn(() => {})
   const onSkipFollowUp = mock.fn(async () => {})
   const onAddress = mock.fn(() => {})
@@ -119,6 +122,7 @@ describe('startWebServer', () => {
       pageFile,
       onDecision,
       onPost,
+      onLeftForYou,
       onRecheck,
       onSkipFollowUp,
       onAddress,
@@ -480,6 +484,42 @@ describe('startWebServer', () => {
 
     assert.equal(response.status, 200)
     assert.deepEqual(onPost.mock.calls[0].arguments[0], { id: job.id })
+  })
+
+  it('passes on a choice to post or dismiss a point left for you', async () => {
+    store.update({
+      id: job.id,
+      status: 'done',
+      leftForYou: [{ ...nitFinding, id: findingId }]
+    })
+
+    for (const action of ['post', 'dismiss']) {
+      const response = await authed({
+        path: `/api/jobs/${job.id}/left/${findingId}/${action}`,
+        method: 'POST'
+      })
+
+      assert.equal(response.status, 200)
+      assert.deepEqual(onLeftForYou.mock.calls.at(-1).arguments[0], {
+        id: job.id,
+        findingId,
+        action
+      })
+    }
+  })
+
+  it('refuses a choice on a point already posted or dismissed', async () => {
+    const refused = [[], [{ ...nitFinding, id: findingId, dismissed: true }]]
+    for (const leftForYou of refused) {
+      store.update({ id: job.id, status: 'done', leftForYou })
+
+      const response = await authed({
+        path: `/api/jobs/${job.id}/left/${findingId}/post`,
+        method: 'POST'
+      })
+
+      assert.equal(response.status, 409)
+    }
   })
 
   it('refuses Post comments for an unknown review', async () => {

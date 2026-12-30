@@ -168,7 +168,7 @@ describe('findingIdOf', () => {
 describe('findingRecords', () => {
   it('records each finding with where and against which rules it was found, but not its comment', () => {
     const [record] = findingRecords({
-      findings: [{ ...blockerFinding, id: findingId }],
+      findings: [{ ...blockerFinding, id: findingId, inDoubt: false }],
       ref: prRef,
       stage: 'pr',
       headSha,

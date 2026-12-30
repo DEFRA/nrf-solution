@@ -64,7 +64,7 @@ describe('peerReviews', () => {
     ])
   })
 
-  it('marks an approval with a comment as a sign-off', () => {
+  it("marks a person's approval as a sign-off, with or without a comment, but not an agent's", () => {
     const signedOff = (body) =>
       peerReviews({
         reviews: [
@@ -75,7 +75,8 @@ describe('peerReviews', () => {
       })[0].signedOff
 
     assert.equal(signedOff('Reviewed the migration and the rollback.'), true)
-    assert.equal(signedOff(' '), undefined)
+    assert.equal(signedOff(''), true)
+    assert.equal(signedOff('🤖 Approved.'), undefined)
     assert.equal(
       peerReviews({
         reviews: [
@@ -248,7 +249,8 @@ describe('peerReviews', () => {
         kind: 'human',
         state: 'APPROVED',
         commit: headSha,
-        comments: 0
+        comments: 0,
+        signedOff: true
       }
     ])
   })
@@ -265,7 +267,8 @@ describe('peerReviews', () => {
         kind: 'human',
         state: 'APPROVED',
         commit: headSha,
-        comments: 0
+        comments: 0,
+        signedOff: true
       }
     ])
   })
@@ -475,7 +478,8 @@ describe('isReviewedByYou', () => {
         kind: 'human',
         state: 'APPROVED',
         commit: headSha,
-        comments: 0
+        comments: 0,
+        signedOff: true
       }
     ]
 

@@ -107,6 +107,10 @@ export const classification = (categories) =>
     }
   })
 
+/** @returns {Promise<string>} How to say whether a finding is in doubt, shared by reviews and follow-up checks */
+const inDoubt = async () =>
+  (await loadPrompt({ name: 'in-doubt', values: {} })).trimEnd()
+
 /**
  * @param {import('./types.js').ReviewTarget} target - A checked-out PR
  * @returns {string} Its line in the prompt's list of PRs
@@ -123,10 +127,10 @@ const describeTarget = ({ pr, path, headSha, isContext }) => {
  * Reviews a group of checked-out PRs together with a fresh, headless Claude
  * Code run in the workspace, so it picks up nrf-solution's rules and skills
  * and can check the PRs fit together.
- * @param {{ targets: import('./types.js').ReviewTarget[], categories: string[] }} review - The checked-out PRs, and the categories already in use
+ * @param {{ targets: import('./types.js').ReviewTarget[], leftForYou: import('./left-for-you.js').LeftFinding[], categories: string[] }} review - The checked-out PRs, the findings already left for you on them, and the categories already in use
  * @returns {Promise<import('./types.js').ReviewResult>} The review, with each finding's PR
  */
-export async function reviewPullRequests({ targets, categories }) {
+export async function reviewPullRequests({ targets, leftForYou, categories }) {
   const reviewed = targets.filter((target) => !target.isContext)
   const prompt = await loadPrompt({
     name: 'review',
@@ -140,6 +144,8 @@ export async function reviewPullRequests({ targets, categories }) {
       requirements: await requirementsPrompt({
         urls: reviewed.map(({ pr }) => pr.url)
       }),
+      leftForYou: describeLeft(leftForYou),
+      inDoubt: await inDoubt(),
       classification: await classification(categories)
     }
   })
@@ -638,6 +644,19 @@ export const describeReviews = (reviews) =>
   ).replaceAll('`', String.raw`\u0060`)
 
 /**
+ * Writes the findings already left for you as JSON for a prompt, escaped as
+ * describeThreads does.
+ * @param {import('./left-for-you.js').LeftFinding[]} left - The findings, dismissed ones included
+ * @returns {string} Them as JSON
+ */
+export const describeLeft = (left) =>
+  JSON.stringify(
+    left.map(({ file, line, comment }) => ({ file, line, comment })),
+    null,
+    2
+  ).replaceAll('`', String.raw`\u0060`)
+
+/**
  * @typedef {object} RecheckResult
  * @property {string} summary - Where the PR stands now
  * @property {import('./threads.js').ThreadDecision[]} threads - A decision for each open thread
@@ -648,7 +667,7 @@ export const describeReviews = (reviews) =>
 /**
  * Follows up on the agent's open threads on a checked-out PR: whether each is
  * now fixed, and any new problems in the commits since it last checked.
- * @param {{ target: import('./types.js').ReviewTarget, sinceSha: string, checkedSha: string, threads: import('./threads.js').AgentThread[], categories: string[] }} recheck - The checked-out PR, the commit first reviewed, the commit last checked, the open threads, and the categories already in use
+ * @param {{ target: import('./types.js').ReviewTarget, sinceSha: string, checkedSha: string, threads: import('./threads.js').AgentThread[], leftForYou: import('./left-for-you.js').LeftFinding[], categories: string[] }} recheck - The checked-out PR, the commit first reviewed, the commit last checked, the open threads, the findings already left for you, and the categories already in use
  * @returns {Promise<RecheckResult>} The decisions and new findings
  */
 export async function recheckPullRequest({
@@ -656,6 +675,7 @@ export async function recheckPullRequest({
   sinceSha,
   checkedSha,
   threads,
+  leftForYou,
   categories
 }) {
   const prompt = await loadPrompt({
@@ -668,6 +688,8 @@ export async function recheckPullRequest({
       sinceSha,
       checkedSha,
       threads: describeThreads(threads),
+      leftForYou: describeLeft(leftForYou),
+      inDoubt: await inDoubt(),
       requirements: await requirementsPrompt({ urls: [target.pr.url] }),
       classification: await classification(categories)
     }

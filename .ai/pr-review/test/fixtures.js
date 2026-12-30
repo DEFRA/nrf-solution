@@ -110,6 +110,17 @@ export const nitFinding = {
   startLine: null
 }
 
+/**
+ * A suggestion a rule clearly covers, so the agent may post it.
+ * @type {import('../src/types.js').Finding}
+ */
+export const ruleSuggestion = {
+  ...suggestionFinding,
+  rule: 'tests.md > Test readability',
+  ruleStatus: 'covered',
+  inDoubt: false
+}
+
 /** @type {import('../src/types.js').ReviewResult} */
 export const review = {
   summary: 'One logging problem to fix before merge.',
@@ -383,7 +394,7 @@ export const riskyMergeDanger = {
   needsSignOff: true
 }
 
-/** An approval with a comment: the sign-off a risky PR waits for. */
+/** A person's approval: the sign-off a risky PR waits for. */
 export const signedOffReview = { ...approvedReview, signedOff: true }
 
 /** An inline comment asking for the error to be logged properly. */

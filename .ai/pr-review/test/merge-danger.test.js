@@ -92,7 +92,7 @@ describe('parseMergeDanger', () => {
 })
 
 describe('awaitsSignOff', () => {
-  it('waits for an approval with a comment on a PR that needs a sign-off', () => {
+  it("waits for a person's approval on a PR that needs a sign-off", () => {
     const awaits = (reviews) =>
       awaitsSignOff({ reviews, mergeDanger: riskyMergeDanger })
 

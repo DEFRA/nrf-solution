@@ -29,6 +29,7 @@
  * @property {string} summary - One generalised sentence
  * @property {string} comment - The comment to post on the PR, specific to this change
  * @property {number | null} startLine - First line of a multi-line comment, or null
+ * @property {boolean} [inDoubt] - Whether the reviewer isn't certain it's right and worth the author's time, so it's left for you; not in reviews saved before it was asked
  * @property {string} [pr] - URL of the PR it's on, in a review of several PRs
  * @property {string} [id] - Ties it to its GitHub comment and its insights record
  */
@@ -66,7 +67,8 @@
  * @property {string} checkedAt - When the check read the threads (ISO)
  * @property {string} summary - Where the PR stands now
  * @property {import('./threads.js').ThreadAction[]} actions - Replies still to post
- * @property {Finding[]} findings - New findings still to post
+ * @property {Finding[]} findings - New findings still to post, or to leave for you
+ * @property {number} newComments - How many of them the agent will post
  * @property {string} [model] - The exact model that checked, if known
  * @property {{ resolved: number, notAddressed: number }} [done] - Replies posted so far
  */

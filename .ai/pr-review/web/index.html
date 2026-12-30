@@ -291,6 +291,21 @@
       }
       /* Lines that need your attention, such as failing checks, SonarCloud
          warnings or comments waiting for you, stand out in lilac. */
+      .left-for-you {
+        margin-top: 4px;
+      }
+      .left-for-you ul {
+        margin: 4px 0 0;
+        padding-left: 1.2em;
+      }
+      .left-for-you li {
+        margin-bottom: 10px;
+      }
+      .left-comment {
+        margin: 2px 0 6px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
       .no-reviews,
       .error {
         color: var(--lilac);
@@ -539,13 +554,17 @@
       const findingCount = (job) =>
         (job.blockers ?? 0) + (job.suggestions ?? 0) + (job.nits ?? 0)
 
+      // How many comments it posts: the rest are left for you.
+      const commentCount = (job) => job.comments ?? findingCount(job)
+
       // What your agent found, from its own record of the review: how many
       // comments, not what kind. "Your agent reviewed (2 comments)".
       const agentLabel = (job) => {
         const details = [
-          plural({ count: findingCount(job), noun: 'comment' }),
+          plural({ count: commentCount(job), noun: 'comment' }),
           ...(job.posted === false ? ['not posted'] : []),
-          ...(job.alreadyRaised ? [`${job.alreadyRaised} already raised`] : [])
+          ...(job.alreadyRaised ? [`${job.alreadyRaised} already raised`] : []),
+          ...(job.postedByYou ? [`${job.postedByYou} more posted by you`] : [])
         ]
         return `Your agent reviewed (${details.join(', ')})`
       }
@@ -867,7 +886,7 @@
           .map(({ reviewer }) => reviewer)
 
       // A PR whose Merge Danger says it's not reversible, or has a high
-      // blast radius, needs someone to approve it with a comment.
+      // blast radius, needs a person to approve it, not only an agent.
       const awaitsSignOff = ({ reviews = [], mergeDanger }) =>
         Boolean(mergeDanger?.needsSignOff) &&
         !reviews.some(
@@ -929,7 +948,7 @@
         if (!awaitsSignOff(job)) {
           return el({ tag: 'span', className: 'emoji', text })
         }
-        const label = `${mergeDangerText(job)}: needs an approval with a comment saying the code was reviewed`
+        const label = `${mergeDangerText(job)}: needs a person's approval`
         return el({
           tag: 'span',
           className: 'emoji human-review',
@@ -1008,7 +1027,12 @@
                 ...(ready
                   ? [readyLine(group), ...dependencyLines(group)]
                   : checksLines(group)),
-                ...(followUpJob ? followUpLines(followUpJob) : [])
+                ...(followUpJob ? followUpLines(followUpJob) : []),
+                ...(latest.prState
+                  ? []
+                  : [...new Set([agentJob, followUpJob])]
+                      .filter(Boolean)
+                      .flatMap(leftForYouLines))
               ]
             })
           ]
@@ -1024,11 +1048,12 @@
       const followUpLines = (job) => {
         const lines = []
         if (job.pendingFollowUp) {
-          const { actions, findings } = job.pendingFollowUp
+          const { actions, findings, newComments } = job.pendingFollowUp
+          const left = findings.length - newComments
           const fixed = actions.filter((action) => action.resolve).length
           lines.push([
             'no-reviews',
-            `Re-check not posted: ${fixed} fixed, ${actions.length - fixed} still open, ${plural({ count: findings.length, noun: 'new comment' })}`
+            `Re-check not posted: ${fixed} fixed, ${actions.length - fixed} still open, ${plural({ count: newComments, noun: 'new comment' })}${left > 0 ? `, ${left} to leave for you` : ''}`
           ])
         }
         if (job.lastFollowUp) {
@@ -1044,6 +1069,91 @@
         return lines.map(([className, text]) =>
           el({ tag: 'div', className, text })
         )
+      }
+
+      // The jobs whose list of points left for you is open, so it stays open
+      // as the page reloads.
+      const openLeft = new Set()
+
+      const leftButton = ({ job, finding, action, text, busyText }) => {
+        const button = el({ tag: 'button', text })
+        button.onclick = () =>
+          jobAction({
+            job,
+            button,
+            busyText,
+            path: `left/${finding.id}/${action}`,
+            doing: `${action} that point on`
+          })
+        return button
+      }
+
+      const waitingForYou = ({ leftForYou = [] }) =>
+        leftForYou.filter(({ dismissed }) => !dismissed)
+
+      // The nits and doubtful suggestions your agent didn't post, each to
+      // post on the PR or dismiss.
+      const leftForYouLines = (job) => {
+        const left = waitingForYou(job)
+        if (left.length === 0) return []
+        const details = el({
+          tag: 'details',
+          className: 'left-for-you',
+          children: [
+            el({
+              tag: 'summary',
+              children: [
+                el({
+                  tag: 'span',
+                  className: 'marker',
+                  attrs: { 'aria-hidden': 'true' }
+                }),
+                `Left for you: ${plural({ count: left.length, noun: 'point' })} not posted`
+              ]
+            }),
+            el({
+              tag: 'ul',
+              children: left.map((finding) =>
+                el({
+                  tag: 'li',
+                  children: [
+                    el({
+                      tag: 'div',
+                      className: 'muted',
+                      text: `${finding.severity === 'nit' ? 'Nit' : 'Suggestion'} · ${finding.file}${finding.line ? `:${finding.line}` : ''}${finding.rule ? ` · ${finding.rule}` : ''}`
+                    }),
+                    el({
+                      tag: 'div',
+                      className: 'left-comment',
+                      text: finding.comment
+                    }),
+                    leftButton({
+                      job,
+                      finding,
+                      action: 'post',
+                      text: 'Post',
+                      busyText: 'Posting…'
+                    }),
+                    ' ',
+                    leftButton({
+                      job,
+                      finding,
+                      action: 'dismiss',
+                      text: 'Dismiss',
+                      busyText: 'Dismissing…'
+                    })
+                  ]
+                })
+              )
+            })
+          ]
+        })
+        details.open = openLeft.has(job.id)
+        details.ontoggle = () => {
+          if (details.open) openLeft.add(job.id)
+          else openLeft.delete(job.id)
+        }
+        return [details]
       }
 
       const agentButton = ({ job, text, busyText, path, disabled }) => {
@@ -1072,7 +1182,7 @@
           ]
         }
         if (job.posted === false) {
-          const nothingFound = findingCount(job) === 0
+          const nothingFound = commentCount(job) === 0
           return [
             agentButton({
               job,
@@ -1487,19 +1597,30 @@ Approved, with no comments waiting for you and checks passed`,
           return `Still waiting for ${holding.join(', ')} to resolve their comments`
         }
         if (awaitsSignOff(job)) {
-          return 'Its Merge Danger needs an approval with a comment saying the code was reviewed'
+          return "Its Merge Danger needs a person's approval"
         }
         return 'Not ready to merge yet'
       }
 
-      const jobAction = async ({ job, button, busyText, path }) => {
+      const jobAction = async ({
+        job,
+        button,
+        busyText,
+        path,
+        doing = path
+      }) => {
         button.disabled = true
         button.textContent = busyText
         try {
-          await api({ path: `/api/jobs/${job.id}/${path}`, method: 'POST' })
+          const response = await api({
+            path: `/api/jobs/${job.id}/${path}`,
+            method: 'POST'
+          })
+          const { note } = await response.json()
+          if (note) alert(note)
         } catch (error) {
           alert(
-            `Couldn't ${path} ${job.pr.repo}#${job.pr.number}: ${error.message}`
+            `Couldn't ${doing} ${job.pr.repo}#${job.pr.number}: ${error.message}`
           )
         }
         await refresh()
@@ -1893,6 +2014,21 @@ Approved, with no comments waiting for you and checks passed`,
         for (const url of now) seenReady.add(url)
       }
 
+      // Points your agent has just left for you to post or dismiss.
+      const seenLeft = new Set()
+      const notifyLeft = (jobs) => {
+        for (const job of jobs.filter(({ prState }) => !prState)) {
+          const left = waitingForYou(job).filter(({ id }) => !seenLeft.has(id))
+          for (const { id } of left) seenLeft.add(id)
+          if (firstLoad || left.length === 0) continue
+          notify({
+            title: `${job.pr.repo}#${job.pr.number}: ${plural({ count: left.length, noun: 'point' })} left for you`,
+            body: `${job.title}\nNot posted: post or dismiss them`,
+            tag: `${job.pr.url}-left`
+          })
+        }
+      }
+
       const notifyNew = (pending) => {
         for (const job of pending) {
           if (seenPending.has(job.id)) continue
@@ -1965,6 +2101,7 @@ Approved, with no comments waiting for you and checks passed`,
             )
           })
           notifyReady(ready)
+          notifyLeft(jobs)
           notifyNew(pending)
           notifyOwn(jobs)
           const waiting = pending.length + followUps.length + ready.length

@@ -34,11 +34,7 @@ import {
 } from './insights.js'
 import { createHumanReviews } from './human-reviews.js'
 import { createJobStore, keptReadyAt } from './jobs.js'
-import {
-  OUTCOME_REACTIONS,
-  outcomeReaction,
-  reviewedMessage
-} from './outcome.js'
+import { OUTCOME_REACTIONS, outcomeReaction } from './outcome.js'
 import { categoriesOf, currentPatterns } from './patterns.js'
 import {
   approvedMessages,
@@ -49,7 +45,14 @@ import {
 } from './groups.js'
 import { compareWithOthers, fetchOtherAgentReviews } from './overlap.js'
 import { createOwnPullRequests } from './own-prs.js'
+import {
+  asLeft,
+  createLeftForYou,
+  splitFindings,
+  withLeftForYou
+} from './left-for-you.js'
 import { createPeople } from './people.js'
+import { createPostFindings } from './post-findings.js'
 import { findPullRequests } from './pr-links.js'
 import { readReports, saveReport, setReportFields } from './reports.js'
 import { pruneTokens, tokensInWindow } from './claude.js'
@@ -103,6 +106,7 @@ const { App, LogLevel } = bolt
  * @property {import('./types.js').ReviewResult} review - The review
  * @property {boolean} [posted] - Whether its findings were posted
  * @property {number} [alreadyRaised] - How many were left out as already raised
+ * @property {import('./types.js').Finding[]} left - Those left for you
  */
 
 /**
@@ -159,7 +163,9 @@ const TRACK_FROM_GITHUB_MS = 15 * 60 * 1000
 const pathOf = createRepoLocator(repoPaths)
 // Tells your agent's reviews and your own apart from everyone else's.
 const myLogin = await fetchMyLogin()
-const jobs = createJobStore({ reports: await readReports(config.reportsDir) })
+const jobs = createJobStore({
+  reports: (await readReports(config.reportsDir)).map(withLeftForYou)
+})
 await pruneTokens({ file: config.usageFile }).catch((error) =>
   app.logger.warn(`Couldn't tidy the token log: ${error.message}`)
 )
@@ -261,43 +267,25 @@ async function reviewGroup(members) {
       ...target,
       ...checkouts.get(target.pr.url)
     })),
+    leftForYou: members.flatMap(({ pr }) => leftForYou.on(pr)),
     categories: categoriesOf(await currentPatterns())
   })
   return { checkouts, review }
 }
 
-/**
- * Posts the findings on the PR as one GitHub review, leaving out any that
- * someone has already raised there, checked against the PR's comments as
- * they are now. A review with no findings posts a note that it found nothing
- * to raise; one whose findings were all raised already posts nothing.
- * @param {import('./types.js').ReviewToPost} review - The PR, the commit reviewed, the findings and the model
- * @returns {Promise<number>} How many findings were left out as already raised
- */
-async function postFindings({ pr, headSha, findings, model }) {
-  const { toPost, repeated, links } =
-    findings.length === 0
-      ? { toPost: [], repeated: [], links: [] }
-      : await withoutRepeats({ pr, findings, logger: app.logger })
-  await saveRepeats({ pr, links })
-  if (repeated.length > 0) {
-    app.logger.info(
-      `Not posting ${repeated.length} of the findings on ${pr.url}: already raised on the PR`
-    )
-  }
-  if (toPost.length > 0 || findings.length === 0) {
-    const { inline } = await postReview({
-      pr,
-      headSha,
-      findings: toPost,
-      model
-    })
-    app.logger.info(
-      `Posted the review on ${pr.url}${inline ? '' : ' (comments in the review body: GitHub rejected the line numbers)'}`
-    )
-  }
-  return repeated.length
-}
+const { postReviewed, postNew, postChosen } = createPostFindings({
+  withoutRepeats,
+  saveRepeats,
+  postReview,
+  logger: app.logger
+})
+
+const leftForYou = createLeftForYou({
+  jobs,
+  saveFields: setReportFields,
+  post: postChosen,
+  logger: app.logger
+})
 
 /**
  * Records which findings repeat one already posted on the PR, so each problem
@@ -316,66 +304,33 @@ async function saveRepeats({ pr, links }) {
 }
 
 /**
- * Replies in the PR's Slack thread once its review is on GitHub, saying how
- * many comments were posted. Nothing is said when every finding had already
- * been raised, since nothing was posted. Best effort: it only logs a failure.
- * @param {{ job: import('./jobs.js').Job, found: number, alreadyRaised: number }} reviewed - The PR's job, how many findings the review had, and how many were left out as already raised
- */
-async function sayReviewed({ job, found, alreadyRaised }) {
-  const threadTs = job.threadTs ?? job.messageTs
-  const comments = found - alreadyRaised
-  if (!threadTs || (found > 0 && comments === 0)) {
-    return
-  }
-  const sameMessage = job.groupId
-    ? jobs
-        .inGroup(job.groupId)
-        .filter((member) => member.messageTs === job.messageTs)
-    : [job]
-  const text = reviewedMessage({
-    login: myLogin,
-    comments,
-    pr: job.pr,
-    namePr: sameMessage.length > 1
-  })
-  try {
-    await slack.replyInThread({ threadTs, text })
-  } catch (error) {
-    app.logger.warn(
-      `Couldn't say in Slack that ${job.pr.url} was reviewed (${error.data?.error ?? error.message})`
-    )
-  }
-}
-
-/**
  * Posts the findings, or the note that there's nothing to raise, straight
  * away if auto-review is on, since it posts too. A failure only leaves them
  * unposted, with Post comments to try again: other PRs in the group may
  * already have theirs.
  * @param {{ job: import('./jobs.js').Job, headSha: string, findings: import('./types.js').Finding[], model?: string }} review - The PR's job, the commit reviewed, the findings and the model
- * @returns {Promise<{ posted: boolean, alreadyRaised?: number }>} Whether they were posted, and how many were left out as already raised
+ * @returns {Promise<{ posted: boolean, alreadyRaised?: number, left: import('./types.js').Finding[] }>} Whether they were posted, how many were left out as already raised, and those left for you
  */
 async function postIfAuto({ job, headSha, findings, model }) {
+  const unposted = { posted: false, left: splitFindings(findings).left }
   if (!settings.autoReview) {
-    return { posted: false }
+    return unposted
   }
-  let alreadyRaised
   try {
-    alreadyRaised = await postFindings({
+    const sorted = await postReviewed({
       pr: job.pr,
       headSha,
       findings,
       model
     })
+    return { posted: true, ...sorted }
   } catch (error) {
     app.logger.error(
       `Couldn't post the review on ${job.pr.url}. Use the Post button to try again`,
       error
     )
-    return { posted: false }
+    return unposted
   }
-  await sayReviewed({ job, found: findings.length, alreadyRaised })
-  return { posted: true, alreadyRaised }
 }
 
 /**
@@ -387,13 +342,19 @@ async function postIfAuto({ job, headSha, findings, model }) {
  */
 async function postSavedFindings({ id }) {
   const job = jobs.update({ id, posting: true })
-  const { reportPath } = job
-  let alreadyRaised
+  const { reportPath, comments } = job
   try {
     if (reportPath) {
-      await setReportFields({ reportPath, fields: { posted: true } })
+      await setReportFields({
+        reportPath,
+        fields: { posted: true, comments, leftForYou: job.leftForYou }
+      })
     }
-    alreadyRaised = await postFindings(job).catch(async (error) => {
+    const { alreadyRaised } = await postReviewed({
+      ...job,
+      // The rest are left for you already.
+      findings: splitFindings(job.findings).postable
+    }).catch(async (error) => {
       app.logger.error(`Couldn't post the comments on ${job.pr.url}`, error)
       if (reportPath) {
         await setReportFields({ reportPath, fields: { posted: false } })
@@ -404,7 +365,6 @@ async function postSavedFindings({ id }) {
   } finally {
     jobs.update({ id, posting: false })
   }
-  await sayReviewed({ job, found: job.findings.length, alreadyRaised })
   await refreshReviews(job)
 }
 
@@ -422,11 +382,21 @@ async function refreshReviews({ id, pr }) {
 }
 
 /**
- * @param {FinishedReview} reviewed - The job, when it started, the commit reviewed, its review, whether its findings were posted, and how many were left out as already raised
+ * @param {FinishedReview} reviewed - The job, when it started, the commit reviewed, its review, whether its findings were posted, how many were left out as already raised, and those left for you
  * @returns {Omit<import('./reports.js').ReportSummary, 'id' | 'reportPath'>} What the job and report record about the review
  */
-function summarise({ job, startedAt, headSha, review, posted, alreadyRaised }) {
+function summarise({
+  job,
+  startedAt,
+  headSha,
+  review,
+  posted,
+  alreadyRaised,
+  left
+}) {
   const counts = severityCounts(review.findings)
+  const { postable } = splitFindings(review.findings)
+  const { model } = review
   return {
     pr: job.pr,
     title: job.title,
@@ -434,12 +404,14 @@ function summarise({ job, startedAt, headSha, review, posted, alreadyRaised }) {
     messageTs: job.messageTs,
     threadTs: job.threadTs,
     headSha,
-    outcome: outcomeReaction(review.findings),
+    outcome: outcomeReaction(postable),
     blockers: counts.blocker,
     suggestions: counts.suggestion,
     nits: counts.nit,
     findings: review.findings,
-    ...(review.model && { model: review.model }),
+    comments: postable.length,
+    leftForYou: asLeft({ findings: left, headSha, model }),
+    ...(model && { model }),
     posted,
     alreadyRaised,
     startedAt,
@@ -451,7 +423,7 @@ function summarise({ job, startedAt, headSha, review, posted, alreadyRaised }) {
  * Marks one PR's review done, saves its report and refreshes the PR's
  * reviews. Never throws: findings may already be on GitHub, so failing here
  * would let a retry post them twice.
- * @param {FinishedReview} reviewed - The job, when it started, the commit reviewed, its review (with only its own findings), whether they were posted, and how many were left out as already raised
+ * @param {FinishedReview} reviewed - The job, when it started, the commit reviewed, its review (with only its own findings), whether they were posted, how many were left out as already raised, and those left for you
  */
 async function recordReview(reviewed) {
   const { job, review } = reviewed
@@ -607,7 +579,7 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
     const findings = withIds(
       findingsFor({ findings: review.findings, url: job.pr.url, path })
     )
-    const { posted, alreadyRaised } = await postIfAuto({
+    const { posted, alreadyRaised, left } = await postIfAuto({
       job,
       headSha,
       findings,
@@ -619,8 +591,10 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
       headSha,
       review: { ...review, findings },
       posted,
-      alreadyRaised
+      alreadyRaised,
+      left
     })
+    await leftForYou.moveTo(job)
     results.push(
       pullRequestFindings({ job, findings, headSha, model: review.model })
     )
@@ -640,10 +614,10 @@ async function recordGroupReview({ members, startedAt, checkouts, review }) {
  * PR's findings on it as one GitHub review of inline comments. With it
  * off, they wait on the review page for you to post them. It then marks each
  * Slack message that linked them: 💬 if any of its PRs has comments, and no
- * reaction if there was nothing to raise or the review failed. Once a
- * PR's review is on GitHub, a reply in the Slack thread says how many
- * comments it has. A failed review goes back to the open PRs, so it can be
- * tried again; nothing has been posted or saved by then.
+ * reaction if there was nothing to post or the review failed. Nothing is said
+ * in the thread: you do that once you've reviewed it yourself. A failed
+ * review goes back to the open PRs, so it can be tried again; nothing has
+ * been posted or saved by then.
  * @param {import('./jobs.js').Job[]} members - The approved jobs
  */
 async function runGroupReview(members) {
@@ -670,7 +644,11 @@ async function runGroupReview(members) {
     })
     // Clears the ❌ failed reviews were once marked with; drop after 30 Dec 2026 (catch-up window is a week).
     await reactAll({ action: 'remove', name: 'x' })
-    for (const messageTs of messagesWithFindings(results)) {
+    const posted = results.map((result) => ({
+      ...result,
+      findings: splitFindings(result.findings).postable
+    }))
+    for (const messageTs of messagesWithFindings(posted)) {
       await slack.react({ action: 'add', messageTs, name: 'speech_balloon' })
     }
   } catch (error) {
@@ -1232,6 +1210,19 @@ function queueRecheck({ id, headSha }) {
 }
 
 /**
+ * @param {{ pr: import('./types.js').PullRequest, path: string, found: import('./types.js').Finding[] }} check - The PR, where it's checked out, and what a follow-up check found
+ * @returns {import('./types.js').Finding[]} The findings with IDs, their paths as GitHub has them
+ */
+const newFindings = ({ pr, path, found }) =>
+  withIds(
+    findingsFor({
+      findings: found.map((finding) => ({ ...finding, pr: pr.url })),
+      url: pr.url,
+      path
+    })
+  )
+
+/**
  * Checks the PR out at its head and asks Claude about the agent's open
  * threads and the commits since the last check.
  * @param {import('./jobs.js').Job} job - The reviewed PR's job
@@ -1250,15 +1241,10 @@ async function buildFollowUp(job) {
     target: { pr, path, headSha, isContext: false },
     ...followUpBaseline(job),
     threads,
+    leftForYou: leftForYou.on(pr),
     categories: categoriesOf(await currentPatterns())
   })
-  const findings = withIds(
-    findingsFor({
-      findings: result.findings.map((finding) => ({ ...finding, pr: pr.url })),
-      url: pr.url,
-      path
-    })
-  )
+  const findings = newFindings({ pr, path, found: result.findings })
   await saveInsights({
     results: [
       pullRequestFindings({ job, findings, headSha, model: result.model })
@@ -1277,6 +1263,7 @@ async function buildFollowUp(job) {
     summary: result.summary,
     actions: followUpActions({ decisions: result.threads, threads }),
     findings,
+    newComments: splitFindings(findings).postable.length,
     ...(result.model && { model: result.model })
   }
 }
@@ -1294,8 +1281,7 @@ async function runRecheck(job) {
   try {
     const followUp = await buildFollowUp(job)
     jobs.update({ id, pendingFollowUp: followUp, rechecking: undefined })
-    const isEmpty =
-      followUp.actions.length === 0 && followUp.findings.length === 0
+    const isEmpty = followUp.actions.length === 0 && followUp.newComments === 0
     if (settings.autoReview || isEmpty) {
       await postFollowUp({ id })
     }
@@ -1357,7 +1343,8 @@ async function postAction({ pr, action }) {
 
 /**
  * Posts a follow-up check's results: each reply (resolving the threads it
- * judged fixed), then any new findings as a review, then records the check.
+ * judged fixed), then any new findings the agent may post as a review, and
+ * leaves the rest for you, then records the check.
  * Each reply is dropped from the waiting results once posted, and only one
  * post runs at a time, so nothing is ever posted twice.
  * @param {{ id: string }} request - Which job
@@ -1376,8 +1363,12 @@ async function postFollowUp({ id }) {
     }
     if (followUp.findings.length > 0) {
       const { headSha, findings, model } = followUp
-      await postFindings({ pr, headSha, findings, model })
+      const { left } = await postNew({ pr, headSha, findings, model })
       followUp.findings = []
+      await leftForYou.add({
+        id,
+        findings: asLeft({ findings: left, headSha, model })
+      })
     }
     await recordCheck({ job, ...followUp })
     jobs.update({
@@ -1648,6 +1639,14 @@ await startWebServer({
     return job.pendingFollowUp
       ? postFollowUp({ id })
       : postSavedFindings({ id })
+  },
+  onLeftForYou: async ({ id, findingId, action }) => {
+    if (action === 'dismiss') return leftForYou.dismiss({ id, findingId })
+    const { alreadyRaised } = await leftForYou.post({ id, findingId })
+    await refreshReviews(jobs.get(id))
+    return alreadyRaised
+      ? "Someone has already raised that on the PR, so it wasn't posted again."
+      : undefined
   },
   onRecheck: queueRecheck,
   onSkipFollowUp: skipFollowUp,

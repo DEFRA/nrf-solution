@@ -6,6 +6,7 @@ import {
   answerOf,
   disallowedFor,
   allowedTools,
+  describeLeft,
   describeReviews,
   describeThreads,
   parseClaudeOutput
@@ -14,6 +15,8 @@ import {
   backendPath,
   feedbackItem,
   frontendPath,
+  headSha,
+  nitFinding,
   opusModel,
   pullRequest,
   review,
@@ -217,5 +220,23 @@ describe('describeReviews', () => {
     assert.deepEqual(described.findings, [2])
     assert.equal(described.answer, decided.answer)
     assert.equal(described.decision, decided.decision)
+  })
+})
+
+describe('describeLeft', () => {
+  it("gives dismissed points too, and can't close the prompt's code fence", () => {
+    const left = {
+      ...nitFinding,
+      headSha,
+      comment: 'Fence: ```',
+      dismissed: true
+    }
+
+    const described = describeLeft([left])
+
+    assert.ok(!described.includes('`'))
+    assert.deepEqual(JSON.parse(described), [
+      { file: left.file, line: left.line, comment: left.comment }
+    ])
   })
 })

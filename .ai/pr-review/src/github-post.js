@@ -103,7 +103,8 @@ export function buildReview({ headSha, findings, inline, model }) {
 /**
  * Posts the agent's findings on the PR as one review from your GitHub account.
  * If GitHub rejects the line numbers (a line outside the diff fails the whole
- * review with a 422), it posts again with every finding in the review's body.
+ * review with a 422), it posts again with every finding in the review's body,
+ * and if it still does, on the PR's latest commit.
  * Any other failure is thrown, so a post that may have gone through is never
  * repeated.
  * @param {import('./types.js').ReviewToPost & { run?: typeof runCommand }} review - The PR, the commit reviewed, the findings, the model, and how to run gh
@@ -130,7 +131,14 @@ export async function postReview({
     if (!UNPROCESSABLE.test(error.message)) {
       throw error
     }
-    await post(buildReview({ headSha, findings, inline: false, model }))
+    const inBody = buildReview({ headSha, findings, inline: false, model })
+    await post(inBody).catch((rejected) => {
+      if (!UNPROCESSABLE.test(rejected.message)) throw rejected
+      // Its commit is gone from the PR, such as after a force-push. Without
+      // one, GitHub puts the review on the latest.
+      const { commit_id: _, ...onLatest } = inBody
+      return post(onLatest)
+    })
     return { inline: false }
   }
 }

@@ -25,7 +25,7 @@ export const AGENT_NOTHING_RAISED = `${AGENT_REVIEW_PREFIX}: nothing to raise`
  * @property {boolean} [commentsOnly] - Set when they've only commented in the conversation, with no review
  * @property {boolean} [nothingRaised] - Set when it's your agent's review saying it found nothing to raise
  * @property {number} [openThreads] - How many unresolved threads they started on the PR, once its threads are read
- * @property {boolean} [signedOff] - Set when a person's approval has a comment, which a PR whose Merge Danger needs a sign-off waits for
+ * @property {boolean} [signedOff] - Set on a person's approval, not an agent's, which a PR whose Merge Danger needs a sign-off waits for
  */
 
 /**
@@ -101,7 +101,7 @@ export function peerReviews({ reviews, comments = [], author, myLogin }) {
         state,
         commit: commit?.oid,
         comments: 0,
-        ...(state === 'APPROVED' && kind !== 'agent' && body.trim()
+        ...(state === 'APPROVED' && !body.trim().startsWith(AGENT_MARK)
           ? { signedOff: true }
           : {}),
         ...(kind === 'agent' && body.startsWith(AGENT_NOTHING_RAISED)

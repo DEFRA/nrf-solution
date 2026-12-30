@@ -18,6 +18,9 @@ const HEADER_PATTERN = /^<!-- pr-review (\{.*\}) -->\n/
  * @property {number} suggestions - Suggestion count
  * @property {number} [nits] - Nit count (not in reports saved before nits)
  * @property {import('./types.js').Finding[]} [findings] - What the review found, kept so comments not yet posted can be posted later
+ * @property {number} [comments] - How many findings the agent posts itself; not in reports saved before some were left for you
+ * @property {number} [postedByYou] - How many of those left for you you've posted
+ * @property {import('./left-for-you.js').LeftFinding[]} [leftForYou] - Findings the agent left for you to post or dismiss
  * @property {string} [model] - The exact model that reviewed, if known, to say so when the findings are posted later
  * @property {boolean} [posted] - Whether the findings, or the note that there are none, are on the PR; left out by reviews from before comments were posted
  * @property {number} [alreadyRaised] - How many findings weren't posted because someone had already raised them on the PR
@@ -27,7 +30,7 @@ const HEADER_PATTERN = /^<!-- pr-review (\{.*\}) -->\n/
  * @property {string} finishedAt - When it finished (ISO)
  * @property {string} reportPath - Where the report is saved
  * @property {string} [messageTs] - The Slack message that linked the PR, for reactions; left out by reports saved before it was kept
- * @property {string} [threadTs] - The Slack thread it's in, for replies; left out likewise
+ * @property {string} [threadTs] - The Slack thread it's in; left out likewise
  */
 
 /**

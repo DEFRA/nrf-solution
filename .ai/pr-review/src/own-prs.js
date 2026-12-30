@@ -353,7 +353,7 @@ function splitSetupFailures(problems) {
  * don't hold it back if whoever started them has approved: GitHub doesn't
  * require them resolved. Those from a reviewer who hasn't approved do: one
  * reviewer's approval doesn't settle another's comments. If its Merge Danger
- * needs a sign-off, someone must have approved it with a comment. Unread
+ * needs a sign-off, a person must have approved it. Unread
  * checks mean not ready.
  * @param {{ view: { reviewDecision?: string | null, mergeStateStatus?: string | null, checks?: import('./checks.js').Checks, reviews?: import('./github-reviews.js').PeerReview[], mergeDanger?: import('./merge-danger.js').MergeDanger }, openComments: number }} pr - The PR as GitHub has it, with its checks, reviews and Merge Danger, and how many comments hold it back: unresolved threads others started waiting for your answer, and findings in review summaries not yet settled
  * @returns {boolean} Whether it's ready to merge

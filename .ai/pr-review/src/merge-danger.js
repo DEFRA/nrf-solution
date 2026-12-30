@@ -4,7 +4,7 @@
  * @typedef {object} MergeDanger
  * @property {boolean} [reversible] - Whether the change can be undone, if the section says yes or no
  * @property {string} [blastRadius] - Its one-word blast radius, in lower case, if the section gives one
- * @property {boolean} needsSignOff - Marked not reversible, or with a high blast radius: a person must approve it with a comment saying they reviewed the code
+ * @property {boolean} needsSignOff - Marked not reversible, or with a high blast radius: a person must approve it, not only an agent
  */
 
 /**
@@ -47,7 +47,7 @@ export function parseMergeDanger(body = '') {
 
 /**
  * Whether a PR still needs a person's sign-off: its Merge Danger says it does,
- * and nobody has approved it with a comment.
+ * and no person has approved it.
  * @param {ApprovalState} pr - The PR's reviews and Merge Danger
  * @returns {boolean} Whether it's waiting for a sign-off
  */

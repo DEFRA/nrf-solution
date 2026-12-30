@@ -190,7 +190,7 @@ describe('approvedMessages', () => {
     assert.deepEqual(approvedMessages(jobs), new Set([messageTs]))
   })
 
-  it('waits for an approval with a comment on a PR whose Merge Danger needs a sign-off', () => {
+  it("waits for a person's approval on a PR whose Merge Danger needs a sign-off", () => {
     const risky = (reviews) => ({
       ...frontendJob(reviews),
       mergeDanger: riskyMergeDanger

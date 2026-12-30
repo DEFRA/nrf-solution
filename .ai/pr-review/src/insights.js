@@ -43,7 +43,8 @@ export const FINDING_PROPERTIES = {
   ruleStatus: { enum: ['covered', 'unclear', 'missing', 'one-off'] },
   summary: { type: 'string' },
   comment: { type: 'string' },
-  startLine: { type: ['integer', 'null'] }
+  startLine: { type: ['integer', 'null'] },
+  inDoubt: { type: 'boolean' }
 }
 
 /** What findings are counted by: their classifications, and the stage they were found at. */
@@ -80,7 +81,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
 /**
  * One finding as the findings log records it: its classifications, where it
  * was found and against which rules, but not the comment posted.
- * @typedef {Omit<import('./types.js').Finding, 'comment' | 'startLine' | 'pr' | 'id'> & FindingRecordContext} FindingRecord
+ * @typedef {Omit<import('./types.js').Finding, 'comment' | 'startLine' | 'inDoubt' | 'pr' | 'id'> & FindingRecordContext} FindingRecord
  */
 
 /**
@@ -348,18 +349,20 @@ export const findingRecords = ({
   at,
   model
 }) =>
-  withIds(findings).map(({ comment, startLine, pr, id, ...finding }) => ({
-    id,
-    date,
-    ...(at && { at }),
-    ref,
-    stage,
-    headSha,
-    source,
-    ...finding,
-    ruleFile: ruleFileOf(finding.rule),
-    ...(model && { model })
-  }))
+  withIds(findings).map(
+    ({ comment, startLine, inDoubt, pr, id, ...finding }) => ({
+      id,
+      date,
+      ...(at && { at }),
+      ref,
+      stage,
+      headSha,
+      source,
+      ...finding,
+      ruleFile: ruleFileOf(finding.rule),
+      ...(model && { model })
+    })
+  )
 
 /**
  * The outcomes a follow-up check found for the agent's threads. Threads it

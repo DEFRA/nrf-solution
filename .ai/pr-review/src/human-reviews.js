@@ -130,7 +130,7 @@ export const isAgentText = (body) =>
 
 /**
  * A problem a person raised, classified as a review's findings are.
- * @typedef {Omit<import('./types.js').Finding, 'comment' | 'startLine' | 'pr'> & { id: string, createdAt: string }} HumanFinding
+ * @typedef {Omit<import('./types.js').Finding, 'comment' | 'startLine' | 'inDoubt' | 'pr'> & { id: string, createdAt: string }} HumanFinding
  */
 
 /**
@@ -273,7 +273,7 @@ const commenters = (node) => [
 ]
 
 /** What the model gives for each problem a comment raises: a finding, less what only a posted one has. */
-const { comment, startLine, ...CLASSIFICATION } = FINDING_PROPERTIES
+const { comment, startLine, inDoubt, ...CLASSIFICATION } = FINDING_PROPERTIES
 
 const SCHEMA = {
   type: 'object',

@@ -33,6 +33,9 @@ import { randomUUID } from 'node:crypto'
  * @property {number} [suggestions] - Suggestion count
  * @property {number} [nits] - Nit count
  * @property {import('./types.js').Finding[]} [findings] - What the review found
+ * @property {number} [comments] - How many of them the agent posts itself
+ * @property {number} [postedByYou] - How many of those left for you you've posted
+ * @property {import('./left-for-you.js').LeftFinding[]} [leftForYou] - Those it left for you to post or dismiss, and any from follow-up checks
  * @property {boolean} [posted] - Whether the findings, or the note that there are none, are on the PR
  * @property {boolean} [posting] - Whether they're being posted right now
  * @property {string} [checkedSha] - The commit the last follow-up check looked at

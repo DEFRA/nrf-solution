@@ -62,7 +62,7 @@ export const findingsFor = ({ findings, url, path }) =>
 
 /**
  * The Slack messages that get 💬 after a group review: those where any of
- * their PRs has findings. A message whose PRs had nothing to raise gets no
+ * their PRs has findings. A message whose PRs had nothing to post gets no
  * reaction.
  * @param {import('./types.js').PullRequestFindings[]} reviewed - Each PR's message and findings
  * @returns {Set<string>} The messages' timestamps
@@ -103,7 +103,7 @@ export function unresolvedBy(reviews) {
  * Whether a PR's reviews approve it: someone's latest review approves it,
  * nobody's asks for changes, as GitHub's own review decision would have it,
  * no other reviewer still has comments open, and if its Merge Danger needs a
- * sign-off, someone approved it with a comment.
+ * sign-off, a person approved it.
  * @param {import('./merge-danger.js').ApprovalState} pr - The PR's reviews and Merge Danger
  * @returns {boolean} Whether it's approved
  */
