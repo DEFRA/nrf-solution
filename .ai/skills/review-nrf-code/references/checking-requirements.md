@@ -23,7 +23,7 @@ If the ticket can't be found or a script fails, note it in the report (see below
 Put each finding on the line it affects, like any other. One with no line, such as an acceptance criterion nothing meets, goes under the file that should meet it, without a line number.
 
 - **Blocker:** the code contradicts, or doesn't meet, a clear requirement that the ticket and spec agree on, or that only one of them covers.
-- **Suggestion**, worded as a question: a disagreement between ticket and spec, or an unstated assumption. Never a nit: one wrong assumption can cause many comments.
+- **Suggestion**, worded as a question: a disagreement between ticket and spec, or an unstated assumption. Never a nit: one wrong assumption can cause many comments. No coding rule covers these questions, so on a PR they're left for the user to decide whether to post.
 
 Give one finding for each assumption, not one for each thing that follows from it.
 

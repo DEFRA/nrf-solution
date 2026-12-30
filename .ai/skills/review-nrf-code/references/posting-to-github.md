@@ -1,6 +1,18 @@
 # Posting to GitHub
 
-If a GitHub PR URL was provided, after outputting the report ask the user whether they want to post it on the PR. Post only if they confirm, or if the caller explicitly asked to post (for example a `post` argument). A PR URL alone is not consent to publish. Post each finding as an inline review comment on the line(s) it refers to, not as one summary comment. If there are no findings, post nothing:
+If a GitHub PR URL was provided, after outputting the report ask the user whether they want to post it on the PR. Post only if they confirm, or if the caller explicitly asked to post (for example a `post` argument). A PR URL alone is not consent to publish. Post each finding as an inline review comment on the line(s) it refers to, not as one summary comment. If there is nothing to post, post nothing.
+
+## What to post
+
+Each comment costs the author time, so post only what they clearly need to act on:
+
+- **Blockers:** post them.
+- **Suggestions:** post one only if a rule in `.ai/rules/` clearly covers it, and you're sure that the rule applies here and it's worth the author's time. If in any doubt, don't.
+- **Nits:** don't post them.
+
+List what you don't post in the report's "Left for you" section (see [output-format.md](output-format.md)), and tell the user. Post one of those only when they ask for it by name or number. A general yes to posting the review, or a `post` argument, doesn't cover them.
+
+## How to post
 
 1. Get the head commit: `gh pr view <url> --json headRefOid -q .headRefOid`.
 2. Work out each finding's line numbers in the **new** version of the file (the `+` side of `gh pr diff <url>`): take the hunk's `+start` and count down through context and `+` lines, skipping `-` lines. Re-check each number against the diff before posting. Anchor a multi-line finding with `start_line` and `line`; use `"side": "RIGHT"`.

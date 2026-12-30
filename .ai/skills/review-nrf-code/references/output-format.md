@@ -9,7 +9,7 @@ For each file with findings:
 - Line 42: `logger.error('message')` — first param must be an error instance, not a string
 
 **Suggestions**
-- Line 10: function `doThing` has 4 primitive params — consider using an object param
+- Line 10: `getTotals` loops over the EDPs three times — one pass would be easier to follow
 
 **Nits**
 - Line 3: imports aren't grouped as the other files group them
@@ -40,5 +40,16 @@ If something was missing, say so instead, addressed to the user:
 - **No ticket found, or a script failed:** say which, with the error, and that the change wasn't checked against its requirements. For missing credentials, point to `docs/ai/atlassian-credentials.md`.
 
 This section is for the user: leave it out of anything posted to GitHub.
+
+For a PR, then list every finding that won't be posted (see "What to post" in [posting-to-github.md](posting-to-github.md)), numbered so the user can pick, with why each Suggestion was held back:
+
+```
+### Left for you
+Not posted. Tell me which to post, if any (main agent: always pass this list on).
+1. Suggestion, `path/to/file.js` line 10: `getTotals` could loop once instead of three times. No rule covers it.
+2. Nit, `path/to/file.js` line 3: imports aren't grouped as in the other files.
+```
+
+If there are none, omit this section.
 
 End with a one-line summary: total files reviewed, total blockers, total suggestions, total nits. After it, on a line of its own, name the model that did the review by its exact ID, without any context window suffix such as `[1m]`: `_Reviewed by <model-id>_`. Leave it out if you don't know your model.
