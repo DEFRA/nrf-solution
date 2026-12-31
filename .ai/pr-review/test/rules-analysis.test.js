@@ -10,6 +10,7 @@ import {
   earlierCounts,
   createPullRequestFinder,
   missingRules,
+  uncoveredNits,
   raisedByPeople,
   wrongAssumptions,
   withPullRequestRefs
@@ -24,6 +25,7 @@ import {
   loggedReview,
   logsOf,
   nextDay,
+  nitFinding,
   otherPrRef,
   owner,
   previousDay,
@@ -373,6 +375,26 @@ describe('wrongAssumptions', () => {
         summary: suggestionFinding.summary
       }))
     )
+  })
+})
+
+describe('uncoveredNits', () => {
+  it('lists the nits agents found that no rule covers, one-offs too, but not what people raised', () => {
+    const nitsWith = (...statuses) =>
+      statuses.map((ruleStatus) => ({ ...nitFinding, ruleStatus }))
+    const { findings } = logsOf([
+      loggedReview({
+        findings: [
+          ...nitsWith('one-off', 'missing', 'covered'),
+          suggestionFinding
+        ]
+      }),
+      loggedReview({ source: 'human', findings: nitsWith('one-off') })
+    ])
+
+    const { file, area, category, preventableBy, summary } = nitFinding
+    const listed = { ref: prRef, file, area, category, preventableBy, summary }
+    assert.deepEqual(uncoveredNits(findings), [listed, listed])
   })
 })
 

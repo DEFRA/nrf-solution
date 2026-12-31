@@ -20,5 +20,5 @@
   - `covered`: an existing rule clearly covers this kind of problem. A `blocker` clearly breaks it; for a `suggestion`, whether it's broken here is a judgement.
   - `unclear`: a rule exists but is too vague or ambiguous to have prevented it.
   - `missing`: no rule covers it, and it's a general problem likely to come up again.
-  - `one-off`: specific to this change and not worth a rule.
+  - `one-off`: specific to this change and not worth a rule. Not if a lint setting could catch it: that's `missing`.
 - `summary`: one sentence describing the general problem, not this PR's feature (say "test retypes a value a fixture holds", not "quote-summary test retypes the developer's email"). For a `wrong-assumption`, name the assumption and what's true instead, so the spec can be fixed (say "assumes a committed quote can be repriced, but its levy is fixed"). If it's still a question, say what needs confirming ("assumes an amendment can refer to another amendment, which the spec doesn't say").

@@ -236,6 +236,33 @@ export const wrongAssumptions = (findings) =>
     }))
 
 /**
+ * A nit an agent found that no rule covers.
+ * @typedef {Pick<import('./insights.js').LoggedFinding, 'ref' | 'file' | 'area' | 'category' | 'preventableBy' | 'summary'>} UncoveredNit
+ */
+
+/**
+ * Nits no rule covers, one by one, to find lint settings for: patterns only
+ * count one-offs and show a few examples of the rest, and most nits aren't
+ * posted. Those people raised are listed with everything else people raised.
+ * @param {import('./insights.js').LoggedFinding[]} findings - The findings in the window
+ * @returns {UncoveredNit[]} Each nit an agent found that no rule covers
+ */
+export const uncoveredNits = (findings) =>
+  findings
+    .filter(
+      ({ severity, ruleStatus, source }) =>
+        severity === 'nit' && ruleStatus !== 'covered' && source !== 'human'
+    )
+    .map(({ ref, file, area, category, preventableBy, summary }) => ({
+      ref,
+      file,
+      area,
+      category,
+      preventableBy,
+      summary
+    }))
+
+/**
  * @param {{ owner: string, repo: string, branch: string, gh: typeof run }} lookup - The repo's owner and name, the branch, and how to run gh
  * @returns {Promise<number | null>} The number of the latest PR from the branch, open or not, or null if it has none
  */
@@ -351,6 +378,7 @@ async function sectionLastChanged({ section, cwd, logger }) {
  * @property {import('./patterns.js').Patterns} patterns - The findings in the window, collated into patterns
  * @property {RaisedByPerson[]} fromPeople - What people raised in the window
  * @property {WrongAssumption[]} assumptions - The wrong assumptions found in the window
+ * @property {UncoveredNit[]} nits - The nits agents found in the window that no rule covers
  * @property {ReturnType<typeof earlierCounts>} earlier - Each pattern's counts before the window
  * @property {import('./insights.js').InsightsSummary} outcomes - What authors did about the findings in the window
  */
@@ -412,6 +440,7 @@ async function readInsights({ cwd, submodules, logger, onStep }) {
     patterns: collatePatterns(window),
     fromPeople: raisedByPeople({ findings: window.findings, reviews }),
     assumptions: wrongAssumptions(window.findings),
+    nits: uncoveredNits(window.findings),
     earlier: earlierCounts(window.earlier),
     outcomes: summariseInsights({
       findings: window.findings,
@@ -699,6 +728,32 @@ async function promptAudit({ cwd, tools, logger, onStep }) {
 }
 
 /**
+ * @param {unknown} value - What to show the model
+ * @returns {string} It as indented JSON
+ */
+const toJson = (value) => JSON.stringify(value, null, 2)
+
+/**
+ * @param {Insights} insights - What the analysis reads from the insights
+ * @returns {Record<string, string>} The findings and their counts, each as the prompt shows them
+ */
+const listedInsights = ({
+  patterns,
+  fromPeople,
+  assumptions,
+  nits,
+  earlier,
+  outcomes
+}) => ({
+  patterns: toJson(patterns),
+  fromPeople: toJson(fromPeople),
+  wrongAssumptions: toJson(assumptions),
+  uncoveredNits: toJson(nits),
+  earlier: toJson(earlier),
+  outcomes: toJson(outcomes)
+})
+
+/**
  * The analysis prompt: the patterns since the last applied analysis, with
  * their counts before it, what's changed since, and the prompt audit.
  * @param {{ insights: Insights, cwd: string, submodules: string[], otherRepos: string[], audit: string | null }} analysis - What it reads from the insights, the workspace's checkout of main, its submodules' paths, the paths of other repos checked out there, and what the prompt audit found
@@ -711,32 +766,17 @@ async function analysisPrompt({
   otherRepos,
   audit
 }) {
-  const {
-    findings,
-    lastRun,
-    update,
-    sections,
-    patterns,
-    fromPeople,
-    assumptions,
-    earlier,
-    outcomes
-  } = insights
-  const toJson = (value) => JSON.stringify(value, null, 2)
+  const { findings, lastRun, update, sections } = insights
   return loadPrompt({
     name: 'update-rules',
     values: {
+      ...listedInsights(insights),
       window: update
         ? `since the last applied analysis's rule changes merged to main, at ${update.at}`
         : '(all of them, as no analysis has been applied yet)',
-      patterns: toJson(patterns),
       otherRepos:
         otherRepos.map((path) => `\`${path}\``).join(', ') ||
         "none: they couldn't be checked out this time",
-      fromPeople: toJson(fromPeople),
-      wrongAssumptions: toJson(assumptions),
-      earlier: toJson(earlier),
-      outcomes: toJson(outcomes),
       lastRun: lastRun ? toJson(lastRun) : 'null (this is the first run)',
       rulesChanges:
         (await rulesChangesSince({ lastRun, cwd, submodules })) || 'none',
