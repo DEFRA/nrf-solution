@@ -10,7 +10,8 @@ export default [
   ...frontend,
   {
     // The frontend's service rules (ECS-style logging, nrf-library's
-    // formatters, bounded Joi schemas, comment wording) are for the services.
+    // formatters, bounded Joi schemas, comment wording, named JSDoc shapes) are for the
+    // services.
     // The bridge logs to the console, and has no nrf-library or Joi, so its
     // lint doesn't follow them.
     rules: {
@@ -18,7 +19,8 @@ export default [
       'no-restricted-properties': 'off',
       'no-restricted-imports': 'off',
       'local/no-path-or-ticket-in-comment': 'off',
-      'local/joi-bounded': 'off'
+      'local/joi-bounded': 'off',
+      'local/no-inline-jsdoc-shape': 'off'
     }
   },
   {
