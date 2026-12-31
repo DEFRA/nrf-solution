@@ -357,6 +357,15 @@ const pullRequestOpener =
   }
 
 /**
+ * @param {string | null | undefined} version - The nrf-library version services move to
+ * @returns {(repo: string) => RulesPullRequest} Says a repo wasn't moved to it
+ */
+const notMovedTo = (version) => (repo) => ({
+  repo,
+  problem: `it wasn't checked for nrf-library v${version}, as its packages didn't install`
+})
+
+/**
  * Opens a draft PR in each of the team's repos an analysis changed, and each
  * service that needs the nrf-library version it changed. nrf-library's goes
  * first: services only move to a version that has a PR to release it.
@@ -399,19 +408,10 @@ export async function openRepoPullRequests({
   const others = new Set([...changed, ...(release?.services ?? [])])
   others.delete(library ?? '')
   for (const repo of others) prs.push(await open({ repo, release }))
-  const notMoved = [...ready.failed.keys()].filter(
-    (repo) => version && !changed.includes(repo)
-  )
-  return {
-    prs: [
-      ...prs,
-      ...notMoved.map((repo) => ({
-        repo,
-        problem: `it wasn't checked for nrf-library v${version}, as its packages didn't install`
-      }))
-    ],
-    release
-  }
+  const notMoved = version
+    ? [...ready.failed.keys()].filter((repo) => !changed.includes(repo))
+    : []
+  return { prs: [...prs, ...notMoved.map(notMovedTo(version))], release }
 }
 
 /**
