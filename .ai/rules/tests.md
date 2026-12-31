@@ -28,7 +28,7 @@ Re-check every changed test file against this list before committing. Each line 
 
 ## Mocking
 
-- Mock only at the system boundary: HTTP with MSW (lint), AWS SDKs, browser APIs, and time with `vi.useFakeTimers()`. Internal helpers, session utilities and the Redis-backed cache run for real; a test that needs an internal mock should be an acceptance test. Follow this over a neighbouring test's legacy mocking.
+- Mock only at the system boundary: HTTP with MSW, never `vi.mock` of a service module (lint catches only Wreck and `fetch`), AWS SDKs, browser APIs, and time with `vi.useFakeTimers()`. Internal helpers, session utilities and the Redis-backed cache run for real; a test that needs an internal mock should be an acceptance test. Follow this over a neighbouring test's legacy mocking.
 - An MSW handler or fixture for one of our own services answers with the body that service really sends, error responses included: read the service's route or its own tests before writing it (a FastAPI `HTTPException` puts its body under `detail`). A hand-made shape lets a parsing bug pass. Say where the shape comes from by naming the service and endpoint (`impact assessor POST /boundary-lpas`), not a file path.
 - Change config with `config.set` and restore it; never stub `config.get` (lint).
 - Mock return values should contain only what the code under test reads. Don't copy driver artefacts into mocks (e.g. `{ '?column?': 1 }` for a `SELECT 1`) — use `[{}]`.

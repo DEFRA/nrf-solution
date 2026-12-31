@@ -15,7 +15,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 
 const [repoDir, ...rest] = process.argv.slice(2)
 const allLines = rest.includes('--all-lines')
@@ -38,6 +38,13 @@ const mockPattern =
 const titlePattern =
   /((?:(?<!\.)\b(?:it|test|describe)(?:\.\w+)*|\])\)?\(\s*)(['"`])(?:(?!\2)[^\\\n]|\\.)*\2/g
 const templatePattern = /`(?:[^`\\]|\\.)*`/g
+// A comment, or a string or template literal matched first so a // inside
+// one ('https://...') isn't taken for a comment.
+const commentPattern =
+  /('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g
+// A method written in shorthand: async handler(request, h) {
+const methodPattern =
+  /^\s*(?:async\s+)?(?!(?:if|for|while|switch|catch)\b)\w+\s*\([^)]*\)\s*\{/m
 const templateExpressionPattern = /\$\{[^}]*\}/g
 // A number in code, not part of a name or a longer number. Digits may be
 // separated by _ (60_000), which literalsIn strips before comparing.
@@ -68,6 +75,12 @@ const isReportable = (literal) =>
     ? isReportableText(literal.slice(1, -1))
     : isReportableNumber(literal)
 
+/**
+ * @param {string} path - A path
+ * @returns {string} Its path in the repo, with / between folders on every OS
+ */
+const repoPath = (path) => relative(repoDir, path).split(sep).join('/')
+
 const listFiles = (dir) =>
   readdirSync(dir).flatMap((name) => {
     if (name === 'node_modules' || name.startsWith('.')) return []
@@ -80,14 +93,15 @@ const listFiles = (dir) =>
  * @returns {boolean} Whether it's a test file: a *.test.js file, or JavaScript under a top-level test/ folder, as journey-tests has
  */
 const isTestFile = (file) => {
-  const path = relative(repoDir, file)
+  const path = repoPath(file)
   return (
     path.endsWith('.test.js') ||
     (path.startsWith('test/') && path.endsWith('.js'))
   )
 }
 
-const isTestCode = (file) => isTestFile(file) || file.includes('/test-utils/')
+const isTestCode = (file) =>
+  isTestFile(file) || `/${repoPath(file)}`.includes('/test-utils/')
 
 const git = (...args) =>
   execFileSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' })
@@ -111,26 +125,29 @@ const changedTestFiles = () => changedFiles().filter(isTestFile)
  * @param {string} file - A source file
  * @returns {boolean} Whether it declares a function, so holds logic rather than only typedefs, constants or re-exports
  */
-const declaresFunction = (file) =>
-  /\bfunction\b|=>/.test(
-    readFileSync(file, 'utf8').replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
-  )
+const declaresFunction = (file) => {
+  const code = withoutComments(readFileSync(file, 'utf8'))
+  return /\bfunction\b|=>/.test(code) || methodPattern.test(code)
+}
+
+/** Files that only register routes or plugins, so hold no logic to test. */
+const WIRING_FILES = ['index.js', 'route-path.js', 'router.js', 'routes.js']
 
 /**
- * A module with logic needs its own test file: route-path.js and routes.js
- * only wire things together, a file that declares no function has no logic,
- * and test-utils is test code.
+ * A module with logic needs its own test file: WIRING_FILES only wire things
+ * together, a file that declares no function has no logic, and test-utils is
+ * test code.
  * @param {string} file - A changed file
  * @returns {boolean} Whether it's a source module that needs a <name>.test.js beside it
  */
 const needsTestFile = (file) => {
-  const path = relative(repoDir, file)
+  const path = repoPath(file)
   const name = path.split('/').pop()
   return (
     path.startsWith('src/') &&
     path.endsWith('.js') &&
     !isTestCode(file) &&
-    !['route-path.js', 'routes.js'].includes(name) &&
+    !WIRING_FILES.includes(name) &&
     declaresFunction(file)
   )
 }
@@ -142,7 +159,7 @@ const missingTestFindings = () =>
   changedFiles()
     .filter(needsTestFile)
     .filter((file) => !existsSync(file.replace(/\.js$/, '.test.js')))
-    .map((file) => `${relative(repoDir, file)}: no test file beside it`)
+    .map((file) => `${repoPath(file)}: no test file beside it`)
 
 /**
  * Quotes inside a template literal ('${heading}') aren't string literals, so
@@ -170,19 +187,37 @@ const templateTextAsLiterals = (template) =>
 
 /**
  * @param {string} text - Code
- * @returns {string} The code without test titles, and with template literals' text as quoted literals, keeping its line breaks so line numbers still match
+ * @returns {string} The code without comments, keeping its line breaks
  */
-const withoutTitlesOrTemplates = (text) =>
-  text
+const withoutComments = (text) =>
+  text.replace(
+    commentPattern,
+    (comment, literal) => literal ?? comment.replace(/[^\n]/g, '')
+  )
+
+/**
+ * @param {{ text: string, templates: boolean }} code - Code, and whether to keep template literals' text
+ * @returns {string} The code without comments or test titles, and with template literals' text as quoted literals or, without templates, removed, keeping its line breaks so line numbers still match
+ */
+const withoutTitlesOrTemplates = ({ text, templates }) =>
+  withoutComments(text)
     .replace(titlePattern, '$1')
-    .replace(templatePattern, templateTextAsLiterals)
+    .replace(templatePattern, (template) =>
+      templates
+        ? templateTextAsLiterals(template)
+        : template.replace(/[^\n]/g, '')
+    )
 
 /**
  * @param {string} file - A file
- * @returns {string[]} Its lines, without test titles, and with template literals' text as quoted literals
+ * @param {{ templates?: boolean }} [options] - Whether to keep template literals' text as quoted literals (the default) or leave it out
+ * @returns {string[]} Its lines, without comments or test titles
  */
-const linesOf = (file) =>
-  withoutTitlesOrTemplates(readFileSync(file, 'utf8')).split('\n')
+const linesOf = (file, { templates = true } = {}) =>
+  withoutTitlesOrTemplates({
+    text: readFileSync(file, 'utf8'),
+    templates
+  }).split('\n')
 
 /**
  * @param {string} line - A line of code, without titles or templates
@@ -211,11 +246,11 @@ const collectFixtureLiterals = () => {
   const literals = new Map()
   if (!existsSync(fixturesDir)) return literals
   for (const file of listFiles(fixturesDir).filter((f) => f.endsWith('.js'))) {
-    let exportName = relative(repoDir, file)
+    let exportName = repoPath(file)
     for (const line of linesOf(file)) {
       const exported = line.match(/^export const (\w+)/)
       if (exported) {
-        exportName = `${exported[1]} (${relative(repoDir, file)})`
+        exportName = `${exported[1]} (${repoPath(file)})`
       }
       if (/^\s*import\b/.test(line)) continue
       for (const value of literalsIn(line)) {
@@ -231,20 +266,24 @@ const collectFixtureLiterals = () => {
 /**
  * Literals the application code itself uses (an HTTP method, a planning type
  * option, a GeoJSON type) are contracts a test may assert as literals, so
- * they are not reported.
- * @returns {Set<string>} Every literal in the source
+ * they are not reported. Text in a template (a log message) is only prose, so
+ * it doesn't stop a value a fixture holds from being reported.
+ * @returns {{ all: Set<string>, quoted: Set<string> }} Every literal in the source, and those outside template text
  */
 const collectSourceLiterals = () => {
-  const literals = new Set()
+  const all = new Set()
+  const quoted = new Set()
   const srcDir = join(repoDir, 'src')
-  if (!existsSync(srcDir)) return literals
+  if (!existsSync(srcDir)) return { all, quoted }
   for (const file of listFiles(srcDir)) {
     if (!file.endsWith('.js') || isTestCode(file)) continue
     for (const value of literalsIn(linesOf(file).join('\n'))) {
-      literals.add(value)
+      all.add(value)
     }
+    const code = linesOf(file, { templates: false }).join('\n')
+    for (const value of literalsIn(code)) quoted.add(value)
   }
-  return literals
+  return { all, quoted }
 }
 
 /**
@@ -284,7 +323,7 @@ const moduleMockedAt = ({ lines, index, file }) => {
     return undefined
   }
   return specifier.startsWith('.')
-    ? relative(repoDir, resolve(dirname(file), specifier))
+    ? repoPath(resolve(dirname(file), specifier))
     : specifier
 }
 
@@ -297,7 +336,7 @@ const moduleMockedAt = ({ lines, index, file }) => {
  */
 const add = ({ map, key, file }) => {
   if (!map.has(key)) map.set(key, new Set())
-  map.get(key).add(relative(repoDir, file))
+  map.get(key).add(repoPath(file))
 }
 
 /**
@@ -347,7 +386,7 @@ const collectTestFiles = (sourceLiterals) => {
  */
 const changedLineNumbers = (file) => {
   if (allLines) return null
-  const path = relative(repoDir, file)
+  const path = repoPath(file)
   if (git('ls-files', '--others', '--exclude-standard', '--', path).length) {
     return null
   }
@@ -380,9 +419,12 @@ const named = (files) =>
     ? `${files.slice(0, FILES_NAMED).join(', ')} and ${files.length - FILES_NAMED} more`
     : files.join(', ')
 
-const sourceLiterals = collectSourceLiterals()
+const { all: sourceLiterals, quoted: quotedSourceLiterals } =
+  collectSourceLiterals()
 const fixtureLiterals = new Map(
-  [...collectFixtureLiterals()].filter(([value]) => !sourceLiterals.has(value))
+  [...collectFixtureLiterals()].filter(
+    ([value]) => !quotedSourceLiterals.has(value)
+  )
 )
 const { literalFiles, functionFiles, mockFiles } =
   collectTestFiles(sourceLiterals)
@@ -448,7 +490,7 @@ const countLiterals = (lines) => {
  * @returns {string[]} What its changed lines repeat
  */
 const findingsIn = (file) => {
-  const path = relative(repoDir, file)
+  const path = repoPath(file)
   const checkedLines = changedLineNumbers(file)
   const lines = linesOf(file)
   const counts = countLiterals(lines)
@@ -484,5 +526,7 @@ if (findings.length) {
   process.exit(1)
 }
 console.log(
-  `Nothing repeated in ${testFiles.length} test file(s), and no changed module lacks a test file.`
+  givenFiles.length
+    ? `Nothing repeated in ${testFiles.length} test file(s).`
+    : `Nothing repeated in ${testFiles.length} test file(s), and no changed module lacks a test file.`
 )
