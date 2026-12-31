@@ -40,7 +40,7 @@ Return JSON matching the schema:
 - `findings`: one entry for each finding in the report:
   - `pr`: the URL of the PR the finding is on. A problem with how two PRs fit together goes on the PR that needs to change.
   - `file`: the path within the PR's own repo, as `gh pr diff` shows it (`src/server/...`, not `frontend/src/server/...`).
-  - `line`: the line in the new version of the file, worked out from the `+` side of `gh pr diff` as the skill's "Posting to GitHub" step describes. It must be a line inside one of the diff's hunks (an added or context line), or GitHub rejects it; use null if the finding has no such line. `startLine`: the first line of a multi-line finding, also inside the same hunk, or null.
+  - `line`: the line in the new version of the file, worked out from the `+` side of `gh pr diff` as the skill's "Posting to GitHub" step describes. It must be a line inside one of the diff's hunks (an added or context line), or GitHub rejects it; use null if the finding has no such line. `startLine`: the first line of a multi-line finding, also inside the same hunk, or null. For a finding about a whole test, `startLine` is the line with its title (`it(` or `describe(`, or `def` in Python) if that's in the same hunk; for one about a single line in it, use that line.
   - `comment`: the comment the PR's author will read on that line. Specific to this change, concise and actionable, in GitHub markdown. Don't start it with the severity or an emoji; the bridge adds those.
 {{inDoubt}}
 {{classification}}

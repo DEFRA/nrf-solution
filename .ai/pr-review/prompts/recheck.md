@@ -44,7 +44,7 @@ Return JSON matching the schema:
   - null when nothing at all has changed on the PR since `{{checkedSha}}`.
 - `findings`: new problems only, in the same form as a review:
   - `file`: the path within the PR's repo, as `gh pr diff` shows it.
-  - `line`: the line in the new version of the file, inside one of the diff's hunks, or null. `startLine`: the first line of a multi-line finding, or null.
+  - `line`: the line in the new version of the file, inside one of the diff's hunks, or null. `startLine`: the first line of a multi-line finding, or null. For a finding about a whole test, `startLine` is the line with its title (`it(` or `describe(`, or `def` in Python) if that's in the same hunk; for one about a single line in it, use that line.
   - `comment`: what the author will read on that line: specific, concise and actionable, in GitHub markdown.
 {{inDoubt}}
 {{classification}}

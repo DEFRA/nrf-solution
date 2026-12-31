@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 
 import { parseFilters } from './insights-filters.js'
+import { withFileLinks } from './left-for-you.js'
 import { markReadyToApprove } from './ready.js'
 import { TimingsWaiting } from './pr-timings.js'
 import { AnalysisRefused } from './rules-apply.js'
@@ -190,7 +191,7 @@ export async function startWebServer({
       response,
       status: HTTP.ok,
       body: {
-        jobs: withWaitingHours(markReadyToApprove(store.list())),
+        jobs: withFileLinks(withWaitingHours(markReadyToApprove(store.list()))),
         // Until startup has found every PR, the list isn't complete.
         loading: isLoading(),
         settings,

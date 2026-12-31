@@ -1120,7 +1120,19 @@
                     el({
                       tag: 'div',
                       className: 'muted',
-                      text: `${finding.severity === 'nit' ? 'Nit' : 'Suggestion'} · ${finding.file}${finding.line ? `:${finding.line}` : ''}${finding.rule ? ` · ${finding.rule}` : ''}`
+                      children: [
+                        `${finding.severity === 'nit' ? 'Nit' : 'Suggestion'} · `,
+                        el({
+                          tag: 'a',
+                          text: `${finding.file}${finding.firstLine ? `:${finding.firstLine}` : ''}`,
+                          attrs: {
+                            href: finding.fileUrl,
+                            target: '_blank',
+                            rel: 'noopener'
+                          }
+                        }),
+                        finding.rule ? ` · ${finding.rule}` : ''
+                      ]
                     }),
                     el({
                       tag: 'div',

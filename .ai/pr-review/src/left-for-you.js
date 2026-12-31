@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 /**
  * A finding the agent didn't post, for you to post or dismiss.
  * @typedef {import('./types.js').Finding & { headSha: string, model?: string, dismissed?: boolean }} LeftFinding
@@ -56,6 +58,45 @@ export function withLeftForYou(reports) {
     }
   })
 }
+
+/**
+ * Where a finding starts: for one on a whole test, its title, not its closing
+ * brackets.
+ * @param {Pick<LeftFinding, 'line' | 'startLine'>} finding - A finding
+ * @returns {number | null} Its first line, or null if it has none
+ */
+const firstLineOf = ({ line, startLine }) => (line && startLine) || line
+
+/**
+ * GitHub names each file on a PR's Files changed page by its path's SHA-256.
+ * A line the page doesn't show, being outside the diff, has nothing to jump to.
+ * @param {{ pr: Pick<import('./types.js').PullRequest, 'url'>, finding: Pick<LeftFinding, 'file' | 'line' | 'startLine'> }} place - The PR, and a finding on it
+ * @returns {string} The link to the finding's first line, or to its file if it has no line
+ */
+const fileUrlOf = ({ pr, finding }) => {
+  const fileHash = createHash('sha256').update(finding.file).digest('hex')
+  const line = firstLineOf(finding)
+  return `${pr.url}/files#diff-${fileHash}${line ? `R${line}` : ''}`
+}
+
+/**
+ * Adds a link to each finding left for you, for the page to show.
+ * @param {import('./jobs.js').Job[]} jobs - The jobs
+ * @returns {Array<import('./jobs.js').Job & { leftForYou?: Array<LeftFinding & { fileUrl: string, firstLine: number | null }> }>} Them, with each finding's place on its PR
+ */
+export const withFileLinks = (jobs) =>
+  jobs.map((job) =>
+    job.leftForYou
+      ? {
+          ...job,
+          leftForYou: job.leftForYou.map((finding) => ({
+            ...finding,
+            firstLine: firstLineOf(finding),
+            fileUrl: fileUrlOf({ pr: job.pr, finding })
+          }))
+        }
+      : job
+  )
 
 /** @typedef {{ id: string, findingId: string }} LeftChoice - A PR's job, and the finding you chose */
 

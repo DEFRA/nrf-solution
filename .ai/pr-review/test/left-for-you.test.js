@@ -7,6 +7,7 @@ import {
   createLeftForYou,
   isPostable,
   splitFindings,
+  withFileLinks,
   withLeftForYou
 } from '../src/left-for-you.js'
 import {
@@ -76,6 +77,43 @@ describe('withLeftForYou', () => {
     ]) {
       assert.deepEqual(withLeftForYou([report]), [report])
     }
+  })
+})
+
+describe('withFileLinks', () => {
+  // The SHA-256 of README.md, which GitHub names the file by.
+  const fileAnchor =
+    'diff-b335630551682c19a781afebcf4d07bf978fb1f8ac04c6bf87428ed5106870f5'
+  const linked = (lines) => {
+    const finding = { ...nitFinding, file: 'README.md', ...lines, headSha }
+    const [job] = withFileLinks([{ pr: pullRequest, leftForYou: [finding] }])
+    return job.leftForYou[0]
+  }
+
+  it("links each finding to its line on the PR's Files changed page", () => {
+    assert.equal(
+      linked({ line: 12 }).fileUrl,
+      `${pullRequest.url}/files#${fileAnchor}R12`
+    )
+  })
+
+  it('links one on several lines to the first, such as the title of a test', () => {
+    const { firstLine, fileUrl } = linked({ startLine: 5, line: 12 })
+
+    assert.equal(firstLine, 5)
+    assert.equal(fileUrl, `${pullRequest.url}/files#${fileAnchor}R5`)
+  })
+
+  it('links one with no line to its file', () => {
+    const { firstLine, fileUrl } = linked({ line: null })
+
+    assert.equal(firstLine, null)
+    assert.equal(fileUrl, `${pullRequest.url}/files#${fileAnchor}`)
+  })
+
+  it('leaves alone a job with nothing left for you', () => {
+    const job = { pr: pullRequest }
+    assert.deepEqual(withFileLinks([job]), [job])
   })
 })
 
