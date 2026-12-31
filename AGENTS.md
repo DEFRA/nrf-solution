@@ -52,7 +52,6 @@ Meta-repo. Service code lives in git submodules — each is an independent repo 
 - **Postgres** — two DBs on one instance:
   - `nrf_backend` (schema `public`) — backend; migrations via **Liquibase**, run on `tilt up`. See the `develop-backend-database` skill before reading/writing this database.
   - `nrf_impact` (schema `public`) — impact-assessor; migrations via **Alembic** + `load_data.py` fixtures, run on `tilt up`.
-- **MongoDB** — used by frontend/backend (sessions, app state).
 - **Redis** — caching / session store.
 - **LocalStack** — emulates AWS S3, SQS, SNS for local dev.
 
@@ -73,7 +72,7 @@ Create symlinks with relative paths (`ln -s ../relative/path target`); absolute 
 - `tilt up` from repo root brings the whole stack up. Hot reload watches `backend/src/`, `frontend/src/`, `impact-assessor/app/`.
 - `compose.yml` + `compose/` define the Docker Compose stack.
 - Journey tests run locally from the Tilt dashboard (`journey-tests` resource, which runs `run-journey-tests.sh`) against the root `compose.yml` stack.
-- `compose.yml` (root, local dev) and `journey-tests/compose.yml` (journey tests, CI) overlap: shared infra services (localstack, redis, mongo, postgres, liquibase, cdp-uploader, defra-id-stub) and app env vars (API keys, Defra ID stub, `IMPACT_ASSESSOR_BASE_URL`). When you change one of these in either file, check whether the other needs the same change.
+- `compose.yml` (root, local dev) and `journey-tests/compose.yml` (journey tests, CI) overlap: shared infra services (localstack, redis, postgres, liquibase, cdp-uploader, defra-id-stub) and app env vars (API keys, Defra ID stub, `IMPACT_ASSESSOR_BASE_URL`). When you change one of these in either file, check whether the other needs the same change.
 - `check-submodules.sh` reports if any submodule is behind its remote `main`.
 - `format.sh` runs formatters for all three code services.
 

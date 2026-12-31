@@ -12,7 +12,7 @@
 #   BROWSER      chromium | firefox | webkit (default: chromium)
 #   TAGS         Cucumber tag expression, e.g. "@smoke" (default: all scenarios)
 #   PARALLEL     number of parallel workers; 1 (or 0) runs sequentially
-#                (default: the suite's cucumber.js setting; Tilt defaults to 5)
+#                (default: the suite's cucumber.js setting; Tilt defaults to 3)
 #   FEATURE      a single .feature filename to run, or "All"/empty for the whole
 #                suite. The Tilt button builds this list from the feature files.
 set -euo pipefail
@@ -48,7 +48,8 @@ fi
 # `paths`. It lives in the suite dir (the base config's relative import needs
 # that) and is removed on exit, keeping the submodule working tree clean.
 override_config=""
-cleanup() { [ -n "$override_config" ] && rm -f "$override_config"; }
+# An `if`, not `&&`: under `set -e` a false test here would make every run exit 1.
+cleanup() { if [ -n "$override_config" ]; then rm -f "$override_config"; fi; }
 trap cleanup EXIT
 
 if [ -n "${FEATURE:-}" ] && [ "$FEATURE" != "All" ] && [ "$FEATURE" != "Run all features" ]; then
