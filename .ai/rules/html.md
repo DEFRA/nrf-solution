@@ -14,9 +14,7 @@ See the [analytics skill](../skills/analytics/SKILL.md) for gate conditions, cus
 
 ### GOV.UK Frontend JS initialisation
 
-GOV.UK Frontend components that require JavaScript (e.g. `NotificationBanner`, `Accordion`, `Tabs`) must have their JS module initialised on every page that renders them. The standard pattern is `initAll()` in the page's script bundle, or targeted `new ComponentName(el).init()` calls.
-
-- A notification banner on a success/confirmation page that is not initialised will not receive `tabindex="-1"` from the JS module, so focus will not move to it after a PRG redirect — keyboard-only and screen-reader users will not know the action succeeded.
+- Initialise the JS of every GOV.UK component that needs it on each page that renders it (`initAll()` or `new Component(el).init()`); an uninitialised notification banner doesn't take focus after a PRG redirect.
 
 ### Page titles, forms and legends
 

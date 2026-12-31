@@ -1,0 +1,760 @@
+{
+  "date": "2026-12-31",
+  "reviews": 40,
+  "totals": {
+    "findings": 117,
+    "severity": {
+      "suggestion": 68,
+      "nit": 28,
+      "blocker": 21
+    },
+    "concern": {
+      "correctness": 33,
+      "readability": 27,
+      "maintainability": 53,
+      "accessibility": 1,
+      "performance": 2,
+      "security": 1
+    },
+    "area": {
+      "tests": 37,
+      "html": 3,
+      "javascript": 42,
+      "docs": 16,
+      "config-infra": 11,
+      "python": 1,
+      "sql-migrations": 7
+    },
+    "preventableBy": {
+      "none": 51,
+      "rule": 51,
+      "lint": 1,
+      "spec": 14
+    },
+    "stage": {
+      "coding": 16,
+      "pr": 101
+    },
+    "ruleNotFollowed": 25,
+    "fromPeople": 25
+  },
+  "patterns": [
+    {
+      "category": "wrong-assumption",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 14,
+      "prs": 10
+    },
+    {
+      "category": "test-fixtures",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "covered",
+      "count": 5,
+      "prs": 4
+    },
+    {
+      "category": "stale-wording",
+      "rule": "index.md > Every change",
+      "ruleStatus": "covered",
+      "count": 4,
+      "prs": 4
+    },
+    {
+      "category": "merge-danger",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 3,
+      "prs": 3
+    },
+    {
+      "category": "missing-tests",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 3,
+      "prs": 2
+    },
+    {
+      "category": "shared-test-state",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "docs-detail",
+      "rule": "javascript.md > Database changes",
+      "ruleStatus": "unclear",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "api-contract-break",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "missing-tests",
+      "rule": "tests.md > Location",
+      "ruleStatus": "covered",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "test-structure",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 2,
+      "prs": 2
+    },
+    {
+      "category": "jsdoc-types",
+      "rule": "javascript.md > Functions",
+      "ruleStatus": "covered",
+      "count": 2,
+      "prs": 1
+    },
+    {
+      "category": "comments",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 2,
+      "prs": 1
+    },
+    {
+      "category": "jsdoc-types",
+      "rule": "javascript.md > JSDoc",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "inconsistency",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "duplication",
+      "rule": "index.md > Every change",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "mocking",
+      "rule": "javascript.md > Config",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-data-shape",
+      "rule": "tests.md > Mocking",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "error-logging",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-helpers",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "duplication",
+      "rule": "javascript.md > Validation",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-titles",
+      "rule": "tests.md > Test readability",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "stale-derived-data",
+      "rule": "javascript.md > Database changes",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "unnecessary-config",
+      "rule": "javascript.md > Server-side code > Config",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "merge-danger",
+      "rule": null,
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "docs-detail",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "comments",
+      "rule": "javascript.md > Comments",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "missing-tests",
+      "rule": "python-fastapi.md > Testing",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "error-logging",
+      "rule": "javascript.md > Logging",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-helpers",
+      "rule": "index.md > Every change",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-helpers",
+      "rule": null,
+      "ruleStatus": "missing",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "api-contract-break",
+      "rule": "index.md > Every change",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "error-logging",
+      "rule": "javascript.md > Logging",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "mocking",
+      "rule": "tests.md > Mocking",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "test-location",
+      "rule": "tests.md > Location",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "unnecessary-config",
+      "rule": "javascript.md > Config",
+      "ruleStatus": "covered",
+      "count": 1,
+      "prs": 1
+    },
+    {
+      "category": "dependency-version",
+      "rule": "index.md > Every change",
+      "ruleStatus": "unclear",
+      "count": 1,
+      "prs": 1
+    }
+  ],
+  "outcomes": {
+    "findings": 117,
+    "withOutcome": 49,
+    "ruleNotFollowed": {
+      "count": 25,
+      "fixed": 16,
+      "disputed": 1,
+      "ignored": 0
+    },
+    "by": {
+      "severity": {
+        "blocker": {
+          "count": 21,
+          "fixed": 14,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "suggestion": {
+          "count": 68,
+          "fixed": 16,
+          "disputed": 7,
+          "ignored": 2
+        },
+        "nit": {
+          "count": 28,
+          "fixed": 9,
+          "disputed": 0,
+          "ignored": 0
+        }
+      },
+      "concern": {
+        "readability": {
+          "count": 27,
+          "fixed": 10,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "maintainability": {
+          "count": 53,
+          "fixed": 18,
+          "disputed": 3,
+          "ignored": 1
+        },
+        "correctness": {
+          "count": 33,
+          "fixed": 10,
+          "disputed": 2,
+          "ignored": 2
+        },
+        "security": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "accessibility": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "performance": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 1,
+          "ignored": 0
+        }
+      },
+      "area": {
+        "javascript": {
+          "count": 42,
+          "fixed": 10,
+          "disputed": 5,
+          "ignored": 2
+        },
+        "html": {
+          "count": 3,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "styling": {
+          "count": 0,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "tests": {
+          "count": 37,
+          "fixed": 23,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "python": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "sql-migrations": {
+          "count": 7,
+          "fixed": 1,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "config-infra": {
+          "count": 11,
+          "fixed": 3,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "docs": {
+          "count": 16,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        }
+      },
+      "preventableBy": {
+        "lint": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "rule": {
+          "count": 51,
+          "fixed": 25,
+          "disputed": 2,
+          "ignored": 1
+        },
+        "spec": {
+          "count": 14,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "none": {
+          "count": 51,
+          "fixed": 13,
+          "disputed": 5,
+          "ignored": 2
+        }
+      },
+      "stage": {
+        "coding": {
+          "count": 16,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "pr": {
+          "count": 101,
+          "fixed": 39,
+          "disputed": 7,
+          "ignored": 3
+        }
+      },
+      "category": {
+        "logic-error": {
+          "count": 3,
+          "fixed": 0,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "shared-test-state": {
+          "count": 3,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "stale-wording": {
+          "count": 7,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "jsdoc-types": {
+          "count": 4,
+          "fixed": 3,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "ui-layout": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "dead-code": {
+          "count": 5,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "naming": {
+          "count": 3,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "inconsistency": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "merge-danger": {
+          "count": 4,
+          "fixed": 3,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "docs-detail": {
+          "count": 7,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "missing-field": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "missing-validation": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "duplication": {
+          "count": 7,
+          "fixed": 2,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "mocking": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "test-data-shape": {
+          "count": 2,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-fixtures": {
+          "count": 6,
+          "fixed": 6,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "error-logging": {
+          "count": 3,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "api-contract-break": {
+          "count": 3,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "file-location": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "missing-tests": {
+          "count": 7,
+          "fixed": 4,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-helpers": {
+          "count": 3,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-structure": {
+          "count": 4,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "unnecessary-config": {
+          "count": 3,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-titles": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "stale-derived-data": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "weak-assertion": {
+          "count": 1,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "external-call-ordering": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "performance": {
+          "count": 1,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "wrong-assumption": {
+          "count": 14,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "schema-design": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "comments": {
+          "count": 4,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "dependency-version": {
+          "count": 7,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "formatting": {
+          "count": 2,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "test-location": {
+          "count": 1,
+          "fixed": 0,
+          "disputed": 0,
+          "ignored": 0
+        }
+      },
+      "ruleStatus": {
+        "covered": {
+          "count": 26,
+          "fixed": 15,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "unclear": {
+          "count": 9,
+          "fixed": 4,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "missing": {
+          "count": 32,
+          "fixed": 7,
+          "disputed": 0,
+          "ignored": 1
+        },
+        "one-off": {
+          "count": 50,
+          "fixed": 13,
+          "disputed": 5,
+          "ignored": 2
+        }
+      },
+      "ruleFile": {
+        "none": {
+          "count": 83,
+          "fixed": 21,
+          "disputed": 5,
+          "ignored": 3
+        },
+        "javascript.md": {
+          "count": 13,
+          "fixed": 6,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "index.md": {
+          "count": 8,
+          "fixed": 2,
+          "disputed": 0,
+          "ignored": 0
+        },
+        "tests.md": {
+          "count": 12,
+          "fixed": 9,
+          "disputed": 1,
+          "ignored": 0
+        },
+        "python-fastapi.md": {
+          "count": 1,
+          "fixed": 1,
+          "disputed": 0,
+          "ignored": 0
+        }
+      }
+    }
+  },
+  "targets": {
+    "rules": [
+      "index.md > Every change",
+      "javascript.md > Functions",
+      "javascript.md > Comments",
+      "javascript.md > Config",
+      "javascript.md > Logging",
+      "javascript.md > Services",
+      "javascript.md > Database changes",
+      "javascript.md > Security",
+      "javascript.md > SQL injection (`pg`)",
+      "javascript.md > Validation",
+      "javascript.md > HTTP status codes",
+      "javascript.md > Frontend POST–Redirect–GET (PRG) pattern",
+      "javascript.md > Keep routes.js skinny",
+      "javascript.md > Responses",
+      "javascript.md > Error handling",
+      "tests.md > Types of test",
+      "tests.md > Location",
+      "tests.md > Mocking",
+      "tests.md > Shared state",
+      "tests.md > Test readability",
+      "tests.md > Concurrency",
+      "tests.md > Test performance",
+      "html.md > GOV.UK Frontend JS initialisation",
+      "python-fastapi.md > Code Style",
+      "python-fastapi.md > Performance",
+      "python-fastapi.md > Testing",
+      "python-fastapi.md > Database & SQL Safety",
+      "geospatial.md > Performance",
+      "geospatial.md > Security",
+      "geospatial.md > GeoAlchemy and PostGIS"
+    ],
+    "categories": [
+      "mocking",
+      "jsdoc-types",
+      "test-fixtures",
+      "missing-tests",
+      "test-specific-config"
+    ]
+  }
+}

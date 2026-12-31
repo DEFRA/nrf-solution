@@ -74,40 +74,10 @@ Create symlinks with relative paths (`ln -s ../relative/path target`); absolute 
 - Journey tests run locally from the Tilt dashboard (`journey-tests` resource, which runs `run-journey-tests.sh`) against the root `compose.yml` stack.
 - `compose.yml` (root, local dev) and `journey-tests/compose.yml` (journey tests, CI) overlap: shared infra services (localstack, redis, postgres, liquibase, cdp-uploader, defra-id-stub) and app env vars (API keys, Defra ID stub, `IMPACT_ASSESSOR_BASE_URL`). When you change one of these in either file, check whether the other needs the same change.
 - `check-submodules.sh` reports if any submodule is behind its remote `main`.
-- `format.sh` runs formatters for all three code services.
+- `format.sh` runs formatters for `frontend`, `backend` and `impact-assessor` (not `admin-frontend`).
 
-## Frontend architecture (`frontend/`)
+## Code layout
 
-Entry point: `src/index.js` → `src/server/server.js` creates the Hapi server. Routes are registered via `src/server/router.js`. Each route is a Hapi plugin in its own directory under `src/server/`.
-
-**Configuration:** `convict` (`src/config/config.js`) with environment variable overrides. Access via `config.get('key.path')`.
-
-### Views (Nunjucks)
-
-- **Layout:** `src/server/common/templates/layouts/page.njk` extends `govuk/template.njk`
-- **Page templates:** Located alongside their route module (e.g. `src/server/home/index.njk`), extend `layouts/page.njk`
-- **Custom components:** `src/server/common/components/{name}/` with `macro.njk`, `template.njk`, and optional SCSS
-- **Nunjucks path resolution:** Views are resolved relative to `src/server/` — so `h.view('home/index')` maps to `src/server/home/index.njk`
-- **Filters/globals:** `src/config/nunjucks/filters/` and `src/config/nunjucks/globals/`
-
-### Client-side assets
-
-- **JS:** `src/client/javascripts/application.js` — bundled by Webpack
-- **SCSS:** `src/client/stylesheets/application.scss` — imports GOV.UK Frontend styles
-- **Built output:** `.public/` (gitignored)
-
-## Backend architecture (`backend/`)
-
-Entry point: `src/index.js` → `src/common/helpers/start-server.js` → `src/server.js` (`createServer()`).
-
-**Configuration:** `convict` (`src/config.js`) with environment-based values and strict validation.
-
-**Routes:** Defined in `src/routes/`, registered via `src/plugins/router.js`. Each file exports an array of route configs.
-
-**Proxy:** All outbound HTTP uses a forward proxy. `src/common/helpers/proxy/setup-proxy.js` configures a global `undici` ProxyAgent so `fetch()` is automatically proxy-aware.
-
-**Testing:** Vitest (`vitest.config.js`). Set mock return values in `beforeEach`.
-
-**Error handling:** Use `@hapi/boom` for HTTP errors (`Boom.notFound()`, etc.).
-
-**Module system:** ES modules (`"type": "module"`). All imports use `.js` extensions.
+- Frontend: each route is a Hapi plugin in its own folder under `src/server/`, registered in `src/server/router.js`. Views resolve relative to `src/server/` (`h.view('about/index')` → `src/server/about/index.njk`) and extend `layouts/page.njk`; components are in `src/server/common/components/`. Client JS and SCSS live in `src/client/`, built by Webpack to `.public/`.
+- Backend: routes in `src/routes/`, registered in `src/plugins/router.js`; `fetch` is proxy-aware through the global undici agent set in `src/common/helpers/proxy/setup-proxy.js`.
+- Both read config through `convict` (`config.get('key.path')`).

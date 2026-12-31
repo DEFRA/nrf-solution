@@ -6,14 +6,14 @@ Re-check every changed file against this list before committing. Each line is a 
 
 - [ ] No function over ~20 lines without a named helper; controllers only orchestrate. (Functions)
 - [ ] Two or more params → one object param, including a new function with just two (`fn(request, quote)` → `fn({ request, quote })`); update every caller and test. (Functions)
-- [ ] JSDoc on every function taking a structured param, describing what callers really pass, including test helpers and one-line arrow functions. (Functions)
+- [ ] JSDoc on every function taking a structured param, describing what callers really pass, including test helpers and one-line arrow functions; a shape used twice or with 3+ properties is a `@typedef`. (Functions)
 - [ ] Every returned property is typed as optional when its source is optional, or the function guarantees it. (Functions)
 - [ ] Functional patterns, not classes, unless there's a strong reason. (Functional / classes)
 - [ ] No comment that restates the code. (Comments)
 - [ ] Every detail needed to diagnose, such as an id or type, is in the log message, never personal data; the context holds only ECS fields (`event.action`), because CDP drops any other. (Logging)
 - [ ] Prod-only behaviour branches on `config.get('cdpEnvironment')`, never `NODE_ENV`. (Config)
 - [ ] Outbound HTTP only through a service module, with the tracing header and a config base URL. (Services)
-- [ ] A migration updates the DB diagram, and every list of the table's columns (inserts, selects, mappers, comparators, schemas, OpenAPI, fixtures). (Database changes)
+- [ ] A migration regenerates the DB diagram, and updates every list of the table's columns (inserts, selects, mappers, comparators, schemas, OpenAPI, triggers, fixtures). (Database changes)
 - [ ] An update that replaces a column also clears the stored values worked out from it, or writes their recomputed values, in the same `UPDATE`. (Database changes)
 - [ ] SQL values are `$n` parameters, never interpolated. (SQL injection)
 - [ ] Every payload, upstream response and session read has a Joi schema limited to its column, free text uses `sanitizedText`, and chains, limits and allowlists `nrf-library` already has are imported. (Validation)
@@ -26,16 +26,16 @@ Re-check every changed file against this list before committing. Each line is a 
 
 ## Functions
 
-- Use short, single-purpose functions. Any over 75 lines will be failed by SonarQube, but aim to make them shorter. When a handler or function grows beyond ~20 lines, look for a named helper to extract — especially for logic that can be tested independently (rate limiting, cache reads, transformations). Keep controllers thin: they should orchestrate calls to helpers, not contain the logic themselves.
+- Keep functions short and single-purpose: past ~20 lines, extract a named helper, especially for logic that can be tested alone; controllers only orchestrate (Sonar fails 75).
 - If there are multiple function params, use an object param instead
-- JSDoc every function that takes a structured param (all params, private and test helpers too), typed as callers really pass it (`import('@hapi/hapi').Request`); reuse or add a `@typedef` in the repo rather than repeat an inline shape (`Db` in the backend).
+- JSDoc every function that takes a structured param, test helpers too, typed as callers really pass it (`import('@hapi/hapi').Request`); a shape used twice or with 3+ properties is a `@typedef` (lint).
 - Keep JSDoc directly above its function.
 - `@returns` covers every path: a property from an optional source is optional or guaranteed.
 - Name every function (a `const` arrow counts; short inline callbacks are fine) and prefer named exports; a page-level default export is still a named function.
 
 ## Comments
 
-- Comment only the why that the code and names can't show (a constraint, workaround or ordering), in a line or so, matching the surrounding code's comment density. Don't restate the code or what the change does, or repeat a comment another file holds; no file paths or Jira keys (lint), which rot.
+- Comment only the why that the code and names can't show (a constraint, workaround or ordering), in a line or so, matching the surrounding code's comment density. Don't restate the code or what the change does; no file paths or Jira keys (lint), which rot.
 
 ## Functional / classes
 
@@ -54,9 +54,9 @@ Re-check every changed file against this list before committing. Each line is a 
 
 ### Config
 
-- Config is for values that differ between environments (read with `config.get`); a value that's the same everywhere is a constant. Don't add a setting, env var or `isTest` default only for tests: a test changes config with `config.set` and restores it, and test plans use the cookies and routes a user would. Test-only settings ship to production and fork its behaviour.
+- Config is for values that differ between environments (read with `config.get`); a value that's the same everywhere, as most timeouts, cache lifetimes and limits are, is a constant. Don't add a setting, env var or `isTest` default only for tests: test-only settings ship to production and fork its behaviour.
 - Non-secret env vars go in `compose.yml`; secrets in `compose.override.yml` locally (name only in `compose.override.template.yml`) and the CDP portal when deployed. List a new `env:` key wherever its siblings are listed (compose files, README config table) and note its deployment wiring in the PR.
-- To make behaviour differ between deployed environments (eg only in prod), branch on `config.get('cdpEnvironment')` (`local`, `dev`, `test`, `perf-test`, `ext-test`, `prod`, …), never on `NODE_ENV`. Every CDP environment runs with `NODE_ENV=production`, so `NODE_ENV` cannot tell prod from test. For an example in code, see `isProd` in admin-frontend `src/server/routes/quote/get-quote.js`; for a config value that must be set in prod only, see the `naturalEnglandOperationsEmailAddress` format check in backend `src/config.js`
+- To make behaviour differ between deployed environments, branch on `config.get('cdpEnvironment')`, never `NODE_ENV`, which is `production` in every CDP environment.
 - Read config inside functions, not at module scope (lint), because a module-level read is frozen at first import and a test can't change it.
 
 ### Logging
@@ -64,17 +64,18 @@ Re-check every changed file against this list before committing. Each line is a 
 - `logger.error(error, message)`; `logger.info({ event: { action } }, message)` (and `warn`): the error instance or ECS context first, as lint enforces.
 - CDP drops log fields outside its [ECS schema](https://github.com/DEFRA/cdp-documentation/blob/main/how-to/logging.md), so put what's needed to diagnose (ids, types, filenames) in the message and use ECS fields such as `event.action` only to filter. Never log personal data (emails, names, addresses), even partly masked.
 - Prefer `createLogger` in a module over passing `request.logger` in.
+- Log an error once, where it's handled: the error page handler already logs every 5xx that reaches it. An expected refusal from another service that the caller handles isn't an `error`.
 
 ### Services
 
 - Code that talks to an external system lives in a service module (`src/services/` backend, `src/server/common/services/` frontend); pure helpers go in `common/helpers/`.
-- Outbound HTTP goes only through a service module wrapping Wreck, modelled on frontend `nrf-backend.js`: tracing header, base URL from its own config var; on failure `logger.error(error, message)` and rethrow, or `Boom.internal(message, error)` when the user must see a set error page. `fetch` only to stream a raw `Response` back.
+- Outbound HTTP goes only through a service module wrapping Wreck: tracing header, base URL from its own config var. On failure, throw with the upstream status and the reason from its body in the message (`Boom.internal(message, error)` when the user must see a set error page). `fetch` only to stream a raw `Response` back.
 - Consider a retry for calls that don't block the user.
 
 ### Database changes
 
-- A Liquibase changeset that adds, drops or alters a column or table must update the database diagram (`backend/docs/quote-database-diagram.md`) in the same PR: the ERD, its nullability annotations (`NOT NULL` columns carry no "nullable" note) and the Notes section. Run the `generate-db-diagram` skill or edit by hand, then re-read the diagram's prose for statements the migration has made untrue
-- After adding or changing a column, grep for the name of a sibling column and update every place that enumerates the table's columns: insert and select lists, row mappers, change-detection comparators (e.g. `hasEdpChanged`), validation schemas, OpenAPI blocks and fixtures. A column that is stored but not compared or returned is a finding unless the omission is deliberate and commented
+- A changeset that changes a table regenerates `backend/docs/quote-database-diagram.md` with the `generate-db-diagram` skill in the same PR, then fixes prose in it the migration made untrue.
+- After adding or changing a column, grep a sibling column's name and update every list of the table's columns: inserts, selects, row mappers, comparators (`hasEdpChanged`), schemas, OpenAPI blocks, triggers and fixtures. A column stored but not compared or returned needs a comment saying why.
 - When an update replaces a column that other stored values were worked out from (e.g. `quotes.boundary_geodata`, from which `quotes.lpas` is looked up), clear those values in the same `UPDATE`, or recompute them first and write them in that `UPDATE`, and test it with a row that already holds the old derived value
 
 ### Security
@@ -83,38 +84,32 @@ Re-check every changed file against this list before committing. Each line is a 
 - Nunjucks `autoescape: true` HTML-encodes output but does NOT prevent JS injection inside `<script>` blocks — any `{{ variable }}` rendered inside a JS string literal must either be validated against a strict allowlist (e.g. `/^GTM-[A-Z0-9]+$/`) or use the `| dump` filter to JSON-encode it safely
 - Don't let an endpoint tell a caller whether a record exists unless they've proved they own it. For example, a redeem endpoint that answers `not_found` for an unknown reference but `invalid` for a real reference with a wrong token lets anyone probe which references exist. Return the same response for both cases unless the caller needs the distinction, and if so say why in the route's OpenAPI description.
 - A page that shows a person's name, address or organisation must require sign-in (`rules: { requireAuth: true }`) or a single-use token. A quote reference (`NRL-123456`) is sequential and guessable, so it does not protect personal data.
-- Never put PII or sensitive identifiers (Defra ID `sub` claims, emails, names) in URL paths or query strings — they are recorded in access logs, proxy logs, google analytics and browser history. Pass them in the request body or headers instead. If a value must appear in a URL, document and justify that decision in the route's OpenAPI description.
+- Never put PII or Defra ID `sub` claims in a URL path or query string, where access logs, analytics and history keep them; send them in the body or a header.
 
 #### SQL injection (`pg`)
 
 - Pass **values** as parameters, never interpolate them into the SQL string. Use placeholders (`$1`, `$2`, …) with the values array as the second arg to `db.query`: `db.query('... WHERE reference = $1', [reference])`. Never build queries with template literals or `+` containing a value (`` `... WHERE reference = '${reference}'` ``).
-- SQL identifiers (table/column names) can't be parameterized. Avoid interpolating them at all; if a query genuinely needs a dynamic identifier, the value must come from a hard-coded allowlist (a constant map/array in the code), never from request input.
-- Interpolating a **static constant** SQL fragment (e.g. `` `${QUOTE_SELECT_SQL} WHERE q.reference = $1` `` where `QUOTE_SELECT_SQL` is a module constant) is fine — the rule is about dynamic/request-derived data, not constants.
-- Single-use or claim-once operations (redeeming a token, claiming a job) must be one atomic `UPDATE ... WHERE <state column> IS NULL ... RETURNING`, never a read followed by a write. Guard on a state column, not on a clock comparison: `now()` is the transaction start time, so a concurrent `UPDATE` that was blocked on the row lock re-evaluates `expires_at > now()` against its own earlier timestamp and can succeed a second time. Record the claim in its own column (e.g. `redeemed_at`) rather than overwriting `expires_at`, so "used" stays distinguishable from "expired".
+- Identifiers can't be parameterised: interpolate only a module constant or a value from a hard-coded allowlist, never request input.
+- A single-use or claim-once operation is one atomic `UPDATE … WHERE <state column> IS NULL … RETURNING` that records the claim in its own column (`redeemed_at`): never a read then a write, and never a clock comparison, which a blocked concurrent `UPDATE` re-checks against its own earlier `now()`.
 
 ### Validation
 
 - Validate every request payload, upstream response and session read with Joi, as tightly as the data allows. Every POST has `options.validate.payload` (`joi.object({})` for a Continue-only form). A branch on another service's response checks for the success value, so a missing or unexpected one fails closed.
 - Free text a user types that is stored or passed on uses `sanitizedText(max)` from `nrf-library` (`.min(1)` if required), so markup isn't saved; Nunjucks escaping protects only the page.
 - A persisted field is limited to its column, so bad input fails as a 400, not a 500 at the insert: `VARCHAR(n)` → `.max(n)`, `INT` → `.max(2147483647)`, `DATE` → a real calendar date, PostGIS geometry → an allowlisted `type` and `coordinates`, `NUMERIC(p, s)` → matching precision and range; JSONB strings too.
-- Before writing a Joi chain, limit, pattern or allowlist, grep `node_modules/@defra/nrf-library/src` and the repo's validation folders and import what's there, bumping the library when its newest tag has it. What a sender and an endpoint must agree on is exported from `nrf-library`: fragments and constants, not just the whole schema.
+- Before writing a Joi chain, limit, pattern or allowlist, grep `node_modules/@defra/nrf-library/src` and the repo's validation folders and import what's there, bumping the library when its newest tag has it.
 
 ### HTTP status codes
 
-- In source code, always use `statusCodes.<name>` rather than literal numbers — this applies to all HTTP status codes, including 4xx and 5xx (e.g. `statusCodes.tooManyRequests` not `429`, `statusCodes.notFound` not `404`)
+- Use `statusCodes.<name>` in source, never a literal number (`statusCodes.tooManyRequests`, not `429`).
 - Import `statusCodes` from the repo's `common/constants/status-codes.js`, which re-exports `nrf-library`'s; add a missing code to the library.
 
 ## Hapi route & controller conventions
 
 ### Frontend POST–Redirect–GET (PRG) pattern
 
-Frontend form POST handlers must follow PRG:
-
-- On validation failure: save errors and submitted values to the session flash, then `h.redirect(request.path).code(statusCodes.redirectAfterPost).takeover()` — never re-render the view directly from a `failAction`
-- On success: save data to session then `h.redirect(nextPage).code(statusCodes.redirectAfterPost)`
-- **Every** redirect returned from a POST handler needs `.code(statusCodes.redirectAfterPost)` — including early-return guards and fallback branches (e.g. missing-session redirects), not just the main success path. A bare `h.redirect()` from a POST defaults to 302
-
-This ensures browser back/refresh doesn't re-submit the form.
+- A failed validation saves errors and values to the session flash and redirects back with `.takeover()`, never re-rendering from `failAction`.
+- Every redirect from a POST, including guards and fallbacks, has `.code(statusCodes.redirectAfterPost)`, so back and refresh don't resubmit.
 
 ### Route paths
 
@@ -126,9 +121,7 @@ This ensures browser back/refresh doesn't re-submit the form.
 
 A page's `routes.js` only wires things together: imports, the OpenAPI block, and the route array. It must not contain handler bodies, lookups, session logic or other helpers.
 
-- The **handler** lives in `controller-post.js` (or `controller-get.js`) in the same folder, exported as an object holding only the method-shorthand `handler`: `export const quoteSubmitController = { async handler(request, h) { ... } }`.
-- The route **options** (`validate`, `failAction`, `pre`, payload config) stay in `routes.js`, and the controller is spread in after them: `{ method: 'POST', path: routePath, options: { validate: { payload: formValidation(), failAction: redirectToFormWithValidationErrors } }, ...enterEmailPostController }`. See `quote/check-your-answers/routes.js` and `controller-post.js`.
-- If a handler is just a `createPostController(...)` or `requestToUseController(...)` call with a few options, that call may stay inline.
+- Handlers live in `controller-get.js`/`controller-post.js` as `{ async handler(request, h) {} }`, spread into the route after its `options`; a lone `createPostController(...)` call may stay inline.
 
 ### Requiring sign-in
 
@@ -142,13 +135,9 @@ A page's `routes.js` only wires things together: imports, the OpenAPI block, and
 
 - A handler that renders an error view (e.g. an authentication failure page) must set a 4xx/5xx status with `.code(statusCodes.<name>)` — `h.view()` alone returns 200, which tells browsers, monitoring and analytics that the request succeeded.
 
-### Handler method style
-
-- Write a controller's `handler` in method shorthand (`async handler(request, h) {}`), not as an arrow property.
-
 ### Responses
 
-Always return `h.response(payload)` rather than returning a raw object — Hapi will not set status codes or headers on a raw return value. Return `Boom.*()` errors directly (they do not need to be wrapped in `h.response()`).
+- Return `h.response(payload)` rather than a raw object, so a status or header can be set; return `Boom.*()` directly.
 
 ## Quote helpers (`src/server/quote/helpers/`)
 
@@ -170,4 +159,4 @@ If possible, avoid applying style attributes directly to an element using javasc
 
 ### Error handling
 
-- Never silently swallow a caught error (e.g. an empty `catch {}` block or `.catch(() => null)`) — always call `logger.error(error, message)` (the browser logger, imported from the client-side `logger` module) so failures are visible instead of disappearing. This applies even when the UI has a sensible fallback for the failure — the fallback and the log are not mutually exclusive.
+- Never swallow a caught error, even with a UI fallback: log it with the browser `logger.error(error, message)`.

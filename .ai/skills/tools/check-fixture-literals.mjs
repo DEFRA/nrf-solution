@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Lists what the changed test lines repeat that should be shared: a string
-// literal a fixture under src/test-utils/fixtures/ already holds, one another
-// test file also types, one typed 3 or more times in the same file, and a
-// helper or vi.mock factory another test file already has.
+// Lists what the changed test lines repeat that should be shared: a string, a
+// template literal's text or a number (3+ digits or a decimal) a fixture
+// under src/test-utils/fixtures/ already holds, one another test file also
+// types, one typed 3 or more times in the same file, and a helper or vi.mock
+// factory another test file already has. Also lists changed source modules
+// with no <name>.test.js beside them.
 //
 // Usage: node .ai/skills/tools/check-fixture-literals.mjs <repo-dir> [--all-lines] [test files...]
 // With no files, checks the test files changed against origin/main, including
@@ -33,9 +35,11 @@ const mockPattern =
 // when Prettier puts it on the line after the call. An it.each table's title
 // follows its rows: ...])('returns 400 when %s'. Not regex.test('value').
 const titlePattern =
-  /((?:(?<!\.)\b(?:it|test|describe)(?:\.\w+)*|\])\)?\(\s*)(['"])(?:(?!\2)[^\\\n]|\\.)*\2/g
-// Quotes inside a template literal ('${heading}') aren't string literals.
+  /((?:(?<!\.)\b(?:it|test|describe)(?:\.\w+)*|\])\)?\(\s*)(['"`])(?:(?!\2)[^\\\n]|\\.)*\2/g
 const templatePattern = /`(?:[^`\\]|\\.)*`/g
+const templateExpressionPattern = /\$\{[^}]*\}/g
+// A number in code, not part of a name or a longer number.
+const numberPattern = /(?<![\w.$])(\d+\.\d+|\d{3,})(?![\w.])/g
 /** How many other files to name before saying how many more. */
 const FILES_NAMED = 3
 /** A literal this many times in one file should be a const or a fixture. */
@@ -44,8 +48,22 @@ const REPEATS_IN_FILE = 3
 // Plain lowercase words ('yes', 'employee', 'draw') are option values used
 // everywhere, not fixture data, and paths ('/quote/email') are routes a test
 // asserts as written, so neither is reported.
-const isReportable = (value) =>
+const isReportableText = (value) =>
   value.length >= 3 && !/^[a-z]+$/.test(value) && !value.startsWith('/')
+
+// A whole number from 100 to 599 is an HTTP status, which tests assert as a
+// literal.
+const isReportableNumber = (value) =>
+  value.includes('.') || !/^[1-5]\d\d$/.test(value)
+
+/**
+ * @param {string} literal - A literal as found: quoted text, or a number
+ * @returns {boolean} Whether it's data a test should share rather than retype
+ */
+const isReportable = (literal) =>
+  literal.startsWith("'")
+    ? isReportableText(literal.slice(1, -1))
+    : isReportableNumber(literal)
 
 const listFiles = (dir) =>
   readdirSync(dir).flatMap((name) => {
@@ -73,7 +91,7 @@ const git = (...args) =>
     .split('\n')
     .filter(Boolean)
 
-const changedTestFiles = () =>
+const changedFiles = () =>
   [
     ...new Set([
       ...git('diff', '--name-only', 'origin/main...HEAD'),
@@ -82,32 +100,102 @@ const changedTestFiles = () =>
     ])
   ]
     .map((file) => join(repoDir, file))
-    .filter((file) => isTestFile(file) && existsSync(file))
+    .filter((file) => existsSync(file))
+
+const changedTestFiles = () => changedFiles().filter(isTestFile)
+
+/**
+ * @param {string} file - An index.js
+ * @returns {boolean} Whether it only imports and re-exports, with no logic of its own
+ */
+const isReExport = (file) =>
+  readFileSync(file, 'utf8')
+    .replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    .replaceAll(
+      /\b(?:import|export)\b[^;'"]*?\bfrom\s*(['"])[^'"]+\1;?|\bimport\s*(['"])[^'"]+\2;?|\bexport\s*\{[^}]*\};?/g,
+      ''
+    )
+    .trim() === ''
+
+/**
+ * A module with logic needs its own test file: route-path.js and routes.js
+ * only wire things together, and test-utils is test code.
+ * @param {string} file - A changed file
+ * @returns {boolean} Whether it's a source module that needs a <name>.test.js beside it
+ */
+const needsTestFile = (file) => {
+  const path = relative(repoDir, file)
+  const name = path.split('/').pop()
+  return (
+    path.startsWith('src/') &&
+    path.endsWith('.js') &&
+    !isTestCode(file) &&
+    !['route-path.js', 'routes.js'].includes(name) &&
+    !(name === 'index.js' && isReExport(file))
+  )
+}
+
+/**
+ * @returns {string[]} Each changed source module with no test file beside it
+ */
+const missingTestFindings = () =>
+  changedFiles()
+    .filter(needsTestFile)
+    .filter((file) => !existsSync(file.replace(/\.js$/, '.test.js')))
+    .map((file) => `${relative(repoDir, file)}: no test file beside it`)
+
+/**
+ * Quotes inside a template literal ('${heading}') aren't string literals, so
+ * each run of its own text becomes one single-quoted literal instead.
+ * @param {string} template - A template literal, backticks included
+ * @returns {string} Its text between expressions as quoted literals, with the same line breaks
+ */
+const templateTextAsLiterals = (template) =>
+  template
+    .slice(1, -1)
+    .replace(
+      templateExpressionPattern,
+      (expression) => `\0${expression.replace(/[^\n]/g, '')}`
+    )
+    .split('\n')
+    .map((line) =>
+      line
+        .split('\0')
+        .map((text) => text.replaceAll(/['"\\]/g, '').trim())
+        .filter(Boolean)
+        .map((text) => `'${text}'`)
+        .join(' ')
+    )
+    .join('\n')
 
 /**
  * @param {string} text - Code
- * @returns {string} The code without test titles or template literals' contents, keeping its line breaks so line numbers still match
+ * @returns {string} The code without test titles, and with template literals' text as quoted literals, keeping its line breaks so line numbers still match
  */
 const withoutTitlesOrTemplates = (text) =>
   text
-    .replace(templatePattern, (template) => template.replace(/[^\n`]/g, ''))
     .replace(titlePattern, '$1')
+    .replace(templatePattern, templateTextAsLiterals)
 
 /**
  * @param {string} file - A file
- * @returns {string[]} Its lines, without test titles or template literals' contents
+ * @returns {string[]} Its lines, without test titles, and with template literals' text as quoted literals
  */
 const linesOf = (file) =>
   withoutTitlesOrTemplates(readFileSync(file, 'utf8')).split('\n')
 
 /**
  * @param {string} line - A line of code, without titles or templates
- * @returns {string[]} The string literals in it
+ * @returns {string[]} The literals in it: text single-quoted, numbers as written
  */
-const literalsIn = (line) =>
-  [...line.matchAll(literalPattern)].map(
-    ([, single, double]) => single ?? double
+const literalsIn = (line) => [
+  ...[...line.matchAll(literalPattern)].map(
+    ([, single, double]) => `'${single ?? double}'`
+  ),
+  ...[...line.replace(literalPattern, "''").matchAll(numberPattern)].map(
+    ([number]) => number
   )
+]
 
 /**
  * @param {string} line - A line of code
@@ -305,16 +393,16 @@ const { literalFiles, functionFiles, mockFiles } =
  */
 const literalFindings = ({ value, path, counts, where }) => {
   if (fixtureLiterals.has(value)) {
-    return [`${where}: '${value}' is held by ${fixtureLiterals.get(value)}`]
+    return [`${where}: ${value} is held by ${fixtureLiterals.get(value)}`]
   }
   if (!isReportable(value) || sourceLiterals.has(value)) return []
   const others = othersThan({ files: literalFiles.get(value), path })
   if (others.length) {
-    return [`${where}: '${value}' is also typed in ${named(others)}`]
+    return [`${where}: ${value} is also typed in ${named(others)}`]
   }
   if (counts.get(value) >= REPEATS_IN_FILE) {
     return [
-      `${where}: '${value}' is typed ${counts.get(value)} times in this file`
+      `${where}: ${value} is typed ${counts.get(value)} times in this file`
     ]
   }
   return []
@@ -342,10 +430,6 @@ const sharedCodeFindings = ({ lines, index, file, path, where }) => {
 }
 
 /**
- * @param {string} file - A test file to check
- * @returns {string[]} What its changed lines repeat
- */
-/**
  * @param {string[]} lines - A file's lines
  * @returns {Map<string, number>} How many times each literal is typed in it, leaving out imports and mocked modules
  */
@@ -359,6 +443,10 @@ const countLiterals = (lines) => {
   return counts
 }
 
+/**
+ * @param {string} file - A test file to check
+ * @returns {string[]} What its changed lines repeat
+ */
 const findingsIn = (file) => {
   const path = relative(repoDir, file)
   const checkedLines = changedLineNumbers(file)
@@ -386,10 +474,15 @@ const findingsIn = (file) => {
 const testFiles = givenFiles.length
   ? givenFiles.map((file) => join(repoDir, file))
   : changedTestFiles()
-const findings = testFiles.flatMap(findingsIn)
+const findings = [
+  ...testFiles.flatMap(findingsIn),
+  ...(givenFiles.length ? [] : missingTestFindings())
+]
 
 if (findings.length) {
   console.log(findings.join('\n'))
   process.exit(1)
 }
-console.log(`Nothing repeated in ${testFiles.length} test file(s).`)
+console.log(
+  `Nothing repeated in ${testFiles.length} test file(s), and no changed module lacks a test file.`
+)
