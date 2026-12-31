@@ -9,7 +9,7 @@ Guidance for AI coding agents working in this meta-repo. Keep this file **distil
 - Before committing, run `npm run format`, `npm run lint` and `node .ai/skills/tools/check-fixture-literals.mjs <repo-dir>` in the repo you changed.
 - After changing anything under `.ai/skills/`, run `node .ai/skills/tools/check-skill-links.mjs`.
 - Before reporting code work as done, run the `review-nrf-code` skill on the repo and branch. It runs in a fresh context and reviews every file changed on the branch, committed or not. Always pass on to the user any question, or list of findings left for them, in its report, even if it found nothing to fix.
-- Run each repo's full test suite once per batch of work, as it's slow. While coding, run only the test files your change affects. Then run `review-nrf-code` and fix what it finds before the first commit, whose hook runs the full suite in `frontend`, `backend` and `admin-frontend`; in other repos, run it yourself then.
+- Run each repo's full test suite once per batch of work, as it's slow. While coding, run only the test files your change affects. Then run `review-nrf-code` and fix what it finds before the first commit, whose hook runs the suite. Run it yourself only where the hook doesn't (check the repo's `.husky/pre-commit` or `.pre-commit-config.yaml`).
 - After pushing, don't wait for CI unless asked: hand back, saying which checks are still running.
 - Load any skill whose trigger matches the area you're reading, reviewing or changing.
 - Run `nvm use` before any npm/node commands (Node >=24). There is no `.nvmrc` at the meta-repo root — each npm submodule has its own, so run it inside the submodule you are working in.
