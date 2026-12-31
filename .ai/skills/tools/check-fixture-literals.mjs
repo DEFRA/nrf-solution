@@ -4,7 +4,8 @@
 // under src/test-utils/fixtures/ already holds, one another test file also
 // types, one typed 3 or more times in the same file, and a helper or vi.mock
 // factory another test file already has. Also lists changed source modules
-// with no <name>.test.js beside them.
+// that declare a function and have no <name>.test.js beside them. It skips
+// whole numbers under 100, and from 100 to 599 as HTTP statuses.
 //
 // Usage: node .ai/skills/tools/check-fixture-literals.mjs <repo-dir> [--all-lines] [test files...]
 // With no files, checks the test files changed against origin/main, including
@@ -38,8 +39,10 @@ const titlePattern =
   /((?:(?<!\.)\b(?:it|test|describe)(?:\.\w+)*|\])\)?\(\s*)(['"`])(?:(?!\2)[^\\\n]|\\.)*\2/g
 const templatePattern = /`(?:[^`\\]|\\.)*`/g
 const templateExpressionPattern = /\$\{[^}]*\}/g
-// A number in code, not part of a name or a longer number.
-const numberPattern = /(?<![\w.$])(\d+\.\d+|\d{3,})(?![\w.])/g
+// A number in code, not part of a name or a longer number. Digits may be
+// separated by _ (60_000), which literalsIn strips before comparing.
+const numberPattern =
+  /(?<![\w.$])(\d(?:_?\d)*\.\d(?:_?\d)*|\d(?:_?\d){2,})(?![\w.])/g
 /** How many other files to name before saying how many more. */
 const FILES_NAMED = 3
 /** A literal this many times in one file should be a const or a fixture. */
@@ -105,21 +108,18 @@ const changedFiles = () =>
 const changedTestFiles = () => changedFiles().filter(isTestFile)
 
 /**
- * @param {string} file - An index.js
- * @returns {boolean} Whether it only imports and re-exports, with no logic of its own
+ * @param {string} file - A source file
+ * @returns {boolean} Whether it declares a function, so holds logic rather than only typedefs, constants or re-exports
  */
-const isReExport = (file) =>
-  readFileSync(file, 'utf8')
-    .replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
-    .replaceAll(
-      /\b(?:import|export)\b[^;'"]*?\bfrom\s*(['"])[^'"]+\1;?|\bimport\s*(['"])[^'"]+\2;?|\bexport\s*\{[^}]*\};?/g,
-      ''
-    )
-    .trim() === ''
+const declaresFunction = (file) =>
+  /\bfunction\b|=>/.test(
+    readFileSync(file, 'utf8').replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+  )
 
 /**
  * A module with logic needs its own test file: route-path.js and routes.js
- * only wire things together, and test-utils is test code.
+ * only wire things together, a file that declares no function has no logic,
+ * and test-utils is test code.
  * @param {string} file - A changed file
  * @returns {boolean} Whether it's a source module that needs a <name>.test.js beside it
  */
@@ -131,7 +131,7 @@ const needsTestFile = (file) => {
     path.endsWith('.js') &&
     !isTestCode(file) &&
     !['route-path.js', 'routes.js'].includes(name) &&
-    !(name === 'index.js' && isReExport(file))
+    declaresFunction(file)
   )
 }
 
@@ -193,7 +193,7 @@ const literalsIn = (line) => [
     ([, single, double]) => `'${single ?? double}'`
   ),
   ...[...line.replace(literalPattern, "''").matchAll(numberPattern)].map(
-    ([number]) => number
+    ([number]) => number.replaceAll('_', '')
   )
 ]
 

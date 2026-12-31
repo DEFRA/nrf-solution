@@ -58,7 +58,7 @@ Re-check every changed test file against this list before committing. Each line 
 ## Test readability
 
 - Titles are plain English that say what the assertions check, including `it.each` titles once the row values are filled in; re-read them when what's asserted changes.
-- Fixtures go in `src/test-utils/fixtures/`, and helpers, shared setup and `vi.mock` factories in `src/test-utils/`, so test files hold only setup and assertions and data contracts stay in one place without types. A one-line closure over the file's own state can stay. `check-fixture-literals.mjs` reports values a fixture holds or another test file types, and helpers and `vi.mock` factories another test file has.
+- Fixtures go in `src/test-utils/fixtures/`, and helpers, shared setup and `vi.mock` factories in `src/test-utils/`, so test files hold only setup and assertions and data contracts stay in one place without types. A one-line closure over the file's own state can stay. `check-fixture-literals.mjs` reports values a fixture holds or another test file types, and helpers and `vi.mock` factories another test file has; grep yourself for the numbers it skips (whole numbers under 600) and dates.
 - A `vi.mock` factory is hoisted, so a shared one loads its helper with `await import(...)` inside the factory.
 - 3+ tests that differ only in data are one `it.each`; a literal used 3+ times in a file is a `const`.
 - Test a shared validation fragment's rules once, in its own test; a form that reuses it tests only that it's wired in, with one failing and one passing value.
