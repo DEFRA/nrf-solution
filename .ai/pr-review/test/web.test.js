@@ -17,6 +17,7 @@ import {
   allSettingsOff,
   analysisId,
   findingId,
+  headSha,
   messageTs,
   nitFinding,
   prDetails,
@@ -366,11 +367,17 @@ describe('startWebServer', () => {
   })
 
   it('links each point left for you to its line in the PR', async () => {
-    store.update({ id: job.id, leftForYou: [{ ...nitFinding, id: findingId }] })
+    store.update({
+      id: job.id,
+      leftForYou: [{ ...nitFinding, id: findingId, headSha }]
+    })
 
     const { jobs } = await (await authed({ path: '/api/jobs' })).json()
 
-    assert.match(jobs[0].leftForYou[0].fileUrl, /\/files#diff-[0-9a-f]{64}/)
+    assert.match(
+      jobs[0].leftForYou[0].fileUrl,
+      /\/files\/[0-9a-f]{40}#diff-[0-9a-f]{64}/
+    )
   })
 
   it('says the job list is still loading while the bridge finds PRs at startup', async () => {

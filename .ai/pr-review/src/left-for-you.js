@@ -69,14 +69,15 @@ const firstLineOf = ({ line, startLine }) => (line && startLine) || line
 
 /**
  * GitHub names each file on a PR's Files changed page by its path's SHA-256.
+ * It's the page as of the commit reviewed, as later commits can move the line.
  * A line the page doesn't show, being outside the diff, has nothing to jump to.
- * @param {{ pr: Pick<import('./types.js').PullRequest, 'url'>, finding: Pick<LeftFinding, 'file' | 'line' | 'startLine'> }} place - The PR, and a finding on it
+ * @param {{ pr: Pick<import('./types.js').PullRequest, 'url'>, finding: Pick<LeftFinding, 'file' | 'line' | 'startLine' | 'headSha'> }} place - The PR, and a finding on it
  * @returns {string} The link to the finding's first line, or to its file if it has no line
  */
 const fileUrlOf = ({ pr, finding }) => {
   const fileHash = createHash('sha256').update(finding.file).digest('hex')
   const line = firstLineOf(finding)
-  return `${pr.url}/files#diff-${fileHash}${line ? `R${line}` : ''}`
+  return `${pr.url}/files/${finding.headSha}#diff-${fileHash}${line ? `R${line}` : ''}`
 }
 
 /**
