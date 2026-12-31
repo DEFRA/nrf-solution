@@ -155,3 +155,5 @@
 {"findingId":"112fd78fda","date":"2026-12-30","pr":"nrf-impact-assessor#244","outcome":"fixed","status":"resolved"}
 {"findingId":"9e50988607b6","date":"2026-12-30","pr":"nrf-backend#473","outcome":"fixed","status":"resolved"}
 {"findingId":"295eff5d7eac","date":"2026-12-30","pr":"nrf-frontend#705","outcome":"fixed","status":"resolved"}
+{"findingId":"34775258317f","date":"2026-12-31","pr":"nrf-frontend#706","outcome":"ignored","status":"unchanged"}
+{"findingId":"34775258317f","date":"2026-12-31","pr":"nrf-frontend#706","outcome":"disputed","status":"resolved"}
