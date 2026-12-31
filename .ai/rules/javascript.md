@@ -6,7 +6,7 @@ Re-check every changed file against this list before committing. Each line is a 
 
 - [ ] No function over ~20 lines without a named helper; controllers only orchestrate. (Functions)
 - [ ] Two or more params → one object param, including a new function with just two (`fn(request, quote)` → `fn({ request, quote })`); update every caller and test. (Functions)
-- [ ] JSDoc on every function taking a structured param, describing what callers really pass, including test helpers and one-line arrow functions; a shape used twice or with 3+ properties is a `@typedef`. (Functions)
+- [ ] JSDoc on every function taking a structured param, describing what callers really pass, including test helpers and one-line arrow functions; a shape with 3+ properties is a `@typedef`, and an existing typedef is reused. (Functions)
 - [ ] Every returned property is typed as optional when its source is optional, or the function guarantees it. (Functions)
 - [ ] Functional patterns, not classes, unless there's a strong reason. (Functional / classes)
 - [ ] No comment that restates the code. (Comments)
@@ -28,7 +28,7 @@ Re-check every changed file against this list before committing. Each line is a 
 
 - Keep functions short and single-purpose: past ~20 lines, extract a named helper, especially for logic that can be tested alone; controllers only orchestrate (Sonar fails 75).
 - If there are multiple function params, use an object param instead
-- JSDoc every function that takes a structured param, test helpers too, typed as callers really pass it (`import('@hapi/hapi').Request`); a shape used twice or with 3+ properties is a `@typedef` (lint).
+- JSDoc every function that takes a structured param, test helpers too, typed as callers really pass it (`import('@hapi/hapi').Request`); a shape with 3+ properties is a `@typedef` (lint), and reuse a typedef that already exists, such as `Db` in the backend.
 - Keep JSDoc directly above its function.
 - `@returns` covers every path: a property from an optional source is optional or guaranteed.
 - Name every function (a `const` arrow counts; short inline callbacks are fine) and prefer named exports; a page-level default export is still a named function.
