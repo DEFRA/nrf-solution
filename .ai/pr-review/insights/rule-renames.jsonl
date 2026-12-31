@@ -16,3 +16,9 @@
 {"date":"2026-12-23","from":"python-fastapi.md > Key Priorities","to":null}
 {"date":"2026-12-23","from":"geospatial.md > AI-generated code rules","to":null}
 {"date":"2026-12-23","from":"geospatial.md > Common mistakes to avoid","to":null}
+{"date":"2026-12-31","from":"javascript.md > JSDoc","to":"javascript.md > Functions"}
+{"date":"2026-12-31","from":"tests.md > Module-level singletons","to":"tests.md > Shared state"}
+{"date":"2026-12-31","from":"javascript.md > Handler method style","to":"javascript.md > Keep routes.js skinny"}
+{"date":"2026-12-31","from":"geospatial.md > API performance for geospatial endpoints","to":"geospatial.md > Performance"}
+{"date":"2026-12-31","from":"geospatial.md > Background jobs and long-running tasks","to":"geospatial.md > Performance"}
+{"date":"2026-12-31","from":"geospatial.md > File handling","to":"geospatial.md > Security"}
