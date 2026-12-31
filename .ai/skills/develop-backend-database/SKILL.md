@@ -38,8 +38,9 @@ their related access tokens, EDP levy results, and email notifications.
   `tr_quotes_committed` trigger stops the details a certificate was created with from changing, but
   only for the columns it names. If the certificate relies on the new column, add it to the trigger
   in the same migration. If not, such as one the service writes after the certificate, leave it out
-  and add it to the unguarded columns in the diagram's notes. Those notes also cover changing or
-  dropping a guarded column, and how a migration can change a committed quote.
+  and add it to the unguarded columns in the diagram's notes. Either way, add it to the matching
+  list in `backend/src/api/quote/committed-quote-rules.test.js`, which fails until you do. The notes
+  also cover changing or dropping a guarded column, and how a migration can change a committed quote.
 
 This is **not** the impact-assessor database (`nrf_impact`, schema `public`, Python /
 Alembic) — that's a separate service and out of scope here.
