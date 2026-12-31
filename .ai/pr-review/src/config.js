@@ -46,7 +46,8 @@ export const config = {
   // .worktrees, where you can step in.
   solutionDir: join(prReviewDir, '..', '..'),
   // The team's repos that aren't submodules, cloned beside nrf-solution.
-  // Applying an analysis may change one found there, as it does a submodule.
+  // Applying an analysis may change one found there, as it does a submodule,
+  // and each analysis reads their latest main, cloned in the workspace.
   siblingRepos: ['nrf-library'],
   reviewTimeoutMs: 30 * 60 * 1000,
   // The review page, on 127.0.0.1 only.

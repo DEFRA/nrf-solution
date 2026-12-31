@@ -35,7 +35,9 @@ For each setting:
 4. Run lint again, and repeat until it passes.
 5. If the repo has a format script, run its check (such as `format:check`). If it fails, run the format script to fix it.
 
-If you can't get lint or the format check passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint or its format check failing. If you added or changed a rule in `eslint-rules/`, say under `notDone` that its tests haven't been run, as you can't run them.
+List any nrf-library version bump under `notDone`: it needs `npm install`, which you can't run, so don't edit the version in `package.json`. If you change nrf-library's shared lint config, say there too that each service gets it only once nrf-library is released and the service's version is bumped, and that the bump may show code to fix.
+
+If you can't get lint or the format check passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint or its format check failing. If you added or changed a custom ESLint rule (nrf-library keeps them in `eslint/`), say under `notDone` that its tests haven't been run, as you can't run them.
 
 Don't change these repos, which couldn't be switched to the latest main: {{skippedRepos}}. List their proposed settings and rule changes under `notDone`. Don't change anything else: not the PR review bridge in `.ai/pr-review/`, and not repos other than those listed above. List anything the report proposes elsewhere under `notDone`.
 

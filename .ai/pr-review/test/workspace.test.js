@@ -17,7 +17,7 @@ import {
   frontendRepo,
   pythonRepoPath
 } from './fixtures.js'
-import { git } from './git.js'
+import { git, identify } from './git.js'
 
 describe('parseSubmodules', () => {
   it('maps each repo name to its submodule path', () => {
@@ -56,8 +56,7 @@ describe('mergeBase and conflictMarkers', () => {
     })
     const repo = join(root, 'workspace', frontendPath)
     git({ cwd: root, args: ['clone', origin, repo] })
-    git({ cwd: repo, args: ['config', 'user.name', 'Test'] })
-    git({ cwd: repo, args: ['config', 'user.email', 'test@example.com'] })
+    identify(repo)
     write({ dir: repo, text: 'one\n' })
     git({ cwd: repo, args: ['add', '.'] })
     git({ cwd: repo, args: ['commit', '-m', 'Start'] })

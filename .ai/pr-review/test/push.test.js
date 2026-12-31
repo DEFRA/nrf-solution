@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
-import { git } from './git.js'
+import { git, identify } from './git.js'
 
 // The workspace's location is read when config.js loads, so it's set first,
 // before anything that loads config.js (the fixtures do, too).
@@ -37,8 +37,7 @@ describe('pushBranch', () => {
     })
     await mkdir(repoDir, { recursive: true })
     git({ cwd: repoDir, args: ['init', '--initial-branch', branch] })
-    git({ cwd: repoDir, args: ['config', 'user.name', 'Test'] })
-    git({ cwd: repoDir, args: ['config', 'user.email', 'test@example.com'] })
+    identify(repoDir)
     git({ cwd: repoDir, args: ['remote', 'add', 'origin', remoteDir] })
     startSha = await commit('first')
     git({ cwd: repoDir, args: ['push', 'origin', `HEAD:refs/heads/${branch}`] })

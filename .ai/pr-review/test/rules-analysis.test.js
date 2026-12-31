@@ -6,6 +6,7 @@ import { describe, it, mock } from 'node:test'
 import {
   analysisTools,
   analysisWindow,
+  checkOutOtherRepos,
   earlierCounts,
   createPullRequestFinder,
   missingRules,
@@ -19,6 +20,7 @@ import {
   branchRef,
   frontendPath,
   frontendRepo,
+  libraryRepo,
   loggedReview,
   logsOf,
   nextDay,
@@ -124,6 +126,29 @@ describe('analysisTools', () => {
           tool
         )
       )
+    )
+  })
+})
+
+describe('checkOutOtherRepos', () => {
+  it('goes ahead without a repo that fails, saying so', async () => {
+    const logger = fakeLogger()
+
+    const paths = await checkOutOtherRepos({
+      repos: [libraryRepo, 'nrf-missing'],
+      logger,
+      checkOut: async ({ repo }) => {
+        if (repo !== libraryRepo) throw new Error('Repository not found')
+        return `repos/${repo}`
+      }
+    })
+
+    assert.deepEqual(paths, ['repos/nrf-library'])
+    assert.deepEqual(
+      logger.warn.mock.calls.map(({ arguments: [message] }) => message),
+      [
+        "Couldn't check out nrf-missing, so the analysis goes without it: Repository not found"
+      ]
     )
   })
 })

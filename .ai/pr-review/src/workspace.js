@@ -115,12 +115,7 @@ const branchRefspec = (branch) =>
 async function fetchWithMain({ repoDir, refspec }) {
   await git({
     cwd: repoDir,
-    args: [
-      'fetch',
-      'origin',
-      refspec,
-      '+refs/heads/main:refs/remotes/origin/main'
-    ]
+    args: ['fetch', 'origin', refspec, branchRefspec('main')]
   }).catch(() => git({ cwd: repoDir, args: ['fetch', 'origin', refspec] }))
 }
 
@@ -162,31 +157,63 @@ export function createRepoLocator(repoPaths) {
     if (submodulePath) {
       return submodulePath
     }
-    const path = `${OTHER_REPOS_DIR}/${pr.repo}`
-    const fullPath = join(config.workspaceDir, path)
-    if (!existsSync(fullPath)) {
-      await ignoreInWorkspace(OTHER_REPOS_DIR)
-      // Cloned beside the final path and renamed, so an interrupted clone is
-      // never mistaken for a working one.
-      const partialPath = `${fullPath}.partial`
-      await rm(partialPath, { recursive: true, force: true })
-      await mkdir(dirname(fullPath), { recursive: true })
-      await run({
-        command: 'git',
-        args: [
-          ...NO_HOOKS,
-          'clone',
-          `git@github.com:${pr.owner}/${pr.repo}.git`,
-          partialPath
-        ],
-        cwd: config.workspaceDir,
-        timeoutMs: 30 * 60 * 1000,
-        env: childEnv(process.env)
-      })
-      await rename(partialPath, fullPath)
-    }
-    return path
+    return cloneOtherRepo(pr)
   }
+}
+
+/**
+ * Clones a repo that isn't an nrf-solution submodule into the workspace, if
+ * it isn't there yet.
+ * @param {{ owner: string, repo: string }} source - The repo on GitHub
+ * @returns {Promise<string>} Its path in the workspace
+ */
+async function cloneOtherRepo({ owner, repo }) {
+  const path = `${OTHER_REPOS_DIR}/${repo}`
+  const fullPath = join(config.workspaceDir, path)
+  if (!existsSync(fullPath)) {
+    await ignoreInWorkspace(OTHER_REPOS_DIR)
+    // Cloned beside the final path and renamed, so an interrupted clone is
+    // never mistaken for a working one.
+    const partialPath = `${fullPath}.partial`
+    await rm(partialPath, { recursive: true, force: true })
+    await mkdir(dirname(fullPath), { recursive: true })
+    await run({
+      command: 'git',
+      args: [
+        ...NO_HOOKS,
+        'clone',
+        `git@github.com:${owner}/${repo}.git`,
+        partialPath
+      ],
+      cwd: config.workspaceDir,
+      timeoutMs: 30 * 60 * 1000,
+      env: childEnv(process.env)
+    })
+    await rename(partialPath, fullPath)
+  }
+  return path
+}
+
+/**
+ * Checks out the latest main of a repo that isn't an nrf-solution submodule,
+ * with its tags, so the version another repo pins can be read too. A review
+ * may have left its clone on a PR.
+ * @param {{ owner: string, repo: string }} source - The repo on GitHub
+ * @returns {Promise<string>} Its path in the workspace
+ */
+export async function checkOutOtherMain({ owner, repo }) {
+  const path = await cloneOtherRepo({ owner, repo })
+  const cwd = join(config.workspaceDir, path)
+  await git({
+    cwd,
+    args: ['fetch', '--tags', '--force', 'origin', branchRefspec('main')]
+  })
+  await git({
+    cwd,
+    args: ['checkout', '--force', '--detach', 'origin/main']
+  })
+  await git({ cwd, args: ['clean', '-fd'] })
+  return path
 }
 
 /**
@@ -1068,7 +1095,7 @@ export async function mergeBase({ path, base }) {
   const repoDir = repoDirOf(path)
   await git({
     cwd: repoDir,
-    args: ['fetch', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`]
+    args: ['fetch', 'origin', branchRefspec(base)]
   })
   // Read now, before Claude runs, so later checks use the commit merged in.
   const baseSha = (

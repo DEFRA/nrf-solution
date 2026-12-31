@@ -6,7 +6,7 @@ import { after, before } from 'node:test'
 import { config } from '../src/config.js'
 import { WorktreeNeedsYou, checkOutBranch } from '../src/workspace.js'
 import { conflictFile, frontendPath, pullRequest } from './fixtures.js'
-import { git } from './git.js'
+import { git, identify } from './git.js'
 
 // The repos the tests of your own PRs' worktrees share. Each test file that
 // uses them gets its own, so the files run side by side: they take most of
@@ -33,12 +33,6 @@ export const needsYou = (reason) => (error) =>
   error instanceof WorktreeNeedsYou &&
   error.worktree === ownWorktree &&
   reason.test(error.reason)
-
-/** @param {string} repo - A repo the tests commit in */
-const identify = (repo) => {
-  git({ cwd: repo, args: ['config', 'user.name', 'Test'] })
-  git({ cwd: repo, args: ['config', 'user.email', 'test@example.com'] })
-}
 
 /**
  * Sets up, for the tests in the describe block it's called in, GitHub (a bare

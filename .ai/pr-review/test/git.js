@@ -17,3 +17,12 @@ Object.assign(process.env, {
  */
 export const git = ({ cwd, args }) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim()
+
+/**
+ * Sets who commits in a test's repo.
+ * @param {string} repo - A repo the tests commit in
+ */
+export const identify = (repo) => {
+  git({ cwd: repo, args: ['config', 'user.name', 'Test'] })
+  git({ cwd: repo, args: ['config', 'user.email', 'test@example.com'] })
+}

@@ -12,7 +12,7 @@ import { readAllRuleSections } from './rule-sections.js'
 import { readLastRulesRun, rulesRunSnapshot } from './rules-run.js'
 import { rulesUpdates } from './rules-updates.js'
 import { run } from './run.js'
-import { parseSubmodules } from './workspace.js'
+import { checkOutOtherMain, parseSubmodules } from './workspace.js'
 
 export const RULES_PATH = join('.ai', 'rules')
 
@@ -469,17 +469,17 @@ async function ruleChangeDates({ findings, sections, cwd, logger }) {
 
 /**
  * The tools the analysis may use: reading, and seeing the history of
- * nrf-solution and its submodules.
- * @param {string[]} submodules - The submodules' paths
+ * nrf-solution and the team's other repos.
+ * @param {string[]} repos - The other repos' paths in the workspace: submodules, and any cloned there
  * @returns {string[]} Allowed tool patterns
  */
-export const analysisTools = (submodules) => [
+export const analysisTools = (repos) => [
   'Read(./**)',
   'Grep(./**)',
   'Glob(./**)',
   // Read-only, to see what a rule commit changed, what a rule said when a
   // finding cited it, and when each line of it last changed.
-  ...['git', ...submodules.map((path) => `git -C ${path}`)].flatMap((git) =>
+  ...['git', ...repos.map((path) => `git -C ${path}`)].flatMap((git) =>
     ['show', 'log', 'diff', 'blame', 'ls-files'].map(
       (command) => `Bash(${git} ${command}:*)`
     )
@@ -516,14 +516,50 @@ const submodulePaths = async (cwd) => [
 ]
 
 /**
- * Audits the instructions, then asks the model for its analysis.
+ * Checks out the latest main of the team's repos that aren't submodules, such
+ * as nrf-library, which holds the lint config the services share. The
+ * analysis goes ahead without one that fails.
+ * @param {{ repos?: string[], logger: Pick<import('./types.js').Logger, 'warn'>, checkOut?: typeof checkOutOtherMain }} checkout - The repos' names, where to say if one fails, and how to check one out
+ * @returns {Promise<string[]>} The paths in the workspace of those checked out
+ */
+export async function checkOutOtherRepos({
+  repos = config.siblingRepos,
+  logger,
+  checkOut = checkOutOtherMain
+}) {
+  const paths = await Promise.all(
+    repos.map(async (repo) => {
+      try {
+        return await checkOut({ owner: config.githubOwner, repo })
+      } catch (failure) {
+        logger.warn(
+          `Couldn't check out ${repo}, so the analysis goes without it: ${failure.message}`
+        )
+        return null
+      }
+    })
+  )
+  return paths.filter((path) => path !== null)
+}
+
+/**
+ * Checks out the team's other repos, audits the instructions, then asks the
+ * model for its analysis.
  * @param {{ insights: Insights, cwd: string, submodules: string[], logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} ask - What it reads from the insights, the workspace's checkout of main, its submodules' paths, where to say what got in its way, and what to call with each step
  * @returns {Promise<Pick<RulesAnalysis, 'report' | 'renames' | 'notes'>>} Its answer
  */
 async function askForAnalysis({ insights, cwd, submodules, logger, onStep }) {
-  const tools = analysisTools(submodules)
+  onStep("Checking out the team's other repos on main")
+  const otherRepos = await checkOutOtherRepos({ logger })
+  const tools = analysisTools([...submodules, ...otherRepos])
   const audit = await promptAudit({ cwd, tools, logger, onStep })
-  const prompt = await analysisPrompt({ insights, cwd, submodules, audit })
+  const prompt = await analysisPrompt({
+    insights,
+    cwd,
+    submodules,
+    otherRepos,
+    audit
+  })
   onStep('Starting the analysis')
   return askModel({
     cwd,
@@ -660,10 +696,16 @@ async function promptAudit({ cwd, tools, logger, onStep }) {
 /**
  * The analysis prompt: the patterns since the last applied analysis, with
  * their counts before it, what's changed since, and the prompt audit.
- * @param {{ insights: Insights, cwd: string, submodules: string[], audit: string | null }} analysis - What it reads from the insights, the workspace's checkout of main, its submodules' paths, and what the prompt audit found
+ * @param {{ insights: Insights, cwd: string, submodules: string[], otherRepos: string[], audit: string | null }} analysis - What it reads from the insights, the workspace's checkout of main, its submodules' paths, the paths of other repos checked out there, and what the prompt audit found
  * @returns {Promise<string>} The prompt
  */
-async function analysisPrompt({ insights, cwd, submodules, audit }) {
+async function analysisPrompt({
+  insights,
+  cwd,
+  submodules,
+  otherRepos,
+  audit
+}) {
   const {
     findings,
     lastRun,
@@ -683,6 +725,9 @@ async function analysisPrompt({ insights, cwd, submodules, audit }) {
         ? `since the last applied analysis's rule changes merged to main, at ${update.at}`
         : '(all of them, as no analysis has been applied yet)',
       patterns: toJson(patterns),
+      otherRepos:
+        otherRepos.map((path) => `\`${path}\``).join(', ') ||
+        "none: they couldn't be checked out this time",
       fromPeople: toJson(fromPeople),
       wrongAssumptions: toJson(assumptions),
       earlier: toJson(earlier),
