@@ -29,11 +29,12 @@ dc_resource('squid',                    labels=['infra'])
 dc_resource('localstack',               labels=['infra'])
 dc_resource('postgres',                 labels=['infra'])
 dc_resource('redis',                    labels=['infra'])
-dc_resource('mongodb',                  labels=['infra'])
 dc_resource('caddy',                    labels=['infra'])
 dc_resource('liquibase',                labels=['migrations'])
 dc_resource('impact-assessor-migration',labels=['migrations'])
-dc_resource('performance-tests',        labels=['perf'])
+# Only used by the "Run perf tests" button, and its amd64-only base image builds
+# under emulation on Apple Silicon, so the button builds and starts it on demand.
+dc_resource('performance-tests',        labels=['perf'], auto_init=False, trigger_mode=TRIGGER_MODE_MANUAL)
 
 # ── Stop / Start buttons for failure simulation ─────────────────────────────
 # Attaches inline buttons to each service card — no extra sidebar entries.
@@ -58,6 +59,7 @@ cmd_button(
     'performance-tests:run',
     argv=[
         'bash', '-c',
+        'docker compose up -d --build --no-deps performance-tests && ' +
         'docker compose exec -T -e THREAD_COUNT=$THREAD_COUNT -e RAMPUP_SECONDS=$RAMPUP_SECONDS -e DURATION_SECONDS=$DURATION_SECONDS -e TEST_SCENARIO=$TEST_SCENARIO performance-tests ./entrypoint.sh',
     ],
     resource='performance-tests',
@@ -85,11 +87,10 @@ cmd_button(
 # The Defra ID mode (from DEFRA_ID_BASE_URL) and the test-user password are read
 # from the frontend block of compose.override.yml for the same reason. Compose files escape a literal
 # `$` as `$$`, so undo that here.
-_notify_api_key = ''
-_journey_test_env = {}
+_journey_test_env = {'NOTIFY_API_KEY': ''}
 if os.path.exists('./compose.override.yml'):
     _override = read_yaml('./compose.override.yml')
-    _notify_api_key = _override.get('services', {}).get('backend', {}).get('environment', {}).get('NOTIFY_API_KEY', '')
+    _journey_test_env['NOTIFY_API_KEY'] = str(_override.get('services', {}).get('backend', {}).get('environment', {}).get('NOTIFY_API_KEY', ''))
     _frontend_env = _override.get('services', {}).get('frontend', {}).get('environment', {})
     if _frontend_env.get('DEFRA_ID_USER_PASSWORD'):
         _journey_test_env['DEFRA_ID_USER_PASSWORD'] = str(_frontend_env['DEFRA_ID_USER_PASSWORD']).replace('$$', '$')
@@ -108,11 +109,13 @@ if _ne_operations_email_address:
 local_resource(
     'journey-tests',
     cmd='./run-journey-tests.sh',
-    env=dict({'NOTIFY_API_KEY': _notify_api_key}, **_journey_test_env),
+    env=_journey_test_env,
     auto_init=False,
     trigger_mode=TRIGGER_MODE_MANUAL,
     labels=['e2e'],
-    resource_deps=['frontend'],
+    # The suite also calls admin-frontend directly. Every other service it uses is
+    # already a dependency of frontend in compose.yml.
+    resource_deps=['frontend', 'admin-frontend'],
 )
 
 # Build the feature dropdown from the actual .feature files at Tiltfile-eval
@@ -134,16 +137,18 @@ cmd_button(
     'journey-tests:run',
     # Headless by default: a headed browser steals focus and runs slower. Tick
     # HEADED to watch it, in Playwright's bundled Chromium (real GPU, fast map load).
-    argv=['bash', '-c', '%s NOTIFY_API_KEY=%s E2E_HEADFUL="$HEADED" FEATURE="$FEATURE" PARALLEL="$PARALLEL" ./run-journey-tests.sh' % (
-        ' '.join(['%s=%s' % (k, shlex.quote(v)) for k, v in _journey_test_env.items()]),
-        _notify_api_key,
-    )],
+    # Secrets go in env, not the command string, so they stay out of the Tilt UI
+    # and the process list.
+    argv=['bash', '-c', 'E2E_HEADFUL="$HEADED" FEATURE="$FEATURE" PARALLEL="$PARALLEL" ./run-journey-tests.sh'],
+    env=_journey_test_env,
     resource='journey-tests',
     text='Run journey tests',
     icon_name='travel_explore',
     inputs=[
         choice_input('FEATURE', choices=_feature_choices, label=''),
-        text_input('PARALLEL', default='5', label='Tests running in parallel (1 = sequential)'),
+        # The private beta page refuses more than 3 attempts a second from one address,
+        # and the workers all start together, so more than 3 can fail the first scenarios.
+        text_input('PARALLEL', default='3', label='Tests running in parallel (1 = sequential)'),
         bool_input('HEADED', label='Show the browser (headed)', default=False, true_string='true', false_string='false'),
     ],
 )
@@ -219,7 +224,11 @@ local_resource(
 
 local_resource(
     'lint',
-    cmd='docker compose exec -T backend npm run lint && docker compose exec -T frontend npm run lint && docker compose exec -T impact-assessor uv run ruff check .',
+    # Runs every repo's lint even when one fails, then fails if any did.
+    cmd='rc=0; ' +
+        'for svc in backend frontend admin-frontend; do echo "── $svc"; docker compose exec -T $svc npm run lint || rc=1; done; ' +
+        'echo "── impact-assessor"; docker compose exec -T impact-assessor uv run ruff check . || rc=1; ' +
+        'exit $rc',
     auto_init=False,
     trigger_mode=TRIGGER_MODE_MANUAL,
     labels=['dev'],
@@ -259,18 +268,23 @@ local_resource(
 
 # ── debug: live log streams ──────────────────────────────────────────────────
 
-local_resource(
-    'errors',
-    serve_cmd='docker compose logs -f --tail=100 2>&1 | grep --line-buffered "ERROR"',
-    auto_init=True,
-    trigger_mode=TRIGGER_MODE_AUTO,
-    labels=['debug'],
-)
+# One `docker compose logs -f` follows containers as they are created, recreated
+# or restarted, and ends only when none are running. The first follow shows the
+# full history, so startup errors are kept; later ones start where the last ended.
+# No resource_deps, so a service that fails to start can't hold back its own errors.
+def log_stream(name, severity):
+    local_resource(
+        name,
+        serve_cmd='''since=
+while true; do
+  docker compose logs -f ${since:+--since "$since"} 2>&1
+  since=$(python3 -c 'import time; print("%%.6f" %% time.time())')
+  sleep 2
+done | grep --line-buffered "%s"''' % severity,
+        auto_init=True,
+        trigger_mode=TRIGGER_MODE_AUTO,
+        labels=['debug'],
+    )
 
-local_resource(
-    'warnings',
-    serve_cmd='docker compose logs -f --tail=100 2>&1 | grep --line-buffered "WARN"',
-    auto_init=True,
-    trigger_mode=TRIGGER_MODE_AUTO,
-    labels=['debug'],
-)
+log_stream('errors', 'ERROR')
+log_stream('warnings', 'WARN')

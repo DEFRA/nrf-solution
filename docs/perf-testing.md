@@ -1,12 +1,12 @@
 # Performance testing
 
-Performance tests run via [nrf-performance-tests](https://github.com/DEFRA/nrf-performance-tests) using JMeter. The submodule is included at `performance-tests/` and the container starts automatically with `tilt up` — it idles until you trigger a run.
+Performance tests run via [nrf-performance-tests](https://github.com/DEFRA/nrf-performance-tests) using JMeter. The submodule is included at `performance-tests/` and its container is built and started when you trigger a run, not with `tilt up`.
 
 ## Running a test
 
 1. Start the full stack with `tilt up` and wait for all services to be healthy.
 2. In the Tilt dashboard, find the **performance-tests** card (under the **perf** label).
-3. Click **Run perf tests**. The button executes `entrypoint.sh` inside the container against the running frontend.
+3. Click **Run perf tests**. The button builds and starts the container if needed, then executes `entrypoint.sh` inside it against the running frontend. The first run takes longer while the image builds.
 
 The test runs the default `test` scenario — three JMeter thread groups (homepage, submit-quote, upload) in parallel. It will take several minutes.
 
