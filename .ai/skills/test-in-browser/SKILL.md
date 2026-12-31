@@ -50,7 +50,7 @@ Once both complete: confirm the correct page loaded via `mcp__playwright__browse
 
 ## Progress narration
 
-Output one short line before every tool call. Announce each scenario by title only (no markdown headings). After each scenario output `"Scenario N done — PASS"` or `"Scenario N done — FAIL: <reason>"`. If a tool call is slow, output `"Waiting for browser — <tool name>..."`. If a tool call errors, output `"FAILED: <tool name> — <error>. Stopping this scenario."`.
+Announce each scenario by title only (no markdown headings). After each scenario output `"Scenario N done — PASS"` or `"Scenario N done — FAIL: <reason>"`. If a tool call still errors after one retry, output `"FAILED: <tool name> — <error>."` and stop and wait for the user.
 
 ## Browser testing
 
@@ -58,7 +58,7 @@ Output one short line before every tool call. Announce each scenario by title on
 
 **Signed-out scenarios:** If a scenario needs a signed-out user and you land on a signed-in page, there is a "Sign out" link in the header. Select it before testing the scenario.
 
-**Assertions:** use `browser_evaluate`, and don't take screenshots. If a browser tool errors, retry once, then stop and wait for the user.
+**Assertions:** use `browser_evaluate`, and don't take screenshots.
 
 ## Landing on a page that may not be built yet
 

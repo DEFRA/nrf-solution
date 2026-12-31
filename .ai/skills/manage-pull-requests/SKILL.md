@@ -41,9 +41,9 @@ Every PR says what could go wrong if it's merged:
 **Blast Radius:** <Low, Medium or High> <optional: what could break>
 ```
 
-- Reversible: can it be undone by reverting the commit? A migration that drops, renames or rewrites data, or a message sent to users, is not.
+- Reversible: can it be undone by reverting the commit? A migration that drops, renames or rewrites data, or a message sent to users, is not. Answer yes or no; if reverting loses data, it's no.
 - Blast radius: how much is affected if the change has a fault. Rate the worst plausible fault, not how likely it is:
-  - High: it could stop users completing the core quote or request to use (RTU) journey, from start to commitment certificate. This includes wrongly refusing them, or a new check or service call that blocks them when it fails. Auth and payments are always High.
+  - High: it could stop users completing the core quote or request to use (RTU) journey, from start to commitment certificate. This includes wrongly refusing them, or a new check or service call that blocks them when it fails. Auth and payments are always High. A dependency upgrade is rated by what the dependency does: one on every request or form POST is High.
   - Medium: something users or staff rely on breaks, but the core journey can still be completed.
   - Low: wording, styling, tests or docs.
 - Write your best judgement from the diff, and ask the user to confirm it before creating the PR.

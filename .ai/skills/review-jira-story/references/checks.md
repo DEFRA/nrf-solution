@@ -67,4 +67,5 @@ Report only if there's a problem, and keep to one line each:
   - Stored/sent data with no backend or data-catalogue AC (see `data-catalogue`).
   - New page, step or dropout with no analytics AC (see `analytics`).
   - User-owned data or token/sign-in flows with no audit, authorisation or expiry AC.
+  - Stored values the story reads or writes with no rule on whether they can change after commit, or records whose relationship (which refers to which) isn't stated.
   - New or changed journey with no note about updating journey tests.
