@@ -39,7 +39,6 @@ directly via Docker service names. The following ports are mapped to your host:
 | `localstack` | 4566 (+ 4510–4559) | AWS emulation (S3, SQS, SNS); the 4510–4559 range exposes each emulated service on its real AWS port |
 | `postgres` | 5432 | PostgreSQL with PostGIS |
 | `redis` | 6379 | Redis |
-| `mongodb` | 27017 | MongoDB |
 
 `squid` (outbound proxy, internal port 3128) has no host port — services reach
 it by Docker service name only. The Node debugger ports (9229–9231) are only
@@ -60,7 +59,7 @@ The Tilt dashboard groups services by label:
 | ------------- | ------------------------------------------------------------------ |
 | `main` | `backend`, `frontend`, `admin-frontend`, `impact-assessor` |
 | `stubs` | `cdp-uploader`, `defra-id-stub`, `sscl-keys`, `sscl-sftp`, `fake-sscl` |
-| `infra` | `squid`, `localstack`, `postgres`, `redis`, `mongodb`, `caddy` |
+| `infra` | `squid`, `localstack`, `postgres`, `redis`, `caddy` |
 | `migrations` | `liquibase`, `impact-assessor-migration`, `load-IA-data` |
 | `e2e` | `journey-tests` (manual; see [journey-testing.md](./journey-testing.md)) |
 | `perf` | `performance-tests` (manual; see [perf-testing.md](./perf-testing.md)) |
@@ -245,6 +244,5 @@ To remove a single volume instead:
 
 ```sh
 docker volume rm nrf-solution_postgres-data
-docker volume rm nrf-solution_mongodb-data
 docker volume rm nrf-solution_localstack-data
 ```

@@ -82,24 +82,6 @@ services:
     networks:
       - cdp-tenant
 
-  mongodb:
-    image: mongo:7.0
-    ports:
-      - '27017:27017'
-    volumes:
-      - mongodb-data:/data/db
-    restart: always
-    healthcheck:
-      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping")']
-      # mongosh is a full Node process, so checking every 5s keeps a CPU core
-      # busy. Check fast while starting, then every 30s once healthy.
-      interval: 30s
-      start_period: 30s
-      start_interval: 2s
-      retries: 5
-    networks:
-      - cdp-tenant
-
   squid:
     image: ubuntu/squid:latest
     volumes:
@@ -551,8 +533,6 @@ services:
         condition: service_healthy
       localstack:
         condition: service_healthy
-      mongodb:
-        condition: service_healthy
       impact-assessor-migration:
         condition: service_completed_successfully
         restart: true
@@ -562,7 +542,6 @@ services:
       PORT: 8085
       AWS_ENDPOINT_URL: http://localstack:4566
       AWS_SQS_QUEUE_URL: http://localstack:4566/000000000000/nrf-impact-assessment-jobs
-      MONGO_URI: mongodb://mongodb:27017
       HOST: 0.0.0.0
       DB_HOST: postgres
       DB_PORT: 5432
@@ -649,7 +628,6 @@ services:
 
 volumes:
   postgres-data:
-  mongodb-data:
   localstack-data:
 
 networks:
