@@ -1284,8 +1284,8 @@ export function createOwnPullRequests({
 
   /**
    * Queues the first thing auto-fix should do on one of your PRs: address
-   * new comments, bring it up to date with its base branch, fix its failed
-   * checks, or re-run a SonarCloud analysis that failed.
+   * new comments, bring it up to date with its base branch or fix its failed
+   * checks (neither if it's a draft), or re-run a SonarCloud analysis that failed.
    * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, waiting: WaitingComments }} pr - Its job, the PR as GitHub has it now, and the comments that can be addressed unattended
    */
   async function autoFix({ job, view, waiting }) {
@@ -1295,10 +1295,15 @@ export function createOwnPullRequests({
       (job.addressError ||
         job.stuckWorktree?.task === FAILED_TASKS.addressError) &&
       (job.addressHead ?? view.headSha) === view.headSha
+    // A draft can fail its checks on purpose, such as one waiting for an
+    // nrf-library release, whose packages won't install to merge main in
+    // either. The page can still do both when you ask.
+    const isDraft = view.readyAt === null
     if (waitingCount(waiting) > 0 && !failedBefore) {
       logger.info(`Auto-addressing comments on ${job.pr.url}`)
       queueAddress({ id: job.id, headSha: view.headSha })
     } else if (
+      !isDraft &&
       OUT_OF_DATE.has(view.mergeStateStatus ?? '') &&
       job.branchUpdateHead !== view.headSha
     ) {
@@ -1309,6 +1314,7 @@ export function createOwnPullRequests({
         conflicts: view.mergeStateStatus === 'DIRTY'
       })
     } else if (
+      !isDraft &&
       hasFixableChecks(view.checks) &&
       mayFixChecksOn({ job, headSha: view.headSha })
     ) {

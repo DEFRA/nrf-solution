@@ -18,17 +18,21 @@ import {
   blockerFinding,
   frontendPath,
   nextDay,
+  nextLibraryVersion,
+  pullRequest,
   refusedWith,
   renamedRule,
   savedAnalysis,
-  staleAnalysisId
+  solutionRepo,
+  staleAnalysisId,
+  whySection
 } from './fixtures.js'
 import { useTempDir } from './helpers.js'
 
 const changes = {
   made: '- Merged two rules',
   notDone: '- A lint setting',
-  why: [{ repo: 'nrf-solution', section: '## Why\n\n- Fixtures: 27 findings' }],
+  why: [{ repo: solutionRepo, section: whySection }],
   targets: { rules: [renamedRule], categories: ['import-order'] }
 }
 const { snapshot } = savedAnalysis
@@ -166,7 +170,12 @@ describe('editRules', () => {
         changed,
         categories: async () => ['import-order']
       }),
-      { ...changes, repos: [frontend.path], skipped }
+      {
+        ...changes,
+        repos: [frontend.path],
+        onMain: [frontend.path],
+        skipped
+      }
     )
     const [{ cwd, tools, prompt, schema }] = ask.mock.calls[0].arguments
     assert.equal(cwd, config.solutionDir)
@@ -274,14 +283,23 @@ describe('applying an analysis', () => {
     assert.equal(checked.mock.callCount(), 1)
   })
 
-  it('makes the rule changes, then saves the renames, and the report and the snapshot dated today beside each other', async () => {
+  // Stand-ins, as the real ones push to GitHub from this checkout.
+  const repoPr = { repo: frontendPath, url: pullRequest.url }
+  const solutionPr = { repo: solutionRepo, problem: 'git push exited 1' }
+  const release = { version: nextLibraryVersion, services: [frontendPath] }
+  const openInRepos = async () => ({ prs: [repoPr], release })
+
+  it('makes the rule changes, opens the PRs in the repos, saves the renames, and the report and the snapshot dated today beside each other, then opens the PR with them', async () => {
     const edit = mock.fn(async () => changes)
+    const openInSolution = mock.fn(async () => solutionPr)
     const onStep = () => {}
 
     const applied = await applyRuleChanges({
       analysis: savedAnalysis,
       onStep,
       edit,
+      openInRepos,
+      openInSolution,
       now: new Date(2026, 11, 17, 9)
     })
 
@@ -292,13 +310,17 @@ describe('applying an analysis', () => {
       { date: nextDay, from: blockerFinding.rule, to: renamedRule }
     ])
     assert.equal(applied.appliedOn, nextDay)
-    assert.deepEqual(applied.changes, changes)
+    assert.deepEqual(applied.changes, {
+      ...changes,
+      prs: [repoPr, solutionPr]
+    })
+    assert.deepEqual(openInSolution.mock.calls[0].arguments[0].release, release)
     assert.equal(
       await readFile(
         join(config.appliedAnalysesDir, `${savedAnalysis.id}.md`),
         'utf8'
       ),
-      appliedReport(applied)
+      appliedReport({ ...applied, changes: { ...changes, prs: [repoPr] } })
     )
     assert.deepEqual(
       JSON.parse(
@@ -329,6 +351,8 @@ describe('applying an analysis', () => {
         ...changes,
         skipped: [{ path: frontendPath, reason: 'it has uncommitted changes' }]
       }),
+      openInRepos,
+      openInSolution: async () => solutionPr,
       now: new Date(2026, 11, 17, 9)
     })
 
@@ -359,6 +383,10 @@ describe('appliedReport', () => {
       changes: {
         ...changes,
         repos: [backendPath],
+        prs: [
+          { repo: backendPath, url: pullRequest.url },
+          { repo: '../nrf-library', problem: '2 tests failed\nmore output' }
+        ],
         skipped: [
           { path: frontendPath, reason: 'it has uncommitted changes on main' }
         ]
@@ -374,6 +402,8 @@ describe('appliedReport', () => {
         '- Read the rules at main abc123',
         `- Applied on ${nextDay}`,
         '- Lint or rule changes in backend, each in its own PR',
+        `- Draft PR for backend: ${pullRequest.url}`,
+        '- No PR opened for ../nrf-library: 2 tests failed',
         '- Left frontend alone: it has uncommitted changes on main',
         '',
         '## Changes made',

@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 
 import {
   applyRepos,
@@ -13,6 +13,7 @@ import { appendRecords, localDateOf } from './insights.js'
 import { categoriesOf, currentPatterns } from './patterns.js'
 import { loadPrompt } from './prompt.js'
 import { RULES_PATH } from './rules-analysis.js'
+import { openRepoPullRequests, openSolutionPullRequest } from './rules-prs.js'
 import { run } from './run.js'
 
 /** Why an analysis can't be applied now: something the person can act on, not a fault. A class so callers can tell it apart with instanceof. */
@@ -32,8 +33,14 @@ const APPLY_SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['repo', 'section'],
-        properties: { repo: { type: 'string' }, section: { type: 'string' } }
+        required: ['repo', 'summary', 'section', 'notes', 'blastRadius'],
+        properties: {
+          repo: { type: 'string' },
+          summary: { type: 'string' },
+          section: { type: 'string' },
+          notes: { type: 'string' },
+          blastRadius: { type: 'string' }
+        }
       }
     },
     targets: {
@@ -261,9 +268,11 @@ export async function editRules({
       `Files it may not change changed while the model ran, so the analysis isn't recorded as applied. Check git status in the checkout and in ${busy.length ? busy.join(', ') : 'the submodules'}: discard anything the model shouldn't have changed, then apply again. If you changed them yourself, discard its edits with git restore ${EDITED_PATHS.join(' ')} (and in each submodule it changed) and apply again.`
     )
   }
+  const onMain = clean.map(({ path }) => path)
   return {
     ...answer,
-    repos: await changed({ paths: clean.map(({ path }) => path) }),
+    repos: await changed({ paths: onMain }),
+    onMain,
     skipped
   }
 }
@@ -383,6 +392,7 @@ const whySections = (why = []) =>
 export function appliedReport(analysis) {
   const { changes } = analysis
   const repos = changes?.repos ?? []
+  const prs = changes?.prs ?? []
   const renames = renamesMade(analysis).map(
     ({ from, to }) => `- \`${from}\` → ${to ? `\`${to}\`` : 'dropped'}`
   )
@@ -396,6 +406,11 @@ export function appliedReport(analysis) {
       `- Applied on ${analysis.appliedOn}`,
       repos.length &&
         `- Lint or rule changes in ${repos.join(', ')}, each in its own PR`,
+      ...prs.map(({ repo, url, problem }) =>
+        url
+          ? `- Draft PR for ${repo}: ${url}`
+          : `- No PR opened for ${repo}: ${problem?.split('\n')[0]}`
+      ),
       ...(changes?.skipped ?? []).map(
         ({ path, reason }) => `- Left ${path} alone: ${reason}`
       )
@@ -419,18 +434,47 @@ export function appliedReport(analysis) {
 }
 
 /**
- * Makes an analysis's proposals in the checkout's rules, then records it as
- * applied, so the rule edits and the insights they came from go in one
- * commit.
- * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, edit?: typeof editRules, now?: Date }} apply - The analysis, what to call with each step, how to edit the rules, and the time now
+ * Makes an analysis's proposals, opens a draft PR in each repo they changed,
+ * records it as applied, then opens nrf-solution's, which carries the record.
+ * A PR that can't be opened is said, not thrown: the changes are made by then.
+ * @param {{ analysis: import('./rules-analysis.js').RulesAnalysis, onStep: import('./analysis-progress.js').OnStep, edit?: typeof editRules, openInRepos?: typeof openRepoPullRequests, openInSolution?: typeof openSolutionPullRequest, now?: Date }} apply - The analysis, what to call with each step, how to edit the rules, how to open the PRs in the repos and in nrf-solution, and the time now
  * @returns {Promise<import('./rules-analysis.js').RulesAnalysis>} The analysis, marked applied
  */
 export async function applyRuleChanges({
   analysis,
   onStep,
   edit = editRules,
+  openInRepos = openRepoPullRequests,
+  openInSolution = openSolutionPullRequest,
   now = new Date()
 }) {
   const changes = await edit({ analysis, onStep })
-  return recordApplied({ analysis, changes, now })
+  const date = localDateOf(now)
+  const { prs, release } = await openInRepos({
+    analysis,
+    changes,
+    date,
+    onStep
+  })
+  const applied = await recordApplied({
+    analysis,
+    changes: { ...changes, prs },
+    now
+  })
+  const solutionPr = await openInSolution({
+    analysis,
+    changes,
+    release,
+    prs,
+    date,
+    paths: EDITED_PATHS,
+    files: ['md', 'json'].map((type) =>
+      relative(
+        config.solutionDir,
+        join(config.appliedAnalysesDir, `${analysis.id}.${type}`)
+      )
+    ),
+    onStep
+  })
+  return { ...applied, changes: { ...changes, prs: [...prs, solutionPr] } }
 }

@@ -748,11 +748,11 @@ async function installNodeFor({ dir, commit = 'HEAD' }) {
 }
 
 /**
- * Runs npm ci in a worktree, then the repo's client build if it has one,
+ * Runs npm ci in a repo, then the repo's client build if it has one,
  * which some tests and the pre-commit checks need.
- * @param {{ dir: string, nodeDir?: string }} worktree - One of your PRs' worktrees, and the folder its Node version is in
+ * @param {{ dir: string, nodeDir?: string }} repo - Where the repo is, such as one of your PRs' worktrees, and the folder its Node version is in
  */
-async function installAndBuild({ dir, nodeDir }) {
+export async function installAndBuild({ dir, nodeDir }) {
   const npm = (args) =>
     run({
       command: 'npm',
@@ -1149,7 +1149,8 @@ export async function conflictMarkers({ path }) {
  * @param {Error & { stderr?: string }} error - A failed command
  * @returns {string} The end of what it said, which is where the failure is
  */
-const outputTail = (error) => String(error.stderr ?? error.message).slice(-1000)
+export const outputTail = (error) =>
+  String(error.stderr ?? error.message).slice(-1000)
 
 /** How long the repo's pre-commit checks may take before a push: its tests. */
 const CHECKS_TIMEOUT_MS = 30 * 60 * 1000

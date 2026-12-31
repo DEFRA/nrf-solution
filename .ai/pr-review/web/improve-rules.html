@@ -400,18 +400,15 @@
                     ...renderMarkdown(changes.notDone)
                   ]
                 : []),
+              el({ tag: 'h3', text: 'Draft PRs' }),
+              el({
+                tag: 'ul',
+                children: (changes.prs ?? []).map(pullRequestItem)
+              }),
               el({
                 tag: 'p',
-                text: `Review them with git diff, then commit what it changed here (the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md) on a branch off main, with this report and its snapshot: .ai/pr-review/insights/applied-analyses/${id}.md and .json. The rest of .ai/pr-review/insights stays on the branch the bridge runs from.`
+                text: `Review each PR and mark it ready. The report and its snapshot are in nrf-solution's: .ai/pr-review/insights/applied-analyses/${id}.md and .json. Commit them, and the rest of .ai/pr-review/insights, on the branch the bridge runs from too.`
               }),
-              ...(changes.repos?.length
-                ? [
-                    el({
-                      tag: 'p',
-                      text: `Lint or rule changes are in ${changes.repos.join(', ')}: run each repo's tests, then raise a PR for each. A setting that needed code fixes may be easier to review in a PR of its own; Changes made says which ones did.`
-                    })
-                  ]
-                : []),
               ...(changes.skipped?.length
                 ? [
                     el({
@@ -420,11 +417,32 @@
                     })
                   ]
                 : []),
-              ...(changes.why ?? []).flatMap(whySection)
+              ...(changes.why ?? [])
+                .filter(({ repo }) => !isOpened({ repo, changes }))
+                .flatMap(whySection)
             ]
           : []
 
-      // A PR's Why section, drafted when the changes were made, to paste
+      // One of the PRs opened for the changes, or why it wasn't.
+      const pullRequestItem = ({ repo, url, problem }) =>
+        el({
+          tag: 'li',
+          children: url
+            ? [
+                `${repo}: `,
+                el({ tag: 'a', text: url, attrs: { href: url } }),
+                problem ? ` (${problem})` : ''
+              ]
+            : [`${repo}: not opened. ${problem}`]
+        })
+
+      // The model may name a repo by its folder or its name.
+      const isOpened = ({ repo, changes }) =>
+        (changes.prs ?? []).some(
+          (pr) => pr.url && pr.repo.split('/').at(-1) === repo.split('/').at(-1)
+        )
+
+      // The Why section of a PR that wasn't opened, to paste
       // into its description so a reviewer can judge them on the problems
       // they fix.
       const whySection = ({ repo, section }) => {
@@ -720,7 +738,7 @@
       document.getElementById('apply').onclick = async () => {
         if (
           !confirm(
-            "Have the model make this report's changes? It edits the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md here. It switches each submodule, and nrf-library if it's beside nrf-solution, with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag, and edits their own rules and docs. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. Review the changes with git diff, commit what it changed here on a branch off main with the report and snapshot it saves in .ai/pr-review/insights/applied-analyses, and raise a PR for each repo it changed, pasting in the Why section it drafts for each."
+            "Have the model make this report's changes? It edits the rules, skills, agents, docs, AGENTS.md, CLAUDE.md and README.md here. It switches each submodule, and nrf-library if it's beside nrf-solution, with nothing uncommitted to the latest main (your branches are kept), then turns on the report's lint settings there, fixing the code they flag, and edits their own rules and docs. It then records the analysis as applied: the next analysis compares with this one, the reminder restarts once the changes merge to main, and the report's rule renames are saved. It then opens a draft PR on GitHub, off main, in each repo it changed, running that repo's tests first. If nrf-library changes, it gives it a new version, and opens a draft PR moving each service to it."
           )
         ) {
           return

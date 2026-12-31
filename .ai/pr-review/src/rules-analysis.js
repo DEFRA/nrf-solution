@@ -68,17 +68,22 @@ const ANALYSIS_SCHEMA = {
  * @property {string} made - The changes it made, in markdown
  * @property {string} notDone - The proposals it didn't make, and why (a lint setting in a submodule with work in progress, for example), in markdown
  * @property {string[]} [repos] - The repos it changed, submodules or beside the checkout, each needing its own PR; missing from analyses applied before it could change them
+ * @property {string[]} [onMain] - The repos it switched to the latest main, so could change; missing from analyses applied before PRs were opened for you
+ * @property {import('./rules-prs.js').RulesPullRequest[]} [prs] - The draft PRs opened for its changes; missing from analyses applied before they were
  * @property {import('./apply-repos.js').SkippedRepo[]} [skipped] - The repos it couldn't switch to the latest main, so left alone
  * @property {import('./rules-run.js').RuleTargets} [targets] - What its changes were meant to reduce, to measure them against; missing from analyses applied before it was saved
  * @property {PrWhy[]} [why] - A Why section for each PR to raise, giving the analysis's reasons for the changes in it; missing from analyses applied before it was drafted
  */
 
 /**
- * The Why section of one PR raising an applied analysis's changes, for the
- * reviewer to judge them on the problems they fix.
+ * What the model wrote for one PR raising an applied analysis's changes, with
+ * a Why section for the reviewer to judge them on the problems they fix.
  * @typedef {object} PrWhy
  * @property {string} repo - The repo the PR is in: nrf-solution for the changes here, or a submodule or nrf-library
  * @property {string} section - The section, in markdown, starting with its "## Why" heading
+ * @property {string} [summary] - What the PR changes, as a markdown list; missing from analyses applied before PRs were opened for you, as are the next two
+ * @property {string} [notes] - What a reviewer must know, such as what's untested, as a markdown list; empty if nothing
+ * @property {string} [blastRadius] - How much a fault could break, and why, e.g. "Low - rules for coding agents only"
  */
 
 /**

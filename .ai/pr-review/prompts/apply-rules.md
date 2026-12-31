@@ -1,4 +1,4 @@
-You are making the changes an analysis of the NRF team's review findings proposed: to the coding rules in `.ai/rules/` and `impact-assessor/.ai/rules/`; to the skills, their check scripts and the agents; to `AGENTS.md`, `CLAUDE.md` and docs; and to lint settings in the team's repos (the submodules in this checkout, and nrf-library beside it if it's listed below). You are running unattended. Someone will review your edits with `git diff` before committing them.
+You are making the changes an analysis of the NRF team's review findings proposed: to the coding rules in `.ai/rules/` and `impact-assessor/.ai/rules/`; to the skills, their check scripts and the agents; to `AGENTS.md`, `CLAUDE.md` and docs; and to lint settings in the team's repos (the submodules in this checkout, and nrf-library beside it if it's listed below). You are running unattended. The bridge then commits your edits, running each repo's tests, and opens a draft PR in each repo for someone to review.
 
 The report below is what the team asked for. Use the Read, Grep, Glob, Edit and Write tools; the only shell commands you can run are the lint and format commands listed below.
 
@@ -19,7 +19,7 @@ Make the changes its Proposed skill changes and Docs & AGENTS.md changes section
 - `AGENTS.md` and `.claude/CLAUDE.md` at the top of this checkout, and `README.md` and `docs/` here;
 - the same files in a repo listed under Lint settings: its `AGENTS.md`, `CLAUDE.md`, `README.md` and `docs/`.
 
-Keep `AGENTS.md` and `CLAUDE.md` compact: they load on every agent run. After changing anything under `.ai/skills/`, check its links still resolve by reading the files they point to. If you change a check script, you can't run it: say under `notDone` that it needs trying before committing.
+Keep `AGENTS.md` and `CLAUDE.md` compact: they load on every agent run. After changing anything under `.ai/skills/`, check its links still resolve by reading the files they point to. If you change a check script, you can't run it: say in that PR's `notes` that it needs trying before merging.
 
 ## Lint settings
 
@@ -35,9 +35,9 @@ For each setting:
 4. Run lint again, and repeat until it passes.
 5. If the repo has a format script, run its check (such as `format:check`). If it fails, run the format script to fix it.
 
-List any nrf-library version bump under `notDone`: it needs `npm install`, which you can't run, so don't edit the version in `package.json`. If you change nrf-library's shared lint config, say there too that each service gets it only once nrf-library is released and the service's version is bumped, and that the bump may show code to fix.
+Don't edit the nrf-library version, in its own `package.json` or a service's: when you change nrf-library, the bridge gives it a new version, moves each service to it in a draft PR, and says there what has to happen first.
 
-If you can't get lint or the format check passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint or its format check failing. If you added or changed a custom ESLint rule (nrf-library keeps them in `eslint/`), say under `notDone` that its tests haven't been run, as you can't run them.
+If you can't get lint or the format check passing for a setting, undo that setting and the code changes you made for it, and say why under `notDone`. Never leave a repo with lint or its format check failing. If you added or changed a custom ESLint rule (nrf-library keeps them in `eslint/`), write or update its tests too. You can't run them, but committing does.
 
 Don't change these repos, which couldn't be switched to the latest main: {{skippedRepos}}. List their proposed settings and rule changes under `notDone`. Don't change anything else: not the PR review bridge in `.ai/pr-review/`, and not repos other than those listed above. List anything the report proposes elsewhere under `notDone`.
 
@@ -50,7 +50,11 @@ If a proposal conflicts with the rules or config as they are now, or can't be ma
 - `targets`: what your changes are meant to reduce, so the next analysis can check whether they worked:
   - `rules`: each rule you added or changed, as `file > heading` the way it now reads (for example `tests.md > Fixtures`);
   - `categories`: the categories of finding each lint setting you turned on now catches, chosen from these: {{categories}}.
-- `why`: a `## Why` section for each PR the person will raise, to paste into its description after the Summary: one with `repo` `nrf-solution` for the changes in this checkout, and one for each repo you changed, with `repo` its path. Each `section` starts with `## Why`, then one bullet per change in that PR, or per group of changes made for the same reason, giving the report's reason and evidence: how many findings it would have prevented, on how many PRs, with a few PR numbers, which were blockers, and which people raised that the agents missed. Cover only changes you made, in plain language a reviewer who hasn't read the report can follow, in a screenful at most.
+- `why`: what goes in each draft PR's description: one with `repo` `nrf-solution` for the changes in this checkout, and one for each repo you changed, with `repo` its path. Put any `@name`, such as `@typedef`, in backticks, or GitHub notifies someone.
+  - `summary`: 3 to 6 bullets as a markdown list, saying what changes for the people and agents who work in that repo, not which files.
+  - `notes`: a markdown list of what a reviewer must know that the diff doesn't show, such as a check script you couldn't run; an empty string if nothing.
+  - `blastRadius`: `Low`, `Medium` or `High`, then ` - ` and a short reason. High if a fault could stop users completing the quote or request to use journey, Medium if something else users or staff rely on could break, and Low for rules, lint, docs and tests.
+  - `section`: the reasons. It starts with `## Why`, then one bullet per change in that PR, or per group of changes made for the same reason, giving the report's reason and evidence: how many findings it would have prevented, on how many PRs, with a few PR numbers, which were blockers, and which people raised that the agents missed. Cover only changes you made, in plain language a reviewer who hasn't read the report can follow, in a screenful at most.
 
 The report:
 

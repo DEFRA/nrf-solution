@@ -11,6 +11,7 @@ export const owner = 'DEFRA'
 export const frontendRepo = 'nrf-frontend'
 export const backendRepo = 'nrf-backend'
 export const libraryRepo = 'nrf-library'
+export const solutionRepo = 'nrf-solution'
 /** Where the repos are checked out in nrf-solution. */
 export const frontendPath = 'frontend'
 export const backendPath = 'backend'
@@ -322,6 +323,12 @@ export const savedAnalysis = {
   appliedOn: null,
   changes: null
 }
+
+/** The Why section of a PR applying it. */
+export const whySection = '## Why\n\n- Fixtures: 27 findings'
+/** The nrf-library release its changes need, after the latest. */
+export const releasedLibraryVersion = '5.3.0'
+export const nextLibraryVersion = '5.4.0'
 
 /**
  * @param {RegExp} reason - What the refusal should say

@@ -1398,6 +1398,15 @@ describe('createOwnPullRequests', () => {
       assert.equal(checks.fix.mock.callCount(), 0)
     })
 
+    it("leaves a draft's, which can fail on purpose", async () => {
+      const { job, own, checks, runQueued } = setUpFailed()
+
+      await own.refresh({ job, view: { ...failedView, readyAt: null } })
+      await runQueued()
+
+      assert.equal(checks.fix.mock.callCount(), 0)
+    })
+
     it('waits for every check to finish', async () => {
       const { job, own, checks, runQueued } = setUpFailed()
       const running = {
