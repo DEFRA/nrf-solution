@@ -12,16 +12,17 @@ const DAILY_SPAN_DAYS = 60
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
- * Blockers and suggestions per review over a stretch of reviews.
+ * Findings per review over a stretch of reviews, by severity.
  * @typedef {object} FindingRates
  * @property {number} reviews - Reviews in it
  * @property {number} blockersPerReview - Blockers per review, to 2 places
  * @property {number} suggestionsPerReview - Suggestions per review, to 2 places
+ * @property {number} nitsPerReview - Nits per review, to 2 places
  */
 
 /**
- * Blockers and suggestions per review in one day or week: the day, or the
- * Monday of the week (YYYY-MM-DD), and its rates.
+ * Findings per review in one day or week: the day, or the Monday of the week
+ * (YYYY-MM-DD), and its rates.
  * @typedef {FindingRates & { date: string }} TrendPoint
  */
 
@@ -38,8 +39,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
  */
 
 /**
- * How blockers and suggestions per review have changed over time, and when
- * analyses updated the rules, for the Insights page's chart.
+ * How findings per review have changed over time, and when analyses updated
+ * the rules, for the Insights page's chart.
  * @typedef {object} FindingsTrend
  * @property {'day' | 'week'} bucket - What each point counts
  * @property {TrendPoint[]} points - One per day or week with a review, oldest first
@@ -66,7 +67,7 @@ const rateOf = ({ count, over }) => Math.round((count / over) * 100) / 100
 
 /**
  * @param {import('./insights.js').InsightLogs} counted - Full reviews' findings, and the full reviews
- * @returns {FindingRates} Blockers and suggestions per review across them
+ * @returns {FindingRates} Findings per review across them
  */
 const ratesOf = ({ findings, reviews }) => {
   const over = reviews.length
@@ -75,15 +76,16 @@ const ratesOf = ({ findings, reviews }) => {
   return {
     reviews: over,
     blockersPerReview: rateOf({ count: ofSeverity('blocker'), over }),
-    suggestionsPerReview: rateOf({ count: ofSeverity('suggestion'), over })
+    suggestionsPerReview: rateOf({ count: ofSeverity('suggestion'), over }),
+    nitsPerReview: rateOf({ count: ofSeverity('nit'), over })
   }
 }
 
 /**
- * Blockers and suggestions per review in each day with a review, or each
- * week once the reviews span more than DAILY_SPAN_DAYS. Reviews while coding
- * and of PRs count together; follow-up checks don't count, as they only look
- * at new commits, nor do people's comments, as they aren't a review's findings.
+ * Findings per review in each day with a review, or each week once the
+ * reviews span more than DAILY_SPAN_DAYS. Reviews while coding and of PRs
+ * count together; follow-up checks don't count, as they only look at new
+ * commits, nor do people's comments, as they aren't a review's findings.
  * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }} logs - Every finding and review
  * @returns {Pick<FindingsTrend, 'bucket' | 'points'>} The points, and what each counts
  */

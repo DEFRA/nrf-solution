@@ -57,6 +57,14 @@ describe('parseFilters', () => {
     })
   })
 
+  it('reads which rules update to count since', () => {
+    const { since } = parseFilters(
+      new URLSearchParams({ since: rulesUpdate.id })
+    )
+
+    assert.equal(since, rulesUpdate.id)
+  })
+
   it('shows both stages, and ignores blank or unrecognised values', () => {
     const params = new URLSearchParams({
       stage: 'merged',

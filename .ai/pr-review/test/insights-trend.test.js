@@ -25,7 +25,7 @@ import {
 } from './fixtures.js'
 
 describe('findingsTrend', () => {
-  it('gives blockers and suggestions per review for each day with a review, at both stages', () => {
+  it('gives findings of each severity per review for each day with a review, at both stages', () => {
     const logs = logsOf([
       loggedReview({ findings: [blockerFinding, suggestionFinding] }),
       loggedReview({
@@ -44,13 +44,15 @@ describe('findingsTrend', () => {
           date: reviewDate,
           reviews: 2,
           blockersPerReview: 1,
-          suggestionsPerReview: 0.5
+          suggestionsPerReview: 0.5,
+          nitsPerReview: 0.5
         },
         {
           date: nextDay,
           reviews: 1,
           blockersPerReview: 0,
-          suggestionsPerReview: 0
+          suggestionsPerReview: 0,
+          nitsPerReview: 0
         }
       ]
     })
@@ -68,7 +70,8 @@ describe('findingsTrend', () => {
         date: reviewDate,
         reviews: 1,
         blockersPerReview: 0,
-        suggestionsPerReview: 0
+        suggestionsPerReview: 0,
+        nitsPerReview: 0
       }
     ])
   })
@@ -177,10 +180,30 @@ describe('updateEffects', () => {
     assert.deepEqual(
       [first.before, first.since, second.before, second.since],
       [
-        { reviews: 1, blockersPerReview: 1, suggestionsPerReview: 0 },
-        { reviews: 1, blockersPerReview: 0, suggestionsPerReview: 1 },
-        { reviews: 1, blockersPerReview: 0, suggestionsPerReview: 1 },
-        { reviews: 1, blockersPerReview: 0, suggestionsPerReview: 0 }
+        {
+          reviews: 1,
+          blockersPerReview: 1,
+          suggestionsPerReview: 0,
+          nitsPerReview: 0
+        },
+        {
+          reviews: 1,
+          blockersPerReview: 0,
+          suggestionsPerReview: 1,
+          nitsPerReview: 0
+        },
+        {
+          reviews: 1,
+          blockersPerReview: 0,
+          suggestionsPerReview: 1,
+          nitsPerReview: 0
+        },
+        {
+          reviews: 1,
+          blockersPerReview: 0,
+          suggestionsPerReview: 0,
+          nitsPerReview: 0
+        }
       ]
     )
   })

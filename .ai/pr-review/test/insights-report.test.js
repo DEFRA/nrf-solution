@@ -8,11 +8,13 @@ import {
   headSha,
   loggedReview,
   logsOf,
+  nextDay,
   nitFinding,
   prRef,
   previousDay,
   reviewDate,
-  rulesUpdate
+  rulesUpdate,
+  staleAnalysisId
 } from './fixtures.js'
 
 const rulesRun = { due: false, message: 'Not due yet.' }
@@ -99,32 +101,48 @@ describe('insightsReport', () => {
     )
   })
 
-  it('counts only the reviews since the rules were last updated, when asked, but charts every review', () => {
+  describe('counting since a rules update', () => {
+    const earlier = { ...rulesUpdate, id: staleAnalysisId, day: previousDay }
+    const latest = { ...rulesUpdate, day: reviewDate }
     const logs = logsOf([
       loggedReview({ findings: [blockerFinding], date: previousDay }),
-      loggedReview({ findings: [] })
+      loggedReview({ findings: [blockerFinding] }),
+      loggedReview({ findings: [], date: nextDay })
     ])
-    const updated = {
-      ...rulesRun,
-      lastUpdate: { ...rulesUpdate, day: previousDay }
-    }
+    /**
+     * @param {{ asked?: string, updates?: import('../src/rules-updates.js').RulesUpdate[] }} counting - The update to count since, and those merged
+     * @returns {import('../src/insights-report.js').InsightsReport} The report
+     */
+    const since = ({ asked, updates = [earlier, latest] }) =>
+      reportOf({
+        ...logs,
+        filters: { stage: 'all', ...(asked && { since: asked }) },
+        updates
+      })
 
-    const since = reportOf({
-      ...logs,
-      filters: { stage: 'all', since: 'update' },
-      rulesRun: updated
-    })
-    const ever = reportOf({ ...logs, rulesRun: updated })
-    const noUpdateYet = reportOf({
-      ...logs,
-      filters: { stage: 'all', since: 'update' }
+    it('counts only the reviews after the latest or the one asked for, but charts every review', () => {
+      const sinceLatest = since({ asked: 'update' })
+      const sinceEarlier = since({ asked: earlier.id })
+
+      assert.equal(sinceLatest.countedSince, latest.id)
+      assert.equal(sinceLatest.reviews, 1)
+      assert.equal(sinceLatest.findings, 0)
+      assert.equal(sinceLatest.trend.points.length, 3)
+      assert.equal(sinceEarlier.countedSince, earlier.id)
+      assert.equal(sinceEarlier.reviews, 2)
+      assert.deepEqual(sinceEarlier.updates, [earlier, latest])
     })
 
-    assert.equal(since.reviews, 1)
-    assert.equal(since.findings, 0)
-    assert.equal(since.trend.points.length, 2)
-    assert.equal(ever.reviews, 2)
-    assert.equal(noUpdateYet.reviews, 2)
+    it('counts every review when none is asked for, none has merged or the one asked for is unknown', () => {
+      for (const report of [
+        since({}),
+        since({ asked: 'update', updates: [] }),
+        since({ asked: earlier.id, updates: [latest] })
+      ]) {
+        assert.equal(report.countedSince, null)
+        assert.equal(report.reviews, 3)
+      }
+    })
   })
 
   it('sums up the comparisons of agent reviews of the same commit', () => {

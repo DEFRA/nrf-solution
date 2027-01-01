@@ -7,6 +7,12 @@ export const UNKNOWN_MODEL = 'unknown'
 /** A date, as the logs record them. */
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
+/** What counts only records after the latest rules update, whichever that is. */
+export const LATEST_UPDATE = 'update'
+
+/** An applied analysis's ID, e.g. 2026-12-16T10-30-00.000Z. */
+const UPDATE_ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z$/
+
 /**
  * What the Insights page is filtered to. Stage comes first: whether a
  * problem was left by the coding agent or got through to a PR is the
@@ -17,7 +23,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  * @property {string} [model] - e.g. claude-opus-5-5, or UNKNOWN_MODEL for records saved before the model was
  * @property {string} [from] - The first day (YYYY-MM-DD)
  * @property {string} [to] - The last day (YYYY-MM-DD)
- * @property {'update'} [since] - Only reviews since the rules were last updated from an analysis, for the breakdown; the chart always shows every review
+ * @property {string} [since] - Only reviews since a rules update, for the breakdown: its analysis's ID, or LATEST_UPDATE. The chart always shows every review
  * @property {import('./rules-updates.js').RulesUpdate} [afterUpdate] - Only records after this rules update
  */
 
@@ -30,6 +36,12 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  */
 export const isAfter = ({ record, update }) =>
   !update || (record.at ? record.at > update.at : record.date > update.day)
+
+/**
+ * @param {string} since - What the page's query says to count since
+ * @returns {boolean} Whether it names a rules update
+ */
+const isUpdate = (since) => since === LATEST_UPDATE || UPDATE_ID.test(since)
 
 /**
  * @param {URLSearchParams} params - The page's query
@@ -48,7 +60,7 @@ export function parseFilters(params) {
     ...(text('model') && { model: text('model') }),
     ...(date('from') && { from: date('from') }),
     ...(date('to') && { to: date('to') }),
-    ...(params.get('since') === 'update' && { since: 'update' })
+    ...(isUpdate(params.get('since') ?? '') && { since: params.get('since') })
   }
 }
 

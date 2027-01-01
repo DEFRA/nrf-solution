@@ -1,6 +1,11 @@
 import { reviewerBreakdown } from './by-reviewer.js'
 import { config } from './config.js'
-import { filterOptions, filterRecords, repoOf } from './insights-filters.js'
+import {
+  filterOptions,
+  filterRecords,
+  LATEST_UPDATE,
+  repoOf
+} from './insights-filters.js'
 import { readRecords, summariseInsights } from './insights.js'
 import { overlapSummary } from './overlap.js'
 import { isPrReview } from './patterns.js'
@@ -26,11 +31,12 @@ import { createUnpulledCounter } from './unpulled.js'
  * What the Insights page shows, for the filters it asks for: what kinds of
  * problem reviews find and how many reviews that's from, what the page
  * counts of each finding, which models catch the most blockers and what people
- * caught that they missed, how blockers and suggestions per review have
- * changed over time and when the rules changed, when the rules are next due
- * an update, whether agent reviews of the same commit caught the same
- * blockers, and how many reviews on main aren't pulled yet.
- * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, prs: number, codingReviews: number, byReviewer: import('./by-reviewer.js').ReviewerBreakdown, items: ListedFinding[], trend: import('./insights-trend.js').FindingsTrend, rulesRun: import('./rules-run.js').RulesRunStatus, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
+ * caught that they missed, how findings per review have changed over time and
+ * when the rules changed, when the rules are next due an update, every update
+ * so far and the one the breakdown counts since (its ID, or null for every
+ * review), whether agent reviews of the same commit caught the same blockers,
+ * and how many reviews on main aren't pulled yet.
+ * @typedef {import('./insights.js').InsightsSummary & { filters: import('./insights-filters.js').InsightsFilters, options: import('./insights-filters.js').FilterOptions, stageCounts: StageCounts, reviews: number, prs: number, codingReviews: number, byReviewer: import('./by-reviewer.js').ReviewerBreakdown, items: ListedFinding[], trend: import('./insights-trend.js').FindingsTrend, rulesRun: import('./rules-run.js').RulesRunStatus, updates: import('./rules-updates.js').RulesUpdate[], countedSince: string | null, overlap: import('./overlap.js').OverlapSummary, unpulled: number | null }} InsightsReport
  */
 
 /**
@@ -74,22 +80,41 @@ const listed = ({
 })
 
 /**
- * The records the breakdown counts: those shown, or only those since the
- * rules were last updated from an analysis, if asked for and there's been
- * one (see isAfter).
- * @param {{ shown: { findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }, filters: import('./insights-filters.js').InsightsFilters, rulesRun: import('./rules-run.js').RulesRunStatus }} records - The records shown, the filters, and when the rules were last updated
- * @returns {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[] }} The records to count
+ * @param {{ since: string | undefined, updates: import('./rules-updates.js').RulesUpdate[] }} asked - What the breakdown is asked to count since, and every rules update merged to main, oldest first
+ * @returns {import('./rules-updates.js').RulesUpdate | null} The update, or null to count every review: none was asked for, or it isn't on main
  */
-const sinceUpdate = ({ shown, filters, rulesRun }) =>
-  filters.since === 'update' && rulesRun.lastUpdate
+const updateAsked = ({ since, updates }) =>
+  (since === LATEST_UPDATE
+    ? updates.at(-1)
+    : updates.find(({ id }) => id === since)) ?? null
+
+/**
+ * The records the breakdown counts: those shown, or only those after a rules
+ * update (see isAfter).
+ * @param {{ shown: import('./insights.js').InsightLogs, update: import('./rules-updates.js').RulesUpdate | null }} records - The records shown, and the update (null for none)
+ * @returns {import('./insights.js').InsightLogs} The records to count
+ */
+const countedSince = ({ shown, update }) =>
+  update
     ? filterRecords({
         ...shown,
-        filters: { stage: 'all', afterUpdate: rulesRun.lastUpdate }
+        filters: { stage: 'all', afterUpdate: update }
       })
     : shown
 
 /**
- * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, appliedAnalyses: import('./insights-trend.js').AppliedAnalysis[], rulesRun: import('./rules-run.js').RulesRunStatus, overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each analysis merged to main since the first review shown, when the rules are next due an update, every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
+ * @param {import('./insights.js').ReviewRecord[]} reviews - The reviews to count
+ * @returns {Pick<InsightsReport, 'reviews' | 'prs' | 'codingReviews'>} How many were of PRs, of how many PRs, and while coding
+ */
+const reviewCountsOf = (reviews) => ({
+  reviews: reviews.filter(isPrReview).length,
+  // Counted as the Improve rules & skills page counts them, so the two agree.
+  prs: prsReviewedSince({ reviews, update: null }),
+  codingReviews: reviews.filter(({ stage }) => stage === 'coding').length
+})
+
+/**
+ * @param {{ findings: import('./insights.js').LoggedFinding[], reviews: import('./insights.js').ReviewRecord[], outcomes: import('./insights.js').OutcomeRecord[], filters: import('./insights-filters.js').InsightsFilters, appliedAnalyses: import('./insights-trend.js').AppliedAnalysis[], rulesRun: import('./rules-run.js').RulesRunStatus, updates?: import('./rules-updates.js').RulesUpdate[], overlaps?: import('./overlap.js').OverlapRecord[], unpulled: number | null }} insights - Every finding and review, every outcome, the filters, each analysis merged to main since the first review shown, when the rules are next due an update, every rules update merged to main (oldest first), every comparison of agent reviews, and how many reviews on main aren't pulled (null if unknown)
  * @returns {InsightsReport} The report
  */
 export function insightsReport({
@@ -99,29 +124,25 @@ export function insightsReport({
   filters,
   appliedAnalyses: applied,
   rulesRun,
+  updates = [],
   overlaps = [],
   unpulled
 }) {
   const shown = filterRecords({ findings, reviews, filters })
-  const counted = sinceUpdate({ shown, filters, rulesRun })
-  const bothStages = sinceUpdate({
-    shown: filterRecords({
-      findings,
-      reviews,
-      filters: { ...filters, stage: 'all' }
-    }),
-    filters,
-    rulesRun
+  const update = updateAsked({ since: filters.since, updates })
+  const counted = countedSince({ shown, update })
+  const bothStages = filterRecords({
+    findings,
+    reviews,
+    filters: { ...filters, stage: 'all' }
   })
   return {
     filters,
     options: filterOptions({ findings, reviews }),
-    stageCounts: stageCountsOf(bothStages.findings),
-    reviews: counted.reviews.filter(isPrReview).length,
-    // Counted as the Improve rules & skills page counts them, so the two agree.
-    prs: prsReviewedSince({ reviews: counted.reviews, update: null }),
-    codingReviews: counted.reviews.filter(({ stage }) => stage === 'coding')
-      .length,
+    stageCounts: stageCountsOf(
+      countedSince({ shown: bothStages, update }).findings
+    ),
+    ...reviewCountsOf(counted.reviews),
     byReviewer: reviewerBreakdown(counted),
     ...summariseInsights({ findings: counted.findings, outcomes }),
     items: counted.findings.map(listed),
@@ -130,6 +151,8 @@ export function insightsReport({
       appliedAnalyses: updateEffects({ applied, ...shown })
     },
     rulesRun,
+    updates,
+    countedSince: update?.id ?? null,
     overlap: overlapSummary(overlaps),
     unpulled
   }
@@ -157,6 +180,7 @@ export async function currentInsightsReport(filters) {
       since: shown.reviews.map(({ date }) => date).sort()[0]
     }),
     rulesRun: await currentRulesRunStatus({ updates }),
+    updates: updates.merged,
     overlaps: await readRecords(config.overlapsFile),
     unpulled: await countUnpulled()
   })
