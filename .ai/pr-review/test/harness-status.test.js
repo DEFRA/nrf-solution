@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { harnessStatuses } from '../src/harness-status.js'
-import { allHarnesses } from '../src/harness.js'
+import { allHarnesses, harnessNamed } from '../src/harness.js'
 import {
   codexOnApiKey,
   notLoggedIn,
@@ -17,7 +17,9 @@ const exited = (stdout) => () => {
   throw Object.assign(new Error('exited 1'), { stdout })
 }
 
-const localModels = { review: 'qwen', repeats: 'qwen', humanComments: 'qwen' }
+const localModels = {
+  models: { review: 'qwen', repeats: 'qwen', humanComments: 'qwen' }
+}
 
 describe('harnessStatuses', () => {
   /**
@@ -35,7 +37,7 @@ describe('harnessStatuses', () => {
     const statuses = await harnessStatuses({
       run: async ({ command }) => answers[command](),
       harnesses: allHarnesses().map((harness) =>
-        harness.name === 'ollama' ? { ...harness, models: ollama } : harness
+        harness.name === 'ollama' ? { ...harness, uses: ollama } : harness
       )
     })
     return Object.fromEntries(
@@ -120,5 +122,20 @@ describe('harnessStatuses', () => {
     assert.match(stopped.ollama.problem, /isn't running/)
     assert.match(empty.ollama.problem, /no model that can call tools/)
     assert.equal(empty.codex, undefined)
+  })
+
+  it("says when a model has to be loaded first, which doesn't stop it being used", async () => {
+    const [ollama] = await harnessStatuses({
+      run: async () => 'codex-cli 0.180.0',
+      harnesses: [
+        {
+          ...harnessNamed('ollama'),
+          uses: async () => ({ ...localModels, needsLoading: true })
+        }
+      ]
+    })
+
+    assert.equal(ollama.needsLoading, true)
+    assert.equal(ollama.notReady, undefined)
   })
 })

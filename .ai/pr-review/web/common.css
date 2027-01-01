@@ -69,7 +69,8 @@ header {
 #harness .marker {
   width: auto;
 }
-/* A coding agent that can't be used until you do something. */
+/* A coding agent that can't be used until you do something, or whose next
+   run will be slow to start. */
 .not-ready {
   color: var(--warn);
 }

@@ -63,20 +63,30 @@ describe('the coding agent chosen', () => {
     }
     afterEach(() => mock.restoreAll())
 
-    it('uses the one Ollama has for every kind of run', async () => {
-      useOllama(fakeOllama())
-
-      assert.deepEqual(await chosenHarness().models(), {
+    it('uses the one Ollama has for every kind of run, and says if it has to be loaded first', async () => {
+      const models = {
         review: localModel,
         repeats: localModel,
         humanComments: localModel
+      }
+
+      useOllama(fakeOllama())
+      assert.deepEqual(await chosenHarness().uses(), {
+        models,
+        needsLoading: true
       })
       assert.equal(await modelFor('review'), localModel)
+
+      useOllama(fakeOllama({ loaded: [{ name: localModel }] }))
+      assert.deepEqual(await chosenHarness().uses(), {
+        models,
+        needsLoading: false
+      })
     })
 
     it("can't say which when Ollama has none that will do, or isn't running", async () => {
       useOllama(fakeOllama({ models: [] }))
-      assert.equal(await chosenHarness().models(), undefined)
+      assert.equal(await chosenHarness().uses(), undefined)
       assert.equal(await modelFor('review'), undefined)
 
       useOllama(async () => {

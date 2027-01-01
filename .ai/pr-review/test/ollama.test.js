@@ -18,12 +18,19 @@ describe('ollamaModel', () => {
     ollamaModel({ fetch: fakeOllama({ loaded, models }) })
 
   it('is the one loaded, even if a newer one is there', async () => {
-    assert.equal(await modelWith([{ name: older }]), older)
+    assert.deepEqual(await modelWith([{ name: older }]), {
+      name: older,
+      isLoaded: true
+    })
   })
 
   it('is the newest that can call tools when none that can is loaded', async () => {
-    assert.equal(await modelWith([]), localModel)
-    assert.equal(await modelWith([{ name: 'qwen3-embedding' }]), localModel)
+    for (const loaded of [[], [{ name: 'qwen3-embedding' }]]) {
+      assert.deepEqual(await modelWith(loaded), {
+        name: localModel,
+        isLoaded: false
+      })
+    }
   })
 
   it('is nothing when none can call tools', async () => {

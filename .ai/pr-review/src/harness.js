@@ -4,12 +4,19 @@ import { config } from './config.js'
 import { ollamaModel } from './ollama.js'
 
 /**
+ * What a coding agent would run on now.
+ * @typedef {object} HarnessModels
+ * @property {Record<import('./types.js').ModelTask, string>} models - The model for each kind of run
+ * @property {boolean} [needsLoading] - Whether the next run has to load it first, if it's on this machine
+ */
+
+/**
  * A coding agent the bridge can run headless, on your own plan or machine.
  * @typedef {object} Harness
  * @property {import('./types.js').HarnessName} name - The name it's saved under
  * @property {string} label - What people call it
  * @property {(request: import('./types.js').ModelRequest) => Promise<import('./types.js').ModelAnswer>} ask - How to ask it something
- * @property {() => Promise<Record<import('./types.js').ModelTask, string> | undefined>} models - The model it uses for each kind of run now, or undefined if it has none that will do
+ * @property {() => Promise<HarnessModels | undefined>} uses - What it would run on now, or undefined if it has no model that will do
  * @property {{ pullRequest: string, commit: string }} credit - How a PR's description and a commit say it wrote them
  */
 
@@ -20,7 +27,7 @@ const HARNESSES = new Map(
       name: 'claude',
       label: 'Claude Code',
       ask: askClaude,
-      models: async () => config.models.claude,
+      uses: async () => ({ models: config.models.claude }),
       credit: {
         pullRequest:
           '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
@@ -31,7 +38,7 @@ const HARNESSES = new Map(
       name: 'codex',
       label: 'Codex',
       ask: askCodex,
-      models: async () => config.models.codex,
+      uses: async () => ({ models: config.models.codex }),
       credit: {
         pullRequest: '🤖 Generated with [Codex](https://openai.com/codex/)',
         commit: 'Co-Authored-By: Codex <noreply@openai.com>'
@@ -41,9 +48,14 @@ const HARNESSES = new Map(
       name: 'ollama',
       label: 'Ollama / Codex',
       ask: askOllama,
-      models: async () => {
-        const model = await ollamaModel()
-        return model && { review: model, repeats: model, humanComments: model }
+      uses: async () => {
+        const found = await ollamaModel()
+        if (!found) return undefined
+        const { name, isLoaded } = found
+        return {
+          models: { review: name, repeats: name, humanComments: name },
+          needsLoading: !isLoaded
+        }
       },
       credit: {
         pullRequest:
@@ -93,8 +105,8 @@ export const chosenHarness = () => chosen
  * @returns {Promise<string | undefined>} The model the coding agent chosen would use for it now, if it can tell
  */
 export const modelFor = async (task) => {
-  const models = await chosen.models().catch(() => undefined)
-  return models?.[task]
+  const uses = await chosen.uses().catch(() => undefined)
+  return uses?.models[task]
 }
 
 /**

@@ -36,7 +36,7 @@ async function ask({ path, body, timeoutMs = ANSWER_TIMEOUT_MS, fetch }) {
  * unloads idle ones, the one added last. Only one that can hold a
  * conversation and call tools will do, which an embedding model can't.
  * @param {{ fetch?: typeof globalThis.fetch }} [options] - How to fetch
- * @returns {Promise<string | undefined>} Its name, or undefined if there's none that will do; fails if Ollama isn't running
+ * @returns {Promise<{ name: string, isLoaded: boolean } | undefined>} Its name and whether it's loaded, or undefined if there's none that will do; fails if Ollama isn't running
  */
 export async function ollamaModel({ fetch = globalThis.fetch } = {}) {
   /** @type {[{ models: OllamaModel[] }, { models: OllamaModel[] }]} */
@@ -49,9 +49,9 @@ export async function ollamaModel({ fetch = globalThis.fetch } = {}) {
       ['completion', 'tools'].every((needed) => capabilities.includes(needed))
     )
     .map(({ name }) => name)
-  return (
-    loaded.models.find(({ name }) => usable.includes(name))?.name ?? usable[0]
-  )
+  const inUse = loaded.models.find(({ name }) => usable.includes(name))
+  const name = inUse?.name ?? usable[0]
+  return name ? { name, isLoaded: Boolean(inUse) } : undefined
 }
 
 /**

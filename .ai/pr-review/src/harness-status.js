@@ -13,6 +13,7 @@ import { run as runCommand } from './run.js'
  * @property {import('./types.js').HarnessName} name - The coding agent
  * @property {string} label - What people call it
  * @property {Record<import('./types.js').ModelTask, string>} [models] - The model it uses for each kind of run, if it has one
+ * @property {boolean} [needsLoading] - Whether the next run has to load its model first, which doesn't stop it being used
  * @property {NotReady} [notReady] - What stops it being used, if anything does
  */
 
@@ -144,19 +145,18 @@ async function ollamaUnreachable(run) {
  * The models a coding agent uses, or what stops it having any: only Ollama's
  * can be missing.
  * @param {{ harness: import('./harness.js').Harness, run: typeof runCommand }} lookup - The coding agent, and how to run commands
- * @returns {Promise<Pick<HarnessStatus, 'models' | 'notReady'>>} Either
+ * @returns {Promise<Pick<HarnessStatus, 'models' | 'needsLoading' | 'notReady'>>} Either
  */
 async function modelsOf({ harness, run }) {
   try {
-    const models = await harness.models()
-    return models
-      ? { models }
-      : {
-          notReady: {
-            problem: 'Ollama has no model that can call tools.',
-            fix: 'ollama pull gpt-oss:20b'
-          }
+    return (
+      (await harness.uses()) ?? {
+        notReady: {
+          problem: 'Ollama has no model that can call tools.',
+          fix: 'ollama pull gpt-oss:20b'
         }
+      }
+    )
   } catch {
     return { notReady: await ollamaUnreachable(run) }
   }

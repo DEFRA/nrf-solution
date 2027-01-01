@@ -109,10 +109,19 @@ const describeModels = ({ review, repeats, humanComments }) => [
   `${modelName(humanComments)} to sort people's comments`
 ]
 
+// Says the model Ollama would use isn't loaded. The run loads it itself, so
+// it can still be chosen.
+const notLoaded = (model) =>
+  el({
+    tag: 'span',
+    className: 'not-ready',
+    text: `${model} isn't loaded in Ollama. The next run will load it first.`
+  })
+
 // One coding agent to choose, with the models it uses, or what stops it
 // being used and the command that fixes it.
 const harnessChoice = ({ harness, chosen, onChoose }) => {
-  const { name, label, models, notReady } = harness
+  const { name, label, models, needsLoading, notReady } = harness
   // One model of your own does everything, so it's named beside the agent.
   const isLocal = name === 'ollama'
   const title = isLocal && models ? `${label} (${models.review})` : label
@@ -132,7 +141,9 @@ const harnessChoice = ({ harness, chosen, onChoose }) => {
     : (isLocal
         ? ['Runs on this machine, for all the work, without a plan']
         : describeModels(models)
-      ).map((text) => el({ tag: 'span', text }))
+      )
+        .map((text) => el({ tag: 'span', text }))
+        .concat(needsLoading ? [notLoaded(models.review)] : [])
   return el({
     tag: 'div',
     className: 'harness-choice',

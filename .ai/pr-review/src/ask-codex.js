@@ -368,7 +368,7 @@ async function answerWithTools({ request, backend }) {
  */
 export async function askOllama(request) {
   const { fetch, schema } = request
-  const model = await ollamaModel({ fetch })
+  const model = (await ollamaModel({ fetch }))?.name
   if (!model) throw new Error('Ollama has no model that can call tools.')
   await loadOllamaModel({ model, fetch })
   const asked = {
