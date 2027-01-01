@@ -106,6 +106,9 @@ export const config = {
   // How hard Codex thinks, unless a run asks for more: its own default for
   // the review model is low, too shallow for a review.
   codexEfforts: { review: 'medium', repeats: 'low', humanComments: 'medium' },
+  // The same for a local model, which is weaker, and uses none of a plan to
+  // think harder. It has the same time limit: reviewTimeoutMs.
+  localEfforts: { review: 'high', repeats: 'low', humanComments: 'medium' },
   // Packages Codex's runs download, as they can't write to your own caches.
   codexToolsDir: join(cacheDir, 'codex-tools'),
   // Proposing rule changes weighs every finding since the last update, about

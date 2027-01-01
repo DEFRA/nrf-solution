@@ -9,7 +9,7 @@ import { goneMessage, ollamaModel } from './ollama.js'
  * @typedef {object} HarnessModels
  * @property {import('./types.js').TaskModels} models - The model for each kind of run
  * @property {boolean} [needsLoading] - Whether the next run has to load it first, if it's on this machine
- * @property {import('./types.js').LocalModel[]} [choices] - The models it could use instead, if there's a choice, with their sizes in bytes
+ * @property {import('./types.js').LocalModel[]} [choices] - The models it could use instead, if there's a choice
  * @property {{ problem: string }} [notReady] - What's wrong with the model chosen, if anything is
  */
 

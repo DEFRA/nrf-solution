@@ -17,7 +17,7 @@ import { isOlder, versionIn } from './versions.js'
  * @property {string} label - What people call it
  * @property {import('./types.js').TaskModels} [models] - The model it uses for each kind of run, if it has one
  * @property {boolean} [needsLoading] - Whether the next run has to load its model first, which doesn't stop it being used
- * @property {import('./types.js').LocalModel[]} [choices] - The models it could use instead, if there's a choice, with their sizes in bytes
+ * @property {import('./types.js').LocalModel[]} [choices] - The models it could use instead, if there's a choice
  * @property {{ version: string, fix: string }} [newer] - A newer version of it, which may know of newer models, and the command that gets it
  * @property {NotReady} [notReady] - What stops it being used, if anything does
  */

@@ -117,6 +117,10 @@ const describeModels = ({ review, repeats, humanComments }) => [
 // A model's size, e.g. "14 GB".
 const formatSize = (bytes) => `${Math.max(1, Math.round(bytes / 1e9))} GB`
 
+// A model to pick, e.g. "gpt-oss:20b (14 GB, thinking)".
+const describeChoice = ({ name, size, canThink }) =>
+  `${name} (${formatSize(size)}, ${canThink ? 'thinking' : 'no thinking'})`
+
 // The models Ollama could use, to pick one from. One picked but since deleted
 // is shown too, so picking any other is a change.
 const modelPicker = ({ choices, model, isDisabled, onPick }) => {
@@ -126,11 +130,11 @@ const modelPicker = ({ choices, model, isDisabled, onPick }) => {
     attrs: { 'aria-label': 'Model in Ollama' },
     children: [
       ...(isGone ? [el({ tag: 'option', text: model })] : []),
-      ...choices.map(({ name, size }) =>
+      ...choices.map((choice) =>
         el({
           tag: 'option',
-          text: `${name} (${formatSize(size)})`,
-          attrs: { value: name }
+          text: describeChoice(choice),
+          attrs: { value: choice.name }
         })
       )
     ]
@@ -226,7 +230,7 @@ const harnessChoice = ({ harness, chosen, onChoose, onPick, onSignIn }) => {
 // The button, top right, that says which coding agent does the work. It says
 // what it's for until that's known.
 const harnessButton = () => {
-  const label = el({ tag: 'span', text: 'Coding agent' })
+  const label = el({ tag: 'span', text: 'Harness' })
   const button = el({
     tag: 'button',
     className: 'toggle',
@@ -239,7 +243,7 @@ const harnessButton = () => {
   })
   const show = ({ label: agent, notReady }) => {
     label.textContent = agent
-    button.setAttribute('aria-label', `Coding agent: ${agent}`)
+    button.setAttribute('aria-label', `Harness: ${agent}`)
     button.classList.toggle('not-ready', Boolean(notReady))
   }
   return { button, show }
@@ -248,7 +252,7 @@ const harnessButton = () => {
 // The panel it opens: the coding agents to choose from, and a message below.
 const harnessPanel = () => {
   const intro = [
-    el({ tag: 'legend', text: 'Agent used for reviews / coding' }),
+    el({ tag: 'legend', text: 'Harness' }),
     el({
       tag: 'p',
       className: 'muted',
@@ -352,7 +356,7 @@ const showHarnessPicker = ({ onChange = () => {} } = {}) => {
       showChosen(body.harnesses.find(({ name }) => name === body.chosen))
       show(rowsOf(body))
     } catch (error) {
-      say(`Couldn't read the coding agents: ${error.message}`)
+      say(`Couldn't read the harnesses: ${error.message}`)
     }
   }
 

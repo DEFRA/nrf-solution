@@ -65,7 +65,7 @@ export function chooseOllamaModel(name) {
  * @property {string} name - The model a run would use: the one picked, or the newest that will do
  * @property {boolean} isLoaded - Whether it's loaded now; Ollama unloads idle ones, and a run loads it again
  * @property {boolean} isGone - Whether it was picked, but Ollama no longer has it
- * @property {import('./types.js').LocalModel[]} choices - Every model that will do, newest first, with its size in bytes
+ * @property {import('./types.js').LocalModel[]} choices - Every model that will do, newest first
  */
 
 /**
@@ -82,7 +82,11 @@ export async function ollamaModel({ fetch = globalThis.fetch } = {}) {
   // Listed newest first.
   const choices = all.models
     .filter(isCapable)
-    .map(({ name, size }) => ({ name, size }))
+    .map(({ name, size, capabilities }) => ({
+      name,
+      size,
+      canThink: capabilities.includes('thinking')
+    }))
   if (choices.length === 0) return undefined
   const name = picked ?? choices[0].name
   const has = (models) => models.some((model) => model.name === name)

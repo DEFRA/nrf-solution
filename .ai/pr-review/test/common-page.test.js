@@ -5,7 +5,7 @@ import { before, describe, it } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
 
 import { gptModel, haikuModel, newerOpus } from './fixtures.js'
-import { localModel } from './fake-ollama.js'
+import { localChoice, localModel } from './fake-ollama.js'
 
 describe("the pages' shared helpers", () => {
   // A classic script, so its helpers are only there by name.
@@ -38,5 +38,15 @@ describe("the pages' shared helpers", () => {
 
     assert.equal(formatSize(13_793_441_566), '14 GB')
     assert.equal(formatSize(400_000_000), '1 GB')
+  })
+
+  it('say of each local model whether it can think', () => {
+    const describeChoice = runInContext('describeChoice', page)
+
+    assert.equal(describeChoice(localChoice), 'qwen4:35b (36 GB, thinking)')
+    assert.equal(
+      describeChoice({ ...localChoice, canThink: false }),
+      'qwen4:35b (36 GB, no thinking)'
+    )
   })
 })

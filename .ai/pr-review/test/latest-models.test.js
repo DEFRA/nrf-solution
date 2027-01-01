@@ -19,6 +19,7 @@ import {
   opusModel,
   solModel
 } from './fixtures.js'
+import { option } from './helpers.js'
 
 describe('claudeModels', () => {
   /**
@@ -30,7 +31,7 @@ describe('claudeModels', () => {
     mock.fn(async ({ args, onStdout, signal }) => {
       if (args[0] === 'auth') return onClaudePlan
       if (args[0] === '--version') return version
-      const name = args[args.indexOf('--model') + 1]
+      const name = option({ args, name: '--model' })
       // In two parts, as it may arrive.
       const event = `{"type":"system","subtype":"init","model":"claude-${name}-5-${minor}"}\n`
       onStdout(event.slice(0, 50))

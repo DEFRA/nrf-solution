@@ -6,7 +6,7 @@ import {
   loadOllamaModel,
   ollamaModel
 } from '../src/ollama.js'
-import { fakeOllama, localModel } from './fake-ollama.js'
+import { fakeOllama, localChoice, localModel } from './fake-ollama.js'
 
 const chat = ['completion', 'tools']
 const older = 'gpt-oss:20b'
@@ -20,7 +20,11 @@ const models = [
   },
   { name: 'qwen3-embedding', capabilities: ['tools', 'embedding'] },
   { name: 'no-tools', capabilities: ['completion'] },
-  { name: localModel, size: 36e9, capabilities: chat },
+  {
+    name: localModel,
+    size: localChoice.size,
+    capabilities: [...chat, 'thinking']
+  },
   { name: older, size: 14e9, capabilities: chat }
 ]
 
@@ -48,12 +52,12 @@ describe('ollamaModel', () => {
     assert.ok(!isGone)
   })
 
-  it('lists only those on this machine that can hold a conversation and call tools', async () => {
+  it('lists only those on this machine that can hold a conversation and call tools, and whether each can think', async () => {
     const { choices } = await modelWith()
 
     assert.deepEqual(choices, [
-      { name: localModel, size: 36e9 },
-      { name: older, size: 14e9 }
+      localChoice,
+      { name: older, size: 14e9, canThink: false }
     ])
   })
 

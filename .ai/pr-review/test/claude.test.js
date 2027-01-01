@@ -12,7 +12,7 @@ import {
 } from '../src/claude.js'
 import { tokensInWindow } from '../src/token-log.js'
 import { haikuModel, invalidJson, onClaudePlan, opusModel } from './fixtures.js'
-import { failedRun, useTempDir } from './helpers.js'
+import { failedRun, option, useTempDir } from './helpers.js'
 
 const fiveHours = 5 * 60 * 60 * 1000
 
@@ -99,7 +99,7 @@ describe('runClaudeCode', () => {
     })
 
     const { args } = run.mock.calls[0].arguments[0]
-    const settings = JSON.parse(args[args.indexOf('--settings') + 1])
+    const settings = JSON.parse(option({ args, name: '--settings' }))
     const yours = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
     assert.deepEqual(settings.claudeMdExcludes, [
       join(yours, 'CLAUDE.md'),

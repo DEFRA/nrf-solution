@@ -3,6 +3,9 @@ import { mock } from 'node:test'
 /** A local model that can hold a conversation and call tools. */
 export const localModel = 'qwen4:35b'
 
+/** It, as the page is given it to pick from. */
+export const localChoice = { name: localModel, size: 36e9, canThink: true }
+
 /**
  * A fake Ollama.
  * @param {{ loaded?: Array<{ name: string, context_length?: number }>, models?: Array<{ name: string, size?: number, capabilities: string[] }> }} [has] - The models loaded, and all it has, newest first
@@ -11,7 +14,11 @@ export const localModel = 'qwen4:35b'
 export const fakeOllama = ({
   loaded = [],
   models = [
-    { name: localModel, size: 36e9, capabilities: ['completion', 'tools'] }
+    {
+      name: localModel,
+      size: localChoice.size,
+      capabilities: ['completion', 'tools', 'thinking']
+    }
   ]
 } = {}) => {
   const answers = {

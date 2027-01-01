@@ -19,6 +19,7 @@
  * @typedef {object} LocalModel
  * @property {string} name - Its name, e.g. gpt-oss:20b
  * @property {number} size - Its size in bytes
+ * @property {boolean} canThink - Whether it can think before it answers
  */
 
 /**

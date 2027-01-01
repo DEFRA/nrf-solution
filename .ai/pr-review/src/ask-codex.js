@@ -35,6 +35,7 @@ import { recordTokens } from './token-log.js'
  * @typedef {object} Backend
  * @property {import('./types.js').HarnessName} harness - The coding agent its tokens are counted under
  * @property {string} model - The model
+ * @property {Record<import('./types.js').ModelTask, string>} efforts - How hard it thinks for each kind of run, unless the run says
  * @property {string[]} args - Codex's arguments to use it, if it isn't OpenAI's
  */
 
@@ -130,7 +131,7 @@ const codexArgs = ({ request, backend, cwd, profile, schemaFile }) => [
   backend.model,
   ...backend.args,
   '--effort',
-  request.effort ?? config.codexEfforts[request.task],
+  request.effort ?? backend.efforts[request.task],
   ...(schemaFile ? ['--output-schema', schemaFile] : []),
   ...(request.access ? [] : ['--disable', 'shell_tool']),
   '--config',
@@ -300,7 +301,12 @@ export async function askCodex(request) {
   const model = (await codexModels({ run: request.run }))[request.task]
   const events = await eventsOf({
     request,
-    backend: { harness: 'codex', model, args: [] }
+    backend: {
+      harness: 'codex',
+      model,
+      efforts: config.codexEfforts,
+      args: []
+    }
   })
   // Codex doesn't say which model ran.
   return { answer: answerIn({ events, schema: request.schema }), model }
@@ -354,6 +360,8 @@ async function answerWithTools({ request, backend }) {
         ...rest,
         schema,
         access: undefined,
+        // Only tidying up, so there's little to think about.
+        effort: 'low',
         prompt: `Put this answer in the JSON schema you're held to. Keep what it says, and add nothing of your own.\n\n<answer>\n${said}\n</answer>`
       },
       backend
@@ -379,6 +387,7 @@ export async function askOllama(request) {
     backend: {
       harness: 'ollama',
       model,
+      efforts: config.localEfforts,
       args: ['--oss', '--local-provider', 'ollama']
     }
   }

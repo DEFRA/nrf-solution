@@ -4,7 +4,7 @@ import { describe, it, mock } from 'node:test'
 
 import { askClaude } from '../src/ask-claude.js'
 import { opusModel, ranOutOfTurns } from './fixtures.js'
-import { failedRun, signedIn, useTempDir } from './helpers.js'
+import { failedRun, option, signedIn, useTempDir } from './helpers.js'
 
 describe('askClaude', () => {
   const tempDir = useTempDir({ prefix: 'ask-claude-' })
@@ -181,7 +181,7 @@ describe('askClaude', () => {
 
     const { args } = run.mock.calls[0].arguments[0]
     assert.deepEqual(args.slice(-2), ['--tools', ''])
-    assert.equal(args[args.indexOf('--model') + 1], 'haiku')
+    assert.equal(option({ args, name: '--model' }), 'haiku')
   })
 
   it("says the result event's message when the run exits with an error and stderr says nothing", async () => {

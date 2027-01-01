@@ -7,7 +7,7 @@ import { chooseOllamaModel } from '../src/ollama.js'
 import { tokensInWindow } from '../src/token-log.js'
 import { useCodexToolsDir } from './codex-tools-dir.js'
 import { fakeOllama, localModel } from './fake-ollama.js'
-import { useTempDir } from './helpers.js'
+import { option, useTempDir } from './helpers.js'
 
 const schema = {
   type: 'object',
@@ -76,6 +76,22 @@ describe('askOllama', () => {
 
     assert.ok(!codex[0].args.includes('--output-schema'))
     assert.ok(codex[0].input.includes(JSON.stringify(schema)))
+  })
+
+  it('thinks hard for a review, unless asked otherwise, and less for a quick check', async () => {
+    /**
+     * @param {Partial<import('../src/types.js').ModelRequest>} request - What's asked differently
+     * @returns {Promise<string>} How hard Codex is told to think
+     */
+    const effortFor = async (request) => {
+      const { codex } = await ask({ runs: [[command, says(inJson)]], request })
+      const { args } = codex[0]
+      return option({ args, name: '--effort' })
+    }
+
+    assert.equal(await effortFor({}), 'high')
+    assert.equal(await effortFor({ effort: 'medium' }), 'medium')
+    assert.equal(await effortFor({ task: 'repeats', access: undefined }), 'low')
   })
 
   it('reads the answer out of a fence or other text', async () => {

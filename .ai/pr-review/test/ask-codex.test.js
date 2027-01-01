@@ -17,7 +17,7 @@ import {
   onChatGptPlan,
   pullRequest
 } from './fixtures.js'
-import { failedRun, fakeLogger, useTempDir } from './helpers.js'
+import { failedRun, fakeLogger, option, useTempDir } from './helpers.js'
 
 const schema = {
   type: 'object',
@@ -78,11 +78,6 @@ describe('askCodex', () => {
       .find(({ args }) => args[0] === 'exec')
     return { result, command }
   }
-  /**
-   * @param {{ args: string[], name: string }} lookup - Codex's arguments, and an option's name
-   * @returns {string} The option's value
-   */
-  const option = ({ args, name }) => args[args.indexOf(name) + 1]
 
   it('gives the answer as the schema asked for it, and the model asked for', async () => {
     const { result, command } = await ask()

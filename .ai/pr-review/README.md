@@ -90,7 +90,7 @@ Everyone commits `insights/` now and then, so all the findings end up in one pla
 
 ## Choosing the coding agent
 
-The button at the top right of every page names the coding agent in use. Open it to choose between Claude Code, Codex, and Codex with a local model in Ollama. The choice is saved, and applies to runs that start after it. The panel says if one isn't ready, and the command that fixes it.
+The button at the top right of every page names the coding agent in use (the **Harness**, in its panel). Open it to choose between Claude Code, Codex, and Codex with a local model in Ollama. The choice is saved, and applies to runs that start after it. The panel says if one isn't ready, and the command that fixes it.
 
 | Work | Claude Code | Codex | To change it |
 | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ Each uses the sign-in you already have, so there's nothing else to set up if you
 
 Codex runs ignore your `~/.codex/config.toml`. Codex can't skip your own `~/.codex/AGENTS.md`, so each run is told to ignore it and follow the team's.
 
-**Ollama / Codex** runs Codex with a model on your machine, so it needs Codex installed but no plan. Pick the model in the panel, which lists those that can hold a conversation and call tools; until you do, it uses the newest. Whether one can says nothing of how well it reviews. Ollama unloads idle models, so the bridge loads it when a run starts, and keeps it loaded for 30 minutes after each use. It needs at least 64,000 tokens of context, or the run stops and says so. For work that needs commands, such as a review, an answer given without one that worked is refused, as a local model can make it up. Local models are slower than the others and miss more, so read their reviews before posting them.
+**Ollama / Codex** runs Codex with a model on your machine, so it needs Codex installed but no plan. Pick the model in the panel, which lists those that can hold a conversation and call tools; until you do, it uses the newest. Whether one can says nothing of how well it reviews. The panel also says which can think before they answer, which helps with a review: those do so at high effort for reviews and work on your PRs (`localEfforts` in `src/config.js`). A review that takes over 30 minutes is stopped, as with any agent. Ollama unloads idle models, so the bridge loads it when a run starts, and keeps it loaded for 30 minutes after each use. It needs at least 64,000 tokens of context, or the run stops and says so. For work that needs commands, such as a review, an answer given without one that worked is refused, as a local model can make it up. Local models are slower than the others and miss more, so read their reviews before posting them.
 
 To add another coding agent, give it an entry in `src/harness.js`, its models, a check in `src/harness-status.js`, and a module like `src/ask-codex.js` that runs it.
 

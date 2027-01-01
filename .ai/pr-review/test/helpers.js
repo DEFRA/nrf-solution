@@ -64,3 +64,9 @@ export const signedIn = (run) => async (command) =>
   command.command === 'claude' && command.args?.[0] === 'auth'
     ? onClaudePlan
     : run(command)
+
+/**
+ * @param {{ args: string[], name: string }} lookup - A command's arguments, and an option's name
+ * @returns {string} The option's value
+ */
+export const option = ({ args, name }) => args[args.indexOf(name) + 1]

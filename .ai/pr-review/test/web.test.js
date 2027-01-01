@@ -25,7 +25,7 @@ import {
   silentLogger,
   staleAnalysisId
 } from './fixtures.js'
-import { localModel } from './fake-ollama.js'
+import { localChoice, localModel } from './fake-ollama.js'
 import { useTempDir } from './helpers.js'
 
 const port = 40_000 + Math.floor(Math.random() * 20_000)
@@ -109,7 +109,7 @@ describe('startWebServer', () => {
     name: 'ollama',
     label: 'Ollama / Codex',
     models: {},
-    choices: [{ name: localModel, size: 36e9 }]
+    choices: [localChoice]
   }
   const signIn = mock.fn(async () => {})
   // Codex as it stands now, so a test can make it unready.

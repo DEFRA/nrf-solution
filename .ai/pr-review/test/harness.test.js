@@ -13,7 +13,7 @@ import {
 import { chooseOllamaModel } from '../src/ollama.js'
 import { useCodexToolsDir } from './codex-tools-dir.js'
 import { codexCatalogue } from './fake-codex-models.js'
-import { fakeOllama, localModel } from './fake-ollama.js'
+import { fakeOllama, localChoice, localModel } from './fake-ollama.js'
 import { signedIn, useTempDir } from './helpers.js'
 import { gptModel, onChatGptPlan } from './fixtures.js'
 
@@ -72,7 +72,7 @@ describe('the coding agent chosen', () => {
         repeats: localModel,
         humanComments: localModel
       }
-      const choices = [{ name: localModel, size: 36e9 }]
+      const choices = [localChoice]
 
       useOllama(fakeOllama())
       assert.deepEqual(await chosenHarness().uses(), {
