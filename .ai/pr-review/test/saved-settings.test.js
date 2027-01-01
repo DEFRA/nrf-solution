@@ -5,6 +5,7 @@ import { describe, it } from 'node:test'
 
 import { readSettings, writeSettings } from '../src/saved-settings.js'
 import { allSettingsOff } from './fixtures.js'
+import { localModel } from './fake-ollama.js'
 import { useTempDir } from './helpers.js'
 
 describe('saved settings', () => {
@@ -22,7 +23,8 @@ describe('saved settings', () => {
     const settings = {
       autoReview: true,
       autoAddress: true,
-      harness: 'codex'
+      harness: 'codex',
+      ollamaModel: localModel
     }
 
     await writeSettings({ file, settings })
@@ -41,7 +43,12 @@ describe('saved settings', () => {
     const file = join(tempDir(), 'odd.json')
     await writeFile(
       file,
-      JSON.stringify({ autoReview: 'yes', harness: 'constructor', other: true })
+      JSON.stringify({
+        autoReview: 'yes',
+        harness: 'constructor',
+        ollamaModel: 4,
+        other: true
+      })
     )
 
     assert.deepEqual(await readSettings(file), allSettingsOff)

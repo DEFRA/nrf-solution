@@ -69,8 +69,8 @@ header {
 #harness .marker {
   width: auto;
 }
-/* A coding agent that can't be used until you do something, or whose next
-   run will be slow to start. */
+/* A coding agent that can't be used until you do something, or that's out of
+   date. */
 .not-ready {
   color: var(--warn);
 }
@@ -103,6 +103,10 @@ header {
 #harness-panel p {
   margin: 12px 0 0;
 }
+/* The note under the title. */
+#harness-panel fieldset p {
+  margin-top: 4px;
+}
 #harness-panel p:empty {
   display: none;
 }
@@ -114,6 +118,12 @@ header {
   align-items: center;
   gap: 8px;
 }
+/* One that can't be chosen, such as when it isn't installed. */
+.harness-choice label:has(input:disabled) {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 .harness-choice input {
   margin: 0;
   accent-color: var(--quiet);
@@ -123,6 +133,21 @@ header {
   gap: 2px;
   padding-left: 21px;
   font-size: 12px;
+}
+.harness-about button {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 2px 10px;
+}
+.harness-about select {
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 3px 6px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
 .harness-about .not-ready {
   color: var(--warn);

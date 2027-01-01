@@ -5,13 +5,13 @@ import { DEFAULT_HARNESS, isHarness } from './harness.js'
 import { replaceFile } from './replace-file.js'
 
 /**
- * @typedef {{ autoReview: boolean, autoAddress: boolean, harness: import('./types.js').HarnessName }} Settings - autoReview also posts the review's comments; harness is the coding agent that does the work
+ * @typedef {{ autoReview: boolean, autoAddress: boolean, harness: import('./types.js').HarnessName, ollamaModel: string | null }} Settings - autoReview also posts the review's comments; harness is the coding agent that does the work; ollamaModel is the model picked for it in Ollama, or null for the newest that will do
  */
 
 /** Each switch is off unless it was saved as on. */
 const ALL_OFF = { autoReview: false, autoAddress: false }
 
-const DEFAULTS = { ...ALL_OFF, harness: DEFAULT_HARNESS }
+const DEFAULTS = { ...ALL_OFF, harness: DEFAULT_HARNESS, ollamaModel: null }
 
 /**
  * Reads the settings last chosen on the review page, so the bridge starts as
@@ -29,7 +29,9 @@ export async function readSettings(file) {
       ...Object.fromEntries(
         Object.keys(ALL_OFF).map((name) => [name, saved?.[name] === true])
       ),
-      harness: isHarness(saved?.harness) ? saved.harness : DEFAULT_HARNESS
+      harness: isHarness(saved?.harness) ? saved.harness : DEFAULT_HARNESS,
+      ollamaModel:
+        typeof saved?.ollamaModel === 'string' ? saved.ollamaModel : null
     }
   } catch {
     return { ...DEFAULTS }

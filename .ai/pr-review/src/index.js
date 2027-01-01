@@ -66,6 +66,8 @@ import { createBankHolidays, workingHoursOf } from './working-hours.js'
 import { chooseHarness, chosenHarness } from './harness.js'
 import { harnessStatuses } from './harness-status.js'
 import { pruneTokens, tokensInWindow } from './token-log.js'
+import { chooseOllamaModel } from './ollama.js'
+import { createSignIn } from './sign-in.js'
 import { readSettings, writeSettings } from './saved-settings.js'
 import { withoutRepeats } from './repeats.js'
 import {
@@ -184,6 +186,12 @@ const offering = new Set()
 // it: PRs found in Slack at startup are auto-reviewed if that was on.
 const settings = await readSettings(config.settingsFile)
 chooseHarness(settings.harness)
+chooseOllamaModel(settings.ollamaModel)
+// Finds each one's models, which takes a few seconds the first time, before
+// the page asks.
+harnessStatuses().catch((error) =>
+  app.logger.warn(`Couldn't check the coding agents: ${error.message}`)
+)
 app.logger.info(`Settings: ${JSON.stringify(settings)}`)
 
 // Work that uses the workspace. Reviews check out code into its shared
@@ -1660,8 +1668,10 @@ await startWebServer({
   onAddress: ({ id }) => ownPullRequests.queueAddress({ id }),
   settings,
   harnesses: harnessStatuses,
+  signIn: createSignIn(),
   onSettingsChange: (changed) => {
     chooseHarness(changed.harness)
+    chooseOllamaModel(changed.ollamaModel)
     // A setting such as auto-fix changes what a refresh does with PRs that
     // haven't changed, so the next check reads them all.
     lastFullRefresh = 0

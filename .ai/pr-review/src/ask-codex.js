@@ -22,7 +22,8 @@ import {
 import { sandboxFor, toToml } from './codex-sandbox.js'
 import { SETTINGS_ARGS, codexEnv, isOnChatGptPlan } from './codex.js'
 import { config } from './config.js'
-import { loadOllamaModel, ollamaModel } from './ollama.js'
+import { codexModels } from './latest-models.js'
+import { goneMessage, loadOllamaModel, ollamaModel } from './ollama.js'
 import { openOutside } from './outside.js'
 import { runFailure } from './run-failure.js'
 import { run as runCommand } from './run.js'
@@ -296,7 +297,7 @@ export async function askCodex(request) {
       "Codex isn't signed in to your ChatGPT plan. In a terminal, run: codex login"
     )
   }
-  const model = config.models.codex[request.task]
+  const model = (await codexModels({ run: request.run }))[request.task]
   const events = await eventsOf({
     request,
     backend: { harness: 'codex', model, args: [] }
@@ -368,8 +369,10 @@ async function answerWithTools({ request, backend }) {
  */
 export async function askOllama(request) {
   const { fetch, schema } = request
-  const model = (await ollamaModel({ fetch }))?.name
-  if (!model) throw new Error('Ollama has no model that can call tools.')
+  const found = await ollamaModel({ fetch })
+  if (!found) throw new Error('Ollama has no model that can call tools.')
+  const { name: model, isGone } = found
+  if (isGone) throw new Error(goneMessage(model))
   await loadOllamaModel({ model, fetch })
   const asked = {
     request,

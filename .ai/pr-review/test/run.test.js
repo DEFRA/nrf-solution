@@ -20,6 +20,30 @@ describe('run', () => {
     assert.equal(chunks.join(''), stdout)
   })
 
+  it('has really ended by the time it fails, when stopped early', async () => {
+    const stop = new AbortController()
+    let pid
+
+    await assert.rejects(
+      run({
+        command: process.execPath,
+        args: [
+          '-e',
+          // Takes a moment to end, as one holding a port might.
+          'process.on("SIGTERM", () => setTimeout(() => process.exit(), 200)); setInterval(() => {}, 1000); console.log(process.pid)'
+        ],
+        onStdout: (chunk) => {
+          pid = Number(chunk)
+          stop.abort()
+        },
+        signal: stop.signal
+      }),
+      { name: 'AbortError' }
+    )
+
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+  })
+
   it('says why it failed, with its output so far, when the command exits non-zero', async () => {
     await assert.rejects(
       run({

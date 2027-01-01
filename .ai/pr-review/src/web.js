@@ -9,6 +9,7 @@ import { withFileLinks } from './left-for-you.js'
 import { markReadyToApprove } from './ready.js'
 import { TimingsWaiting } from './pr-timings.js'
 import { AnalysisRefused } from './rules-apply.js'
+import { canSignIn } from './sign-in.js'
 import { workingHoursOf } from './working-hours.js'
 
 const TOKEN_HEADER = 'x-pr-review-token'
@@ -18,6 +19,7 @@ const LEFT_PATH = /^\/api\/jobs\/([\w-]+)\/left\/([0-9a-f]+)\/(post|dismiss)$/
 const ADDRESS_PATH = /^\/api\/jobs\/([\w-]+)\/address$/
 const ANALYSIS_PATH = /^\/api\/rules-analysis$/
 const APPLY_PATH = /^\/api\/rules-analysis\/apply$/
+const SIGN_IN_PATH = /^\/api\/harnesses\/(\w+)\/sign-in$/
 const DISCARD_PATH = /^\/api\/rules-analysis\/discard$/
 
 /**
@@ -37,7 +39,14 @@ const SETTINGS = new Map([
     'autoAddress',
     { label: 'Auto-address', isValid: (value) => typeof value === 'boolean' }
   ],
-  ['harness', { label: 'Coding agent', isValid: isHarness }]
+  ['harness', { label: 'Coding agent', isValid: isHarness }],
+  [
+    'ollamaModel',
+    {
+      label: 'Ollama model',
+      isValid: (value) => typeof value === 'string' && value !== ''
+    }
+  ]
 ])
 const MAX_BODY_BYTES = 1024
 
@@ -116,11 +125,27 @@ function parseSettings(body) {
 }
 
 /**
- * @param {{ name: import('./types.js').HarnessName, harnesses: () => Promise<import('./harness-status.js').HarnessStatus[]> }} check - A coding agent, and how to see whether each can be used
- * @returns {Promise<import('./harness-status.js').NotReady | undefined>} What stops it being used, if anything does
+ * Why the page can't have the coding agent or model it asks for: every run
+ * would fail.
+ * @param {{ changes: Partial<import('./saved-settings.js').Settings>, harnesses: () => Promise<import('./harness-status.js').HarnessStatus[]> }} check - The settings to change, and how to see whether each coding agent can be used
+ * @returns {Promise<string | undefined>} Why, or undefined if it can
  */
-const whyNotReady = async ({ name, harnesses }) =>
-  (await harnesses()).find((harness) => harness.name === name)?.notReady
+async function refusalOf({ changes, harnesses }) {
+  const { harness, ollamaModel } = changes
+  if (!harness && !ollamaModel) return undefined
+  const statuses = await harnesses()
+  const statusOf = (wanted) => statuses.find(({ name }) => name === wanted)
+  if (ollamaModel) {
+    const { choices = [] } = statusOf('ollama') ?? {}
+    if (!choices.some(({ name }) => name === ollamaModel)) {
+      return `Ollama has no ${ollamaModel} that can call tools.`
+    }
+  }
+  const notReady = harness && statusOf(harness)?.notReady
+  if (!notReady) return undefined
+  const { problem, fix } = notReady
+  return fix ? `${problem} Run: ${fix}` : problem
+}
 
 /**
  * Reads a small request body, refusing anything larger.
@@ -152,6 +177,74 @@ function parseAnalysisId(body) {
 }
 
 /**
+ * Gives the Insights page's report, for the filters in the request.
+ * @param {(filters: import('./insights-filters.js').InsightsFilters) => Promise<import('./insights-report.js').InsightsReport>} insightsReport - How to make it
+ * @returns {RouteHandler} The route's handler
+ */
+const insightsHandler =
+  (insightsReport) =>
+  async ({ request, response }) => {
+    const { searchParams } = new URL(request.url ?? '/', 'http://localhost')
+    send({
+      response,
+      status: HTTP.ok,
+      body: await insightsReport(parseFilters(searchParams))
+    })
+  }
+
+/**
+ * Lists the coding agents, whether each can be used, and the one chosen.
+ * @param {{ settings: import('./saved-settings.js').Settings, harnesses: () => Promise<import('./harness-status.js').HarnessStatus[]> }} deps - The settings, and how to see whether each can be used
+ * @returns {RouteHandler} The route's handler
+ */
+const harnessesHandler =
+  ({ settings, harnesses }) =>
+  async ({ response }) =>
+    send({
+      response,
+      status: HTTP.ok,
+      body: { chosen: settings.harness, harnesses: await harnesses() }
+    })
+
+/**
+ * Signs in to a coding agent in your browser, answering once that's done.
+ * @param {{ signIn: (name: string) => Promise<void>, logger: Pick<import('./types.js').Logger, 'info' | 'error'> }} deps - How to sign in, and a logger
+ * @returns {RouteHandler} The route's handler
+ */
+const signInHandler =
+  ({ signIn, logger }) =>
+  async ({ response, match: [, name] }) => {
+    if (!canSignIn(name)) {
+      send({ response, status: HTTP.notFound, body: { error: 'Not found' } })
+      return
+    }
+    logger.info(`Signing in to ${name} in the browser`)
+    try {
+      await signIn(name)
+    } catch (error) {
+      // Its output has the link signed in with, so isn't logged.
+      logger.info(`Signing in to ${name} ${error.reason ?? 'was stopped'}`)
+      send({
+        response,
+        status: HTTP.conflict,
+        body: { error: "Signing in wasn't finished. Try again." }
+      })
+      return
+    }
+    send({ response, status: HTTP.ok, body: {} })
+  }
+
+/**
+ * The handlers for choosing a coding agent: listing them, and signing in.
+ * @param {Parameters<typeof harnessesHandler>[0] & Parameters<typeof signInHandler>[0]} deps - What each needs
+ * @returns {Record<'showHarnesses' | 'signInToHarness', RouteHandler>} Them
+ */
+const harnessHandlers = ({ settings, harnesses, signIn, logger }) => ({
+  showHarnesses: harnessesHandler({ settings, harnesses }),
+  signInToHarness: signInHandler({ signIn, logger })
+})
+
+/**
  * Serves the review page on 127.0.0.1 only: open PRs with Review and Skip
  * buttons, what's running, what's been reviewed with a button to post your
  * agent's comments, your own PRs with a button to address their comments,
@@ -159,7 +252,7 @@ function parseAnalysisId(body) {
  * does the work, and a reminder when it's time to update the rules from the review insights. A second page,
  * Insights, summarises what kinds of problem the reviews are finding, with a
  * button to analyse them for rule changes.
- * @param {{ store: import('./jobs.js').JobStore, port: number, pageFile: string, onDecision: (decision: { id: string, review: boolean }) => Promise<void>, onPost: (request: { id: string }) => Promise<void>, onLeftForYou: (choice: { id: string, findingId: string, action: 'post' | 'dismiss' }) => Promise<string | undefined | void>, onRecheck: (request: { id: string, headSha?: string }) => void, onSkipFollowUp: (request: { id: string }) => Promise<void>, onAddress: (request: { id: string }) => void, settings: import('./saved-settings.js').Settings, onSettingsChange?: (settings: import('./saved-settings.js').Settings) => Promise<void>, harnesses: () => Promise<import('./harness-status.js').HarnessStatus[]>, recentTokens?: () => Promise<number | undefined>, tokenWindowHours?: number, insightsPageFile: string, insightsReport: (filters: import('./insights-filters.js').InsightsFilters) => Promise<import('./insights-report.js').InsightsReport>, pullRequestTimings: () => Promise<import('./pr-timings.js').PullRequestTimings>, rulesAnalysis: ReturnType<typeof import('./rules-analyser.js').createRulesAnalyser>, isLoading?: () => boolean, workingHours?: () => import('./pr-timings.js').HoursBetween, now?: () => Date, logger: Pick<import('./types.js').Logger, 'info' | 'error'> }} options - The job store, port, page template, what to do when you decide, how to post a review's comments, a follow-up or the replies from addressing comments, how to post or dismiss a point left for you (giving a note to show, if any), how to queue a follow-up check, how to skip one, how to queue addressing your PR's comments, the settings the page can change, how to save them when they change, the coding agents and whether each can be used, how many tokens the one chosen used recently and over how many hours, the Insights page's template and report, how long PRs took over the last 3 months and the last month, the analysis of the findings for rule changes, whether it's still finding PRs at startup, how to count working hours (by default leaving out weekends only), the clock, and a logger
+ * @param {{ store: import('./jobs.js').JobStore, port: number, pageFile: string, onDecision: (decision: { id: string, review: boolean }) => Promise<void>, onPost: (request: { id: string }) => Promise<void>, onLeftForYou: (choice: { id: string, findingId: string, action: 'post' | 'dismiss' }) => Promise<string | undefined | void>, onRecheck: (request: { id: string, headSha?: string }) => void, onSkipFollowUp: (request: { id: string }) => Promise<void>, onAddress: (request: { id: string }) => void, settings: import('./saved-settings.js').Settings, onSettingsChange?: (settings: import('./saved-settings.js').Settings) => Promise<void>, harnesses: () => Promise<import('./harness-status.js').HarnessStatus[]>, signIn: (name: string) => Promise<void>, recentTokens?: () => Promise<number | undefined>, tokenWindowHours?: number, insightsPageFile: string, insightsReport: (filters: import('./insights-filters.js').InsightsFilters) => Promise<import('./insights-report.js').InsightsReport>, pullRequestTimings: () => Promise<import('./pr-timings.js').PullRequestTimings>, rulesAnalysis: ReturnType<typeof import('./rules-analyser.js').createRulesAnalyser>, isLoading?: () => boolean, workingHours?: () => import('./pr-timings.js').HoursBetween, now?: () => Date, logger: Pick<import('./types.js').Logger, 'info' | 'error'> }} options - The job store, port, page template, what to do when you decide, how to post a review's comments, a follow-up or the replies from addressing comments, how to post or dismiss a point left for you (giving a note to show, if any), how to queue a follow-up check, how to skip one, how to queue addressing your PR's comments, the settings the page can change, how to save them when they change, the coding agents and whether each can be used, how to sign in to one, how many tokens the one chosen used recently and over how many hours, the Insights page's template and report, how long PRs took over the last 3 months and the last month, the analysis of the findings for rule changes, whether it's still finding PRs at startup, how to count working hours (by default leaving out weekends only), the clock, and a logger
  * @returns {Promise<import('node:http').Server>} The running server
  */
 export async function startWebServer({
@@ -175,6 +268,7 @@ export async function startWebServer({
   settings,
   onSettingsChange = async () => {},
   harnesses,
+  signIn,
   recentTokens = async () => undefined,
   tokenWindowHours,
   insightsPageFile,
@@ -220,15 +314,6 @@ export async function startWebServer({
         ...(await tokenUsage())
       }
     })
-
-  const showInsights = async ({ request, response }) => {
-    const { searchParams } = new URL(request.url ?? '/', 'http://localhost')
-    send({
-      response,
-      status: HTTP.ok,
-      body: await insightsReport(parseFilters(searchParams))
-    })
-  }
 
   // How long PRs took over the last 3 months and the last month.
   const showPullRequestTimings = async ({ response }) => {
@@ -313,13 +398,6 @@ export async function startWebServer({
       send({ response, status: HTTP.ok, body: await analysisState() })
     }
 
-  const showHarnesses = async ({ response }) =>
-    send({
-      response,
-      status: HTTP.ok,
-      body: { chosen: settings.harness, harnesses: await harnesses() }
-    })
-
   const changeSettings = async ({ request, response }) => {
     const changes = parseSettings(await readBody(request))
     if (!changes) {
@@ -332,15 +410,12 @@ export async function startWebServer({
       })
       return
     }
-    // Every run would fail with one that isn't ready.
-    const notReady =
-      changes.harness &&
-      (await whyNotReady({ name: changes.harness, harnesses }))
-    if (notReady) {
+    const refusal = await refusalOf({ changes, harnesses })
+    if (refusal) {
       send({
         response,
         status: HTTP.conflict,
-        body: { error: `${notReady.problem} Run: ${notReady.fix}` }
+        body: { error: refusal }
       })
       return
     }
@@ -460,7 +535,7 @@ export async function startWebServer({
   /** @type {Array<{ method: string, path: RegExp, handle: (context: { request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse, match: RegExpExecArray }) => Promise<void> }>} */
   const apiRoutes = apiRoutesFor({
     listJobs,
-    showInsights,
+    showInsights: insightsHandler(insightsReport),
     showPullRequestTimings,
     showRulesAnalysis,
     startRulesAnalysis,
@@ -468,7 +543,7 @@ export async function startWebServer({
     applyRulesAnalysis: actOnAnalysis(rulesAnalysis.apply),
     // Forgets it, unapplied.
     discardRulesAnalysis: actOnAnalysis(rulesAnalysis.discard),
-    showHarnesses,
+    ...harnessHandlers({ settings, harnesses, signIn, logger }),
     changeSettings,
     postComments,
     decideLeft,
@@ -656,7 +731,7 @@ const ASSETS = new Map([
 
 /**
  * The API's routes, each by method and path.
- * @param {Record<'listJobs' | 'showInsights' | 'showPullRequestTimings' | 'showRulesAnalysis' | 'startRulesAnalysis' | 'applyRulesAnalysis' | 'discardRulesAnalysis' | 'showHarnesses' | 'changeSettings' | 'postComments' | 'decideLeft' | 'address' | 'decide', RouteHandler>} handlers - What handles each
+ * @param {Record<'listJobs' | 'showInsights' | 'showPullRequestTimings' | 'showRulesAnalysis' | 'startRulesAnalysis' | 'applyRulesAnalysis' | 'discardRulesAnalysis' | 'showHarnesses' | 'signInToHarness' | 'changeSettings' | 'postComments' | 'decideLeft' | 'address' | 'decide', RouteHandler>} handlers - What handles each
  * @returns {Array<{ method: string, path: RegExp, handle: RouteHandler }>} The routes
  */
 function apiRoutesFor({
@@ -668,6 +743,7 @@ function apiRoutesFor({
   applyRulesAnalysis,
   discardRulesAnalysis,
   showHarnesses,
+  signInToHarness,
   changeSettings,
   postComments,
   decideLeft,
@@ -687,6 +763,7 @@ function apiRoutesFor({
     { method: 'POST', path: APPLY_PATH, handle: applyRulesAnalysis },
     { method: 'POST', path: DISCARD_PATH, handle: discardRulesAnalysis },
     { method: 'GET', path: /^\/api\/harnesses$/, handle: showHarnesses },
+    { method: 'POST', path: SIGN_IN_PATH, handle: signInToHarness },
     { method: 'POST', path: /^\/api\/settings$/, handle: changeSettings },
     { method: 'POST', path: POST_PATH, handle: postComments },
     { method: 'POST', path: LEFT_PATH, handle: decideLeft },

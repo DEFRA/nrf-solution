@@ -1,40 +1,73 @@
 import assert from 'node:assert/strict'
-import { describe, it, mock } from 'node:test'
+import { afterEach, describe, it, mock } from 'node:test'
 
-import { loadOllamaModel, ollamaModel } from '../src/ollama.js'
+import {
+  chooseOllamaModel,
+  loadOllamaModel,
+  ollamaModel
+} from '../src/ollama.js'
 import { fakeOllama, localModel } from './fake-ollama.js'
 
 const chat = ['completion', 'tools']
 const older = 'gpt-oss:20b'
 const models = [
+  {
+    name: 'gpt-oss:120b-cloud',
+    size: 384,
+    remote_host: 'https://ollama.com',
+    remote_model: 'gpt-oss:120b',
+    capabilities: chat
+  },
   { name: 'qwen3-embedding', capabilities: ['tools', 'embedding'] },
   { name: 'no-tools', capabilities: ['completion'] },
-  { name: localModel, capabilities: chat },
-  { name: older, capabilities: chat }
+  { name: localModel, size: 36e9, capabilities: chat },
+  { name: older, size: 14e9, capabilities: chat }
 ]
 
 describe('ollamaModel', () => {
-  const modelWith = (loaded) =>
+  const modelWith = (loaded = []) =>
     ollamaModel({ fetch: fakeOllama({ loaded, models }) })
+  afterEach(() => chooseOllamaModel(null))
 
-  it('is the one loaded, even if a newer one is there', async () => {
-    assert.deepEqual(await modelWith([{ name: older }]), {
-      name: older,
-      isLoaded: true
-    })
-  })
+  it('is the newest that can call tools, whatever is loaded, until one is picked', async () => {
+    for (const loaded of [[], [{ name: older }]]) {
+      const { name, isLoaded } = await modelWith(loaded)
 
-  it('is the newest that can call tools when none that can is loaded', async () => {
-    for (const loaded of [[], [{ name: 'qwen3-embedding' }]]) {
-      assert.deepEqual(await modelWith(loaded), {
-        name: localModel,
-        isLoaded: false
-      })
+      assert.equal(name, localModel)
+      assert.equal(isLoaded, false)
     }
   })
 
+  it('is the one picked, saying if it is loaded', async () => {
+    chooseOllamaModel(older)
+
+    const { name, isLoaded, isGone } = await modelWith([{ name: older }])
+
+    assert.equal(name, older)
+    assert.ok(isLoaded)
+    assert.ok(!isGone)
+  })
+
+  it('lists only those on this machine that can hold a conversation and call tools', async () => {
+    const { choices } = await modelWith()
+
+    assert.deepEqual(choices, [
+      { name: localModel, size: 36e9 },
+      { name: older, size: 14e9 }
+    ])
+  })
+
+  it('says when the one picked is gone, rather than using another', async () => {
+    chooseOllamaModel('deleted')
+
+    const { name, isGone } = await modelWith()
+
+    assert.equal(name, 'deleted')
+    assert.ok(isGone)
+  })
+
   it('is nothing when none can call tools', async () => {
-    const fetch = fakeOllama({ models: models.slice(0, 2) })
+    const fetch = fakeOllama({ models: models.slice(0, 3) })
 
     assert.equal(await ollamaModel({ fetch }), undefined)
   })

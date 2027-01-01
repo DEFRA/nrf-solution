@@ -25,6 +25,7 @@ import {
   silentLogger,
   staleAnalysisId
 } from './fixtures.js'
+import { localModel } from './fake-ollama.js'
 import { useTempDir } from './helpers.js'
 
 const port = 40_000 + Math.floor(Math.random() * 20_000)
@@ -104,6 +105,13 @@ describe('startWebServer', () => {
   const settings = { ...initialSettings }
   const readyClaude = { name: 'claude', label: 'Claude Code', models: {} }
   const readyCodex = { name: 'codex', label: 'Codex', models: {} }
+  const ollamaStatus = {
+    name: 'ollama',
+    label: 'Ollama / Codex',
+    models: {},
+    choices: [{ name: localModel, size: 36e9 }]
+  }
+  const signIn = mock.fn(async () => {})
   // Codex as it stands now, so a test can make it unready.
   const codexStatus = { ...readyCodex }
   // Whether the bridge is still finding PRs at startup.
@@ -133,7 +141,8 @@ describe('startWebServer', () => {
       onAddress,
       settings,
       onSettingsChange,
-      harnesses: async () => [readyClaude, codexStatus],
+      harnesses: async () => [readyClaude, codexStatus, ollamaStatus],
+      signIn,
       insightsPageFile: INSIGHTS_PAGE_FILE,
       insightsReport,
       pullRequestTimings,
@@ -473,7 +482,7 @@ describe('startWebServer', () => {
 
     assert.deepEqual(await response.json(), {
       chosen: 'claude',
-      harnesses: [readyClaude, readyCodex]
+      harnesses: [readyClaude, readyCodex, ollamaStatus]
     })
   })
 
@@ -497,6 +506,58 @@ describe('startWebServer', () => {
       error: 'Not signed in. Run: codex login'
     })
     assert.equal(settings.harness, 'claude')
+  })
+
+  it('picks a model in Ollama, without changing the coding agent', async () => {
+    const pick = (ollamaModel) =>
+      authed({
+        path: '/api/settings',
+        method: 'POST',
+        body: JSON.stringify({ ollamaModel })
+      })
+
+    assert.equal((await pick(localModel)).status, 200)
+    assert.equal(settings.ollamaModel, localModel)
+    assert.equal(settings.harness, 'claude')
+
+    const refused = await pick('qwen3-embedding')
+    assert.equal(refused.status, 409)
+    assert.match((await refused.json()).error, /no qwen3-embedding/)
+    assert.equal((await pick('')).status, 400)
+    assert.equal(settings.ollamaModel, localModel)
+  })
+
+  it('signs in to a coding agent, and says if that was not finished', async () => {
+    const signInTo = (name) =>
+      authed({ path: `/api/harnesses/${name}/sign-in`, method: 'POST' })
+
+    assert.equal((await signInTo('codex')).status, 200)
+    assert.deepEqual(signIn.mock.calls[0].arguments, ['codex'])
+
+    signIn.mock.mockImplementationOnce(async () => {
+      throw new Error('timed out')
+    })
+    const unfinished = await signInTo('claude')
+    assert.equal(unfinished.status, 409)
+    assert.match((await unfinished.json()).error, /wasn't finished/)
+  })
+
+  it('signs in to nothing else, or without the token', async () => {
+    signIn.mock.resetCalls()
+
+    for (const name of ['ollama', 'constructor']) {
+      const response = await authed({
+        path: `/api/harnesses/${name}/sign-in`,
+        method: 'POST'
+      })
+      assert.equal(response.status, 404)
+    }
+    const untrusted = await fetch(`${base}/api/harnesses/codex/sign-in`, {
+      method: 'POST'
+    })
+
+    assert.equal(untrusted.status, 403)
+    assert.equal(signIn.mock.callCount(), 0)
   })
 
   it("refuses a coding agent there isn't", async () => {

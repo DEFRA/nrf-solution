@@ -221,7 +221,12 @@ function runProcess({
     const timeout = killAfter({ child, timeoutMs })
     child.on('error', (error) => {
       timeout.clear()
-      reject(error)
+      // One stopped early has still to end, and may hold a port or be
+      // changing files until it does.
+      const isRunning =
+        child.pid && child.exitCode === null && child.signalCode === null
+      if (isRunning) child.once('exit', () => reject(error))
+      else reject(error)
     })
     child.on('close', (code, signal) => {
       timeout.clear()

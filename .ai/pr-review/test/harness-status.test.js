@@ -3,8 +3,10 @@ import { describe, it } from 'node:test'
 
 import { harnessStatuses } from '../src/harness-status.js'
 import { allHarnesses, harnessNamed } from '../src/harness.js'
+import { codexCatalogue } from './fake-codex-models.js'
 import {
   codexOnApiKey,
+  noCodexModels,
   notLoggedIn,
   onChatGptPlan,
   onClaudePlan
@@ -21,21 +23,28 @@ const localModels = {
   models: { review: 'qwen', repeats: 'qwen', humanComments: 'qwen' }
 }
 
+const goodCodex = 'codex-cli 0.180.0'
+/** npm, where the newest Codex is the one the tests have. */
+const fetch = async () => Response.json({ version: '0.180.0' })
+
 describe('harnessStatuses', () => {
   /**
-   * @param {{ claude?: () => string, version?: () => string, login?: () => string, ollama?: () => Promise<typeof localModels | undefined>, serving?: () => string }} machine - What `claude auth status`, `codex --version` and `codex login status` do on it, the models Ollama has, and what `ollama --version` does
+   * @param {{ claude?: () => string, version?: () => string, login?: () => string, ollama?: () => Promise<typeof localModels | undefined>, serving?: () => string, catalogue?: () => string }} machine - What `claude auth status`, `codex --version` and `codex login status` do on it, the models Ollama has, and what `ollama --version` and `codex debug models` do
    * @returns {Promise<Record<string, import('../src/harness-status.js').NotReady | undefined>>} What stops each coding agent, by its name
    */
   const notReadyOn = async ({
     claude = () => onClaudePlan,
-    version = () => 'codex-cli 0.180.0',
+    version = () => goodCodex,
     login = () => onChatGptPlan,
     ollama = async () => localModels,
+    catalogue = () => codexCatalogue,
     serving = () => 'ollama version is 0.40.21'
   }) => {
     const answers = { claude, codex: version, sh: login, ollama: serving }
     const statuses = await harnessStatuses({
-      run: async ({ command }) => answers[command](),
+      run: async ({ command, args }) =>
+        args[0] === 'debug' ? catalogue() : answers[command](),
+      fetch,
       harnesses: allHarnesses().map((harness) =>
         harness.name === 'ollama' ? { ...harness, uses: ollama } : harness
       )
@@ -126,7 +135,7 @@ describe('harnessStatuses', () => {
 
   it("says when a model has to be loaded first, which doesn't stop it being used", async () => {
     const [ollama] = await harnessStatuses({
-      run: async () => 'codex-cli 0.180.0',
+      run: async () => goodCodex,
       harnesses: [
         {
           ...harnessNamed('ollama'),
@@ -137,5 +146,37 @@ describe('harnessStatuses', () => {
 
     assert.equal(ollama.needsLoading, true)
     assert.equal(ollama.notReady, undefined)
+  })
+
+  it("says when Codex can't say which models it has, rather than blaming Ollama", async () => {
+    const { codex } = await notReadyOn({ catalogue: () => noCodexModels })
+
+    assert.match(codex.problem, /Codex lists no astra model/)
+    assert.equal(codex.fix, 'codex update')
+  })
+
+  it("says when a newer version is out, which doesn't stop it being used", async () => {
+    const [codex] = await harnessStatuses({
+      run: async ({ command, args }) => {
+        if (args[0] === 'debug') return codexCatalogue
+        return command === 'sh' ? onChatGptPlan : goodCodex
+      },
+      harnesses: [harnessNamed('codex')],
+      fetch
+    })
+    const [claude] = await harnessStatuses({
+      run: async ({ args }) => (args[0] === 'auth' ? onClaudePlan : '0.1.0'),
+      harnesses: [
+        {
+          ...harnessNamed('claude'),
+          uses: async () => localModels
+        }
+      ],
+      fetch
+    })
+
+    assert.equal(codex.newer, undefined)
+    assert.deepEqual(claude.newer, { version: '0.180.0', fix: 'claude update' })
+    assert.equal(claude.notReady, undefined)
   })
 })

@@ -6,10 +6,13 @@ import {
   askModel,
   chooseHarness,
   chosenHarness,
+  harnessNamed,
   isHarness,
   modelFor
 } from '../src/harness.js'
+import { chooseOllamaModel } from '../src/ollama.js'
 import { useCodexToolsDir } from './codex-tools-dir.js'
+import { codexCatalogue } from './fake-codex-models.js'
 import { fakeOllama, localModel } from './fake-ollama.js'
 import { signedIn, useTempDir } from './helpers.js'
 import { gptModel, onChatGptPlan } from './fixtures.js'
@@ -27,7 +30,9 @@ describe('the coding agent chosen', () => {
         '{"type":"item.completed","item":{"type":"agent_message","text":"Hi"}}',
       sh: onChatGptPlan
     }
-    const run = mock.fn(async ({ command }) => answers[command] ?? '')
+    const run = mock.fn(async ({ command, args }) =>
+      args[0] === 'debug' ? codexCatalogue : (answers[command] ?? '')
+    )
     const answer = await askModel({
       task: 'repeats',
       prompt: 'Hello',
@@ -42,14 +47,12 @@ describe('the coding agent chosen', () => {
 
   it('is Claude Code until another is chosen', async () => {
     assert.equal(chosenHarness().label, 'Claude Code')
-    assert.equal(await modelFor('review'), 'opus')
     assert.deepEqual(await commandsRun(), ['claude'])
   })
 
   it('does every run after it is chosen, with its own model', async () => {
     chooseHarness('codex')
 
-    assert.equal(await modelFor('review'), gptModel)
     const commands = await commandsRun()
     assert.ok(commands.includes('codex'))
     assert.ok(!commands.includes('claude'))
@@ -69,19 +72,34 @@ describe('the coding agent chosen', () => {
         repeats: localModel,
         humanComments: localModel
       }
+      const choices = [{ name: localModel, size: 36e9 }]
 
       useOllama(fakeOllama())
       assert.deepEqual(await chosenHarness().uses(), {
         models,
-        needsLoading: true
+        needsLoading: true,
+        choices
       })
       assert.equal(await modelFor('review'), localModel)
 
       useOllama(fakeOllama({ loaded: [{ name: localModel }] }))
       assert.deepEqual(await chosenHarness().uses(), {
         models,
-        needsLoading: false
+        needsLoading: false,
+        choices
       })
+    })
+
+    it('says when the one picked is gone', async () => {
+      useOllama(fakeOllama())
+      chooseOllamaModel('deleted')
+
+      const { notReady, choices } = await chosenHarness()
+        .uses()
+        .finally(() => chooseOllamaModel(null))
+
+      assert.match(notReady.problem, /deleted is no longer in Ollama/)
+      assert.equal(choices.length, 1)
     })
 
     it("can't say which when Ollama has none that will do, or isn't running", async () => {
@@ -94,6 +112,18 @@ describe('the coding agent chosen', () => {
       })
       assert.equal(await modelFor('review'), undefined)
     })
+  })
+
+  it('says the exact models each would run on', async () => {
+    const run = async ({ args }) => (args[0] === 'debug' ? codexCatalogue : '')
+
+    const [claude, codex] = await Promise.all(
+      ['claude', 'codex'].map((name) => harnessNamed(name).uses({ run }))
+    )
+
+    // As it's named, when Claude Code can't say which it is.
+    assert.equal(claude.models.review, 'opus')
+    assert.equal(codex.models.review, gptModel)
   })
 
   it("can't be one there isn't", () => {

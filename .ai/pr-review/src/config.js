@@ -89,8 +89,8 @@ export const config = {
   // posting, for findings someone has already raised on the PR only compares
   // comments, so a small one is enough. Classifying what people raised in
   // their reviews is in between: whether a person wrote it, and which rule
-  // covers it. Claude Code's names always mean the latest of each; Codex has
-  // no such names, so update its IDs when new models come out.
+  // covers it. These name the kind of model, and the latest of
+  // each is used (see latest-models.js); an exact ID is used as it is.
   models: {
     claude: {
       review: process.env.REVIEW_MODEL || 'opus',
@@ -98,10 +98,9 @@ export const config = {
       humanComments: process.env.REVIEW_HUMAN_COMMENTS_MODEL || 'sonnet'
     },
     codex: {
-      review: process.env.REVIEW_CODEX_MODEL || 'gpt-6.3-astra',
-      repeats: process.env.REVIEW_CODEX_REPEATS_MODEL || 'gpt-6-luna',
-      humanComments:
-        process.env.REVIEW_CODEX_HUMAN_COMMENTS_MODEL || 'gpt-6.2-sol'
+      review: process.env.REVIEW_CODEX_MODEL || 'astra',
+      repeats: process.env.REVIEW_CODEX_REPEATS_MODEL || 'luna',
+      humanComments: process.env.REVIEW_CODEX_HUMAN_COMMENTS_MODEL || 'sol'
     }
   },
   // How hard Codex thinks, unless a run asks for more: its own default for

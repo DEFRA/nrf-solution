@@ -1,13 +1,16 @@
 import { askClaude } from './ask-claude.js'
 import { askCodex, askOllama } from './ask-codex.js'
-import { config } from './config.js'
-import { ollamaModel } from './ollama.js'
+
+import { claudeModels, codexModels } from './latest-models.js'
+import { goneMessage, ollamaModel } from './ollama.js'
 
 /**
  * What a coding agent would run on now.
  * @typedef {object} HarnessModels
- * @property {Record<import('./types.js').ModelTask, string>} models - The model for each kind of run
+ * @property {import('./types.js').TaskModels} models - The model for each kind of run
  * @property {boolean} [needsLoading] - Whether the next run has to load it first, if it's on this machine
+ * @property {import('./types.js').LocalModel[]} [choices] - The models it could use instead, if there's a choice, with their sizes in bytes
+ * @property {{ problem: string }} [notReady] - What's wrong with the model chosen, if anything is
  */
 
 /**
@@ -16,7 +19,7 @@ import { ollamaModel } from './ollama.js'
  * @property {import('./types.js').HarnessName} name - The name it's saved under
  * @property {string} label - What people call it
  * @property {(request: import('./types.js').ModelRequest) => Promise<import('./types.js').ModelAnswer>} ask - How to ask it something
- * @property {() => Promise<HarnessModels | undefined>} uses - What it would run on now, or undefined if it has no model that will do
+ * @property {(options?: { run?: typeof import('./run.js').run }) => Promise<HarnessModels | undefined>} uses - What it would run on now, given how to run commands, or undefined if it has no model that will do
  * @property {{ pullRequest: string, commit: string }} credit - How a PR's description and a commit say it wrote them
  */
 
@@ -27,7 +30,7 @@ const HARNESSES = new Map(
       name: 'claude',
       label: 'Claude Code',
       ask: askClaude,
-      uses: async () => ({ models: config.models.claude }),
+      uses: async (options) => ({ models: await claudeModels(options) }),
       credit: {
         pullRequest:
           '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
@@ -38,7 +41,7 @@ const HARNESSES = new Map(
       name: 'codex',
       label: 'Codex',
       ask: askCodex,
-      uses: async () => ({ models: config.models.codex }),
+      uses: async (options) => ({ models: await codexModels(options) }),
       credit: {
         pullRequest: '🤖 Generated with [Codex](https://openai.com/codex/)',
         commit: 'Co-Authored-By: Codex <noreply@openai.com>'
@@ -51,10 +54,12 @@ const HARNESSES = new Map(
       uses: async () => {
         const found = await ollamaModel()
         if (!found) return undefined
-        const { name, isLoaded } = found
+        const { name, isLoaded, isGone, choices } = found
         return {
           models: { review: name, repeats: name, humanComments: name },
-          needsLoading: !isLoaded
+          needsLoading: !isLoaded,
+          choices,
+          ...(isGone && { notReady: { problem: goneMessage(name) } })
         }
       },
       credit: {

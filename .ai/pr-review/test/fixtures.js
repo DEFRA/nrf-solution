@@ -32,6 +32,13 @@ export const commentUrl = `${pullRequest.url}#issuecomment-1`
 export const opusModel = 'claude-opus-5-5'
 export const haikuModel = 'claude-haiku-5-5'
 export const gptModel = 'gpt-6.3-astra'
+export const newerOpus = 'claude-opus-5-6'
+/** Codex's models for the lesser kinds of run, and an older one for reviews. */
+export const lunaModel = 'gpt-6-luna'
+export const solModel = 'gpt-6.2-sol'
+export const olderAstra = 'gpt-6-astra'
+/** What `codex debug models` prints when it lists none. */
+export const noCodexModels = '{"models":[]}'
 
 export const headSha = '3f9c2a1d8e7b6c5a4f3e2d1c0b9a8f7e6d5c4b3a'
 
@@ -248,7 +255,8 @@ export const slackScopeError = () =>
 export const allSettingsOff = {
   autoReview: false,
   autoAddress: false,
-  harness: 'claude'
+  harness: 'claude',
+  ollamaModel: null
 }
 
 /** A commit pushed to a PR after the one it was reviewed at. */

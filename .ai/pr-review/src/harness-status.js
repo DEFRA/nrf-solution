@@ -1,19 +1,24 @@
 import { isOnClaudePlan } from './claude.js'
 import { codexEnv, isOnChatGptPlan } from './codex.js'
 import { allHarnesses } from './harness.js'
+import { newerVersionOf } from './latest-models.js'
 import { run as runCommand } from './run.js'
+import { isOlder, versionIn } from './versions.js'
 
 /**
- * What stops a coding agent being used, and the command that fixes it.
- * @typedef {{ problem: string, fix: string }} NotReady
+ * What stops a coding agent being used, and the command that fixes it, if one
+ * does, or whether signing in from the page does.
+ * @typedef {{ problem: string, fix?: string, needsSignIn?: boolean }} NotReady
  */
 
 /**
  * @typedef {object} HarnessStatus
  * @property {import('./types.js').HarnessName} name - The coding agent
  * @property {string} label - What people call it
- * @property {Record<import('./types.js').ModelTask, string>} [models] - The model it uses for each kind of run, if it has one
+ * @property {import('./types.js').TaskModels} [models] - The model it uses for each kind of run, if it has one
  * @property {boolean} [needsLoading] - Whether the next run has to load its model first, which doesn't stop it being used
+ * @property {import('./types.js').LocalModel[]} [choices] - The models it could use instead, if there's a choice, with their sizes in bytes
+ * @property {{ version: string, fix: string }} [newer] - A newer version of it, which may know of newer models, and the command that gets it
  * @property {NotReady} [notReady] - What stops it being used, if anything does
  */
 
@@ -21,22 +26,6 @@ import { run as runCommand } from './run.js'
 const OLDEST_CODEX = '0.180.0'
 
 const STATUS_TIMEOUT_MS = 20 * 1000
-
-/**
- * @param {string} version - A version, e.g. 0.180.0
- * @returns {number[]} Its parts
- */
-const partsOf = (version) => version.split('.').map(Number)
-
-/**
- * @param {{ version: string, oldest: string }} versions - A version, and the oldest allowed
- * @returns {boolean} Whether it's older
- */
-function isOlder({ version, oldest }) {
-  const found = partsOf(version)
-  const differs = partsOf(oldest).map((part, at) => (found[at] ?? 0) - part)
-  return (differs.find((difference) => difference !== 0) ?? 0) < 0
-}
 
 /**
  * Runs a status command, which may exit with an error to say you're signed
@@ -60,7 +49,8 @@ async function claudeNotReady(run) {
       ? undefined
       : {
           problem: "Claude Code isn't signed in to your Claude plan.",
-          fix: 'claude auth login'
+          fix: 'claude auth login',
+          needsSignIn: true
         }
   } catch {
     return {
@@ -88,8 +78,8 @@ async function codexMissing(run) {
       fix: 'npm install -g @openai/codex'
     }
   }
-  const version = /\d+\.\d+\.\d+/.exec(said)?.[0] ?? '0.0.0'
-  if (isOlder({ version, oldest: OLDEST_CODEX })) {
+  const version = versionIn(said) ?? '0.0.0'
+  if (isOlder({ version, than: OLDEST_CODEX })) {
     return {
       problem: `Codex ${version} is too old: it needs ${OLDEST_CODEX} or later.`,
       fix: 'codex update'
@@ -109,7 +99,8 @@ async function codexNotReady(run) {
     ? undefined
     : {
         problem: "Codex isn't signed in to your ChatGPT plan.",
-        fix: 'codex login'
+        fix: 'codex login',
+        needsSignIn: true
       }
 }
 
@@ -142,43 +133,56 @@ async function ollamaUnreachable(run) {
 }
 
 /**
- * The models a coding agent uses, or what stops it having any: only Ollama's
- * can be missing.
+ * The models a coding agent uses, or what stops it having any.
  * @param {{ harness: import('./harness.js').Harness, run: typeof runCommand }} lookup - The coding agent, and how to run commands
- * @returns {Promise<Pick<HarnessStatus, 'models' | 'needsLoading' | 'notReady'>>} Either
+ * @returns {Promise<Pick<HarnessStatus, 'models' | 'needsLoading' | 'choices' | 'notReady'>>} Either
  */
 async function modelsOf({ harness, run }) {
   try {
     return (
-      (await harness.uses()) ?? {
+      (await harness.uses({ run })) ?? {
         notReady: {
           problem: 'Ollama has no model that can call tools.',
           fix: 'ollama pull gpt-oss:20b'
         }
       }
     )
-  } catch {
-    return { notReady: await ollamaUnreachable(run) }
+  } catch (error) {
+    return {
+      notReady:
+        harness.name === 'ollama'
+          ? await ollamaUnreachable(run)
+          : { problem: `${error.message}.`, fix: `${harness.name} update` }
+    }
   }
 }
 
 /**
  * Whether each coding agent can be used: installed, signed in to your plan if
  * it uses one, and with a model.
- * @param {{ run?: typeof runCommand, harnesses?: import('./harness.js').Harness[] }} [options] - How to run commands, and the coding agents
+ * @param {{ run?: typeof runCommand, harnesses?: import('./harness.js').Harness[], fetch?: typeof globalThis.fetch }} [options] - How to run commands, the coding agents, and how to fetch
  * @returns {Promise<HarnessStatus[]>} Each, with what stops it if it can't
  */
 export const harnessStatuses = ({
   run = runCommand,
-  harnesses = allHarnesses()
+  harnesses = allHarnesses(),
+  fetch
 } = {}) =>
   Promise.all(
     harnesses.map(async (harness) => {
       const { name, label } = harness
-      const [stopped, models] = await Promise.all([
+      const command = name === 'claude' ? 'claude' : 'codex'
+      const [stopped, models, version] = await Promise.all([
         CHECKS[name](run),
-        modelsOf({ harness, run })
+        modelsOf({ harness, run }),
+        name === 'ollama' ? undefined : newerVersionOf({ command, run, fetch })
       ])
-      return { name, label, ...models, ...(stopped && { notReady: stopped }) }
+      return {
+        name,
+        label,
+        ...models,
+        ...(version && { newer: { version, fix: `${command} update` } }),
+        ...(stopped && { notReady: stopped })
+      }
     })
   )

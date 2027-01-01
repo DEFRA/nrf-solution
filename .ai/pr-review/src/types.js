@@ -10,6 +10,18 @@
  */
 
 /**
+ * The model used for each kind of run.
+ * @typedef {Record<ModelTask, string>} TaskModels
+ */
+
+/**
+ * A model in Ollama that will do for a run.
+ * @typedef {object} LocalModel
+ * @property {string} name - Its name, e.g. gpt-oss:20b
+ * @property {number} size - Its size in bytes
+ */
+
+/**
  * What a Claude Code run may use, as its permission rules take it.
  * @typedef {object} ClaudeTools
  * @property {string[]} allowed - The tools it may use

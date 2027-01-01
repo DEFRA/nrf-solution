@@ -7,10 +7,12 @@ import { describe, it, mock } from 'node:test'
 import { askCodex } from '../src/ask-codex.js'
 import { tokensInWindow } from '../src/token-log.js'
 import { useCodexToolsDir } from './codex-tools-dir.js'
+import { codexCatalogue } from './fake-codex-models.js'
 import {
   codexOnApiKey,
   gptModel,
   invalidJson,
+  lunaModel,
   modelNotOnPlan,
   onChatGptPlan,
   pullRequest
@@ -53,6 +55,7 @@ describe('askCodex', () => {
     login = onChatGptPlan
   } = {}) => {
     const run = mock.fn(async (command) => {
+      if (command.args[0] === 'debug') return codexCatalogue
       if (command.command === 'codex') return codex(command)
       if (command.command === 'xcrun') return xcrun()
       if (command.command === 'sh') return login
@@ -72,7 +75,7 @@ describe('askCodex', () => {
     })
     const command = run.mock.calls
       .map(({ arguments: [each] }) => each)
-      .find((each) => each.command === 'codex')
+      .find(({ args }) => args[0] === 'exec')
     return { result, command }
   }
   /**
@@ -172,7 +175,7 @@ describe('askCodex', () => {
       option({ args: command.args, name: '--disable' }),
       'shell_tool'
     )
-    assert.equal(option({ args: command.args, name: '--model' }), 'gpt-6-luna')
+    assert.equal(option({ args: command.args, name: '--model' }), lunaModel)
     assert.notEqual(command.cwd, tempDir())
   })
 

@@ -14,7 +14,7 @@ const MIN_CONTEXT = 64_000
 
 /**
  * A model Ollama has.
- * @typedef {{ name: string, capabilities?: string[], context_length?: number }} OllamaModel
+ * @typedef {{ name: string, size: number, remote_host?: string, remote_model?: string, capabilities?: string[], context_length?: number }} OllamaModel
  */
 
 /**
@@ -32,11 +32,47 @@ async function ask({ path, body, timeoutMs = ANSWER_TIMEOUT_MS, fetch }) {
 }
 
 /**
- * The model a run would use: the one loaded now, or if none is, as Ollama
- * unloads idle ones, the one added last. Only one that can hold a
- * conversation and call tools will do, which an embedding model can't.
+ * Whether a model will do for a run: it can hold a conversation and call
+ * tools, which an embedding model can't, and runs on this machine, which
+ * Ollama's cloud models don't.
+ * @param {OllamaModel} model - The model
+ * @returns {boolean} Whether it will
+ */
+const isCapable = ({
+  capabilities = [],
+  remote_host: host,
+  remote_model: of
+}) =>
+  !host &&
+  !of &&
+  ['completion', 'tools'].every((needed) => capabilities.includes(needed))
+
+// Kept here, as the coding agent chosen is (see harness.js): each run reads
+// it as it starts.
+/** @type {string | null} */
+let picked = null
+
+/**
+ * Sets the model every run on Ollama from now on uses.
+ * @param {string | null} name - Its name, or null for the newest that will do
+ */
+export function chooseOllamaModel(name) {
+  picked = name
+}
+
+/**
+ * @typedef {object} OllamaChoice
+ * @property {string} name - The model a run would use: the one picked, or the newest that will do
+ * @property {boolean} isLoaded - Whether it's loaded now; Ollama unloads idle ones, and a run loads it again
+ * @property {boolean} isGone - Whether it was picked, but Ollama no longer has it
+ * @property {import('./types.js').LocalModel[]} choices - Every model that will do, newest first, with its size in bytes
+ */
+
+/**
+ * The model a run would use, and those it could. Only some will do (see
+ * isCapable).
  * @param {{ fetch?: typeof globalThis.fetch }} [options] - How to fetch
- * @returns {Promise<{ name: string, isLoaded: boolean } | undefined>} Its name and whether it's loaded, or undefined if there's none that will do; fails if Ollama isn't running
+ * @returns {Promise<OllamaChoice | undefined>} Them, or undefined if there's none that will do; fails if Ollama isn't running
  */
 export async function ollamaModel({ fetch = globalThis.fetch } = {}) {
   /** @type {[{ models: OllamaModel[] }, { models: OllamaModel[] }]} */
@@ -44,15 +80,26 @@ export async function ollamaModel({ fetch = globalThis.fetch } = {}) {
     ['/api/ps', '/api/tags'].map((path) => ask({ path, fetch }))
   )
   // Listed newest first.
-  const usable = all.models
-    .filter(({ capabilities = [] }) =>
-      ['completion', 'tools'].every((needed) => capabilities.includes(needed))
-    )
-    .map(({ name }) => name)
-  const inUse = loaded.models.find(({ name }) => usable.includes(name))
-  const name = inUse?.name ?? usable[0]
-  return name ? { name, isLoaded: Boolean(inUse) } : undefined
+  const choices = all.models
+    .filter(isCapable)
+    .map(({ name, size }) => ({ name, size }))
+  if (choices.length === 0) return undefined
+  const name = picked ?? choices[0].name
+  const has = (models) => models.some((model) => model.name === name)
+  return {
+    name,
+    isLoaded: has(loaded.models),
+    isGone: !has(choices),
+    choices
+  }
 }
+
+/**
+ * @param {string} name - A model's name
+ * @returns {string} What to say when it was picked, but is gone
+ */
+export const goneMessage = (name) =>
+  `${name} is no longer in Ollama. Choose another model.`
 
 /**
  * Loads a model, and checks it has room for a run's prompt.

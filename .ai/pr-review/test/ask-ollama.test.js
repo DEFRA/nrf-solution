@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, it, mock } from 'node:test'
 
 import { askOllama } from '../src/ask-codex.js'
+import { chooseOllamaModel } from '../src/ollama.js'
 import { tokensInWindow } from '../src/token-log.js'
 import { useCodexToolsDir } from './codex-tools-dir.js'
 import { fakeOllama, localModel } from './fake-ollama.js'
@@ -153,5 +154,14 @@ describe('askOllama', () => {
         /stopped without an answer/
       )
     }
+  })
+
+  it('fails when the one picked is gone, rather than using another', async () => {
+    chooseOllamaModel('deleted')
+
+    await assert.rejects(
+      ask({ runs: [] }).finally(() => chooseOllamaModel(null)),
+      /deleted is no longer in Ollama/
+    )
   })
 })

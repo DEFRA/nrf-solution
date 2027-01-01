@@ -94,17 +94,17 @@ The button at the top right of every page names the coding agent in use. Open it
 
 | Work | Claude Code | Codex | To change it |
 | --- | --- | --- | --- |
-| Reviews, follow-ups, your PRs, rule changes | `opus` | `gpt-6.3-astra` | `REVIEW_MODEL`, `REVIEW_CODEX_MODEL` |
-| Spotting comments already raised | `haiku` | `gpt-6-luna` | `REVIEW_REPEATS_MODEL`, `REVIEW_CODEX_REPEATS_MODEL` |
-| Sorting people's comments | `sonnet` | `gpt-6.2-sol` | `REVIEW_HUMAN_COMMENTS_MODEL`, `REVIEW_CODEX_HUMAN_COMMENTS_MODEL` |
+| Reviews, follow-ups, your PRs, rule changes | Opus | Astra | `REVIEW_MODEL`, `REVIEW_CODEX_MODEL` |
+| Spotting comments already raised | Haiku | Luna | `REVIEW_REPEATS_MODEL`, `REVIEW_CODEX_REPEATS_MODEL` |
+| Sorting people's comments | Sonnet | Sol | `REVIEW_HUMAN_COMMENTS_MODEL`, `REVIEW_CODEX_HUMAN_COMMENTS_MODEL` |
 
-Claude Code's names always mean the latest of each. Codex has no such names, so update its IDs in `src/config.js` when new models come out. Which models and efforts you can use depends on your ChatGPT plan.
+Each run uses the latest of its kind, and the panel shows the exact versions. Set a variable to another kind (`sonnet`, `sol`) or an exact ID to change one. Each agent only knows the models there were when it was released, so keep it updated: the panel says when a newer version is out. Claude Code decides what its names mean; for Codex, the bridge picks the newest in its list (`codex debug models`). Which models and efforts you can use depends on your plan.
 
-Each uses the sign-in you already have, so there's nothing else to set up if you use it in a terminal. The bridge won't run either in a way that bills an API account. Claude Code must be signed in to your Claude plan (`claude auth login`). Codex must be 0.180.0 or later (`codex update`) and signed in with your ChatGPT plan (`codex login`).
+Each uses the sign-in you already have, so there's nothing else to set up if you use it in a terminal. The bridge won't run either in a way that bills an API account. Claude Code must be signed in to your Claude plan (`claude auth login`). Codex must be 0.180.0 or later (`codex update`) and signed in with your ChatGPT plan (`codex login`). The panel has a **Sign in** button for either, which opens your browser. That's the same sign-in your terminal uses, so if yours was on an API key, it moves to your plan there too.
 
 Codex runs ignore your `~/.codex/config.toml`. Codex can't skip your own `~/.codex/AGENTS.md`, so each run is told to ignore it and follow the team's.
 
-**Ollama / Codex** runs Codex with a model on your machine, so it needs Codex installed but no plan. It uses the model Ollama has loaded, or if none is, as Ollama unloads idle ones, the one you added last. Models that can't call tools are passed over. The panel names the one it would use, and says if the next run has to load it first, or if Ollama isn't running; `ollama run <model>` loads another. The bridge keeps it loaded for 30 minutes after each use. It needs at least 64,000 tokens of context, or the run stops and says so. For work that needs commands, such as a review, an answer given without one that worked is refused, as a local model can make it up. Local models are slower than the others and miss more, so read their reviews before posting them.
+**Ollama / Codex** runs Codex with a model on your machine, so it needs Codex installed but no plan. Pick the model in the panel, which lists those that can hold a conversation and call tools; until you do, it uses the newest. Whether one can says nothing of how well it reviews. Ollama unloads idle models, so the bridge loads it when a run starts, and keeps it loaded for 30 minutes after each use. It needs at least 64,000 tokens of context, or the run stops and says so. For work that needs commands, such as a review, an answer given without one that worked is refused, as a local model can make it up. Local models are slower than the others and miss more, so read their reviews before posting them.
 
 To add another coding agent, give it an entry in `src/harness.js`, its models, a check in `src/harness-status.js`, and a module like `src/ask-codex.js` that runs it.
 

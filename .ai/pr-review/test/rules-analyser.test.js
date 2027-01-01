@@ -5,6 +5,7 @@ import { createRulesAnalyser } from '../src/rules-analyser.js'
 import { AnalysisRefused } from '../src/rules-apply.js'
 import {
   heldQueue,
+  newerOpus,
   refusedWith,
   savedAnalysis,
   silentLogger
@@ -14,7 +15,8 @@ import { settle } from './helpers.js'
 const logger = silentLogger
 const { snapshot, ...shownAnalysis } = savedAnalysis
 const minuteAndAHalf = 90_000
-const uses = { model: 'opus', effort: 'high' }
+const uses = { model: newerOpus, effort: 'high' }
+const model = async () => uses.model
 
 describe('createRulesAnalyser', () => {
   it('queues one analysis at a time, and shows the latest without its snapshot, keeping it only in memory', async () => {
@@ -24,7 +26,13 @@ describe('createRulesAnalyser', () => {
     let ticks = 0
     const now = () =>
       new Date(Date.UTC(2026, 11, 16) + ticks++ * minuteAndAHalf)
-    const analyser = createRulesAnalyser({ enqueue, logger, analyse, now })
+    const analyser = createRulesAnalyser({
+      model,
+      enqueue,
+      logger,
+      analyse,
+      now
+    })
 
     assert.equal(analyser.start(), true)
     assert.equal(analyser.start(), false)
@@ -46,6 +54,7 @@ describe('createRulesAnalyser', () => {
   it('says what failed last time and why, and lets another start', async () => {
     const { tasks, enqueue } = heldQueue()
     const analyser = createRulesAnalyser({
+      model,
       enqueue,
       logger,
       analyse: async () => {
@@ -75,6 +84,7 @@ describe('createRulesAnalyser', () => {
     const { tasks, enqueue } = heldQueue()
     let running
     const analyser = createRulesAnalyser({
+      model,
       enqueue,
       logger,
       analyse: async () => {
@@ -96,6 +106,7 @@ describe('createRulesAnalyser', () => {
     const { tasks, enqueue } = heldQueue()
     let running
     const analyser = createRulesAnalyser({
+      model,
       enqueue,
       logger,
       analyse: async ({ onStep }) => {
@@ -120,6 +131,7 @@ describe('createRulesAnalyser', () => {
     const apply = mock.fn(() => work.promise)
     const { tasks, enqueue } = heldQueue()
     const analyser = createRulesAnalyser({
+      model,
       enqueue,
       logger,
       prepare,
@@ -148,6 +160,7 @@ describe('createRulesAnalyser', () => {
 
   it('passes a refusal on and stays as it was, so another can start', async () => {
     const analyser = createRulesAnalyser({
+      model,
       enqueue: heldQueue().enqueue,
       logger,
       prepare: async () => {
@@ -165,6 +178,7 @@ describe('createRulesAnalyser', () => {
 
   it('says why applying failed', async () => {
     const analyser = createRulesAnalyser({
+      model,
       enqueue: heldQueue().enqueue,
       logger,
       prepare: async () => savedAnalysis,
@@ -187,6 +201,7 @@ describe('createRulesAnalyser', () => {
   it('discards the analysis the person read, but not a newer one, and not while work runs', async () => {
     const { tasks, enqueue } = heldQueue()
     const analyser = createRulesAnalyser({
+      model,
       enqueue,
       logger,
       analyse: async () => savedAnalysis

@@ -24,7 +24,7 @@ import {
  * main in the workspace; applying works in this checkout, so it isn't. The
  * latest analysis is only kept in memory: one not applied is easy to run
  * again, and applying saves its report.
- * @param {{ enqueue: import('./types.js').Enqueue, logger: import('./types.js').Logger, analyse?: typeof analyseRules, prepare?: typeof prepareToApply, apply?: typeof applyRuleChanges, now?: () => Date }} options - How to queue work with reviews, a logger, how to analyse, check an analysis can be applied and apply it, and a clock
+ * @param {{ enqueue: import('./types.js').Enqueue, logger: import('./types.js').Logger, analyse?: typeof analyseRules, prepare?: typeof prepareToApply, apply?: typeof applyRuleChanges, now?: () => Date, model?: () => Promise<string | undefined> }} options - How to queue work with reviews, a logger, how to analyse, check an analysis can be applied and apply it, a clock, and how to tell which model one would run on
  * @returns {{ state: () => Promise<RulesAnalysisState>, start: () => boolean, apply: (read: { id: string }) => Promise<void>, discard: (read: { id: string }) => void }} Where it stands, how to start an analysis (false if something is already waiting or running), how to start applying the one the person read (refused if it can't be applied now), and how to discard it (refused while work runs)
  */
 export function createRulesAnalyser({
@@ -33,7 +33,8 @@ export function createRulesAnalyser({
   analyse = analyseRules,
   prepare = prepareToApply,
   apply = applyRuleChanges,
-  now = () => new Date()
+  now = () => new Date(),
+  model = () => modelFor('review')
 }) {
   /** @type {RulesAnalysisState['status']} */
   let status = 'idle'
@@ -94,7 +95,7 @@ export function createRulesAnalyser({
 
   const state = async () => {
     const uses = {
-      model: await modelFor('review'),
+      model: await model(),
       effort: config.rulesAnalysisEffort
     }
     if (!latest) return { status, error, since, step, analysis: null, uses }
