@@ -173,7 +173,7 @@
     <p id="unpulled" class="due" hidden></p>
     <h2>Reviews breakdown</h2>
     <p class="since-filter">
-      <label for="since">Reviews</label>
+      <label for="since">Since rules update on</label>
       <select id="since"></select>
     </p>
     <p id="overview" class="overview muted" aria-live="polite">Loading…</p>
@@ -302,10 +302,10 @@
       const showSinceFilter = ({ updates, countedSince }) => {
         sinceSelect.replaceChildren(
           el({ tag: 'option', text: 'All', attrs: { value: ALL } }),
-          ...updates.toReversed().map(({ id, at }, index) =>
+          ...updates.toReversed().map(({ id, at }) =>
             el({
               tag: 'option',
-              text: `Since the rules update on ${formatDateTime(at)}${index === 0 ? ' (latest)' : ''}`,
+              text: formatDateTime(at),
               attrs: { value: id }
             })
           )
