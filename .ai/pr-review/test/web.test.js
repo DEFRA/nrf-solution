@@ -102,6 +102,10 @@ describe('startWebServer', () => {
   const tokenWindow = 5
   const initialSettings = allSettingsOff
   const settings = { ...initialSettings }
+  const readyClaude = { name: 'claude', label: 'Claude Code', models: {} }
+  const readyCodex = { name: 'codex', label: 'Codex', models: {} }
+  // Codex as it stands now, so a test can make it unready.
+  const codexStatus = { ...readyCodex }
   // Whether the bridge is still finding PRs at startup.
   let loading = false
   // A copy of the review page, so a test can edit it.
@@ -129,6 +133,7 @@ describe('startWebServer', () => {
       onAddress,
       settings,
       onSettingsChange,
+      harnesses: async () => [readyClaude, codexStatus],
       insightsPageFile: INSIGHTS_PAGE_FILE,
       insightsReport,
       pullRequestTimings,
@@ -146,6 +151,7 @@ describe('startWebServer', () => {
   afterEach(() => {
     loading = false
     Object.assign(settings, initialSettings)
+    delete codexStatus.notReady
     Object.assign(analysisState, idleAnalysis)
   })
 
@@ -453,6 +459,51 @@ describe('startWebServer', () => {
 
     assert.equal(response.status, 400)
     assert.equal(settings.autoReview, false)
+  })
+
+  const choose = (harness) =>
+    authed({
+      path: '/api/settings',
+      method: 'POST',
+      body: JSON.stringify({ harness })
+    })
+
+  it('gives the coding agents, and the one chosen', async () => {
+    const response = await authed({ path: '/api/harnesses' })
+
+    assert.deepEqual(await response.json(), {
+      chosen: 'claude',
+      harnesses: [readyClaude, readyCodex]
+    })
+  })
+
+  it('changes the coding agent, and saves it', async () => {
+    onSettingsChange.mock.resetCalls()
+
+    const response = await choose('codex')
+
+    assert.equal(response.status, 200)
+    assert.equal(settings.harness, 'codex')
+    assert.equal(onSettingsChange.mock.calls[0].arguments[0].harness, 'codex')
+  })
+
+  it("refuses a coding agent that isn't ready, saying what to run", async () => {
+    codexStatus.notReady = { problem: 'Not signed in.', fix: 'codex login' }
+
+    const response = await choose('codex')
+
+    assert.equal(response.status, 409)
+    assert.deepEqual(await response.json(), {
+      error: 'Not signed in. Run: codex login'
+    })
+    assert.equal(settings.harness, 'claude')
+  })
+
+  it("refuses a coding agent there isn't", async () => {
+    for (const name of ['gemini', 'constructor', true]) {
+      assert.equal((await choose(name)).status, 400)
+    }
+    assert.equal(settings.harness, 'claude')
   })
 
   it('refuses to change settings without the token', async () => {

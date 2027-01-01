@@ -40,7 +40,7 @@ import {
   reviewTimes,
   suggestionFinding
 } from './fixtures.js'
-import { fakeLogger, useTempDir } from './helpers.js'
+import { fakeLogger, signedIn, useTempDir } from './helpers.js'
 
 const otherBlocker = {
   where: `${blockerFinding.file}:${blockerFinding.line}`,
@@ -238,7 +238,7 @@ describe('overlapCounts', () => {
 })
 
 describe('compareWithOthers', () => {
-  it('compares with each other review, with no Claude run for a review that found nothing', async () => {
+  it('compares with each other review, with no run of the agent for a review that found nothing', async () => {
     const run = matchingFirst()
 
     const counts = await compareWithOthers({
@@ -247,7 +247,7 @@ describe('compareWithOthers', () => {
         { model: opusModel, comments: [otherBlocker] },
         { comments: [] }
       ],
-      run
+      run: signedIn(run)
     })
 
     assert.deepEqual(
@@ -408,7 +408,7 @@ describe('comparing reviews in the log', () => {
     const record = await compareLoggedPair({
       pair: { ...pair, review },
       findings,
-      run: matchingFirst()
+      run: signedIn(matchingFirst())
     })
 
     assert.equal(record.both, 1)
@@ -434,8 +434,8 @@ describe('comparing reviews in the log', () => {
       const run = matchingFirst()
       const logger = fakeLogger()
 
-      await compareLoggedReviews({ logger, run })
-      await compareLoggedReviews({ logger, run })
+      await compareLoggedReviews({ logger, run: signedIn(run) })
+      await compareLoggedReviews({ logger, run: signedIn(run) })
 
       assert.deepEqual(await readRecords(config.overlapsFile), [
         {
@@ -463,16 +463,16 @@ describe('comparing reviews in the log', () => {
 
       await compareLoggedReviews({
         logger,
-        run: async () => {
+        run: signedIn(async () => {
           throw new Error('claude exited 1')
-        }
+        })
       })
       assert.match(logger.warn.mock.calls[0].arguments[0], /claude exited 1/)
-      await compareLoggedReviews({ logger, run: matchingFirst() })
+      await compareLoggedReviews({ logger, run: signedIn(matchingFirst()) })
       assert.equal((await readRecords(config.overlapsFile)).length, 1)
 
       await writeFile(config.reviewsFile, '<<<<<<< HEAD\n')
-      await compareLoggedReviews({ logger, run: matchingFirst() })
+      await compareLoggedReviews({ logger, run: signedIn(matchingFirst()) })
       assert.equal(logger.warn.mock.callCount(), 2)
     })
   })

@@ -131,7 +131,11 @@ describe('stepsOf', () => {
 describe('progressReader', () => {
   it('skips events shaped other than expected, rather than throwing in the stream', () => {
     const steps = []
-    const read = progressReader({ cwd, onStep: (step) => steps.push(step) })
+    const read = progressReader({
+      cwd,
+      onStep: (step) => steps.push(step),
+      stepsOf
+    })
     const unexpected = { type: 'assistant', message: { content: 'text' } }
 
     assert.doesNotThrow(() => read(`${JSON.stringify(unexpected)}\n`))
@@ -140,7 +144,11 @@ describe('progressReader', () => {
 
   it('says the steps in streamed output, skipping lines that are not JSON', () => {
     const steps = []
-    const read = progressReader({ cwd, onStep: (step) => steps.push(step) })
+    const read = progressReader({
+      cwd,
+      onStep: (step) => steps.push(step),
+      stepsOf
+    })
 
     read(
       `not json\n${JSON.stringify(said(toolCall({ name: 'Glob', input: { pattern: '*' } })))}\n`
@@ -151,7 +159,11 @@ describe('progressReader', () => {
 
   it('names the tool call refused', () => {
     const steps = []
-    const read = progressReader({ cwd, onStep: (step) => steps.push(step) })
+    const read = progressReader({
+      cwd,
+      onStep: (step) => steps.push(step),
+      stepsOf
+    })
     const refused = {
       id: 'toolu_1',
       ...toolCall({ name: 'Bash', input: { command: 'git blame x.md' } })

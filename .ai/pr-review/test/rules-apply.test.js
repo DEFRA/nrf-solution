@@ -172,18 +172,19 @@ describe('editRules', () => {
       }),
       {
         ...changes,
+        harness: 'claude',
         repos: [frontend.path],
         onMain: [frontend.path],
         skipped
       }
     )
-    const [{ cwd, tools, prompt, schema }] = ask.mock.calls[0].arguments
+    const [{ cwd, tools, access, prompt, schema }] = ask.mock.calls[0].arguments
     assert.equal(cwd, config.solutionDir)
     assert.ok(schema.required.includes('why'))
     // A contract with the Claude CLI: editing only the rules, skills, agents,
     // docs and agent files here and the clean submodule, and running only its
     // lint. Not the bridge itself.
-    assert.deepEqual(tools, [
+    assert.deepEqual(tools.allowed, [
       'Read(./**)',
       'Grep(./**)',
       'Glob(./**)',
@@ -202,6 +203,19 @@ describe('editRules', () => {
       'Write(./frontend/**)',
       'Bash(npm --prefix frontend run lint*)'
     ])
+    // The same, for Codex's sandbox.
+    assert.deepEqual(access, {
+      write: [
+        '.ai/rules',
+        '.ai/skills',
+        '.ai/agents',
+        'docs',
+        'AGENTS.md',
+        '.claude/CLAUDE.md',
+        'README.md',
+        'frontend'
+      ]
+    })
     assert.ok(prompt.includes(savedAnalysis.report))
     assert.ok(prompt.includes('`npm --prefix frontend run lint*`'))
     assert.ok(prompt.includes('chosen from these: `import-order`'))

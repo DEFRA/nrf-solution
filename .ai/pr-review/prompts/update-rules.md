@@ -76,7 +76,7 @@ Rules findings cite that no heading in either rules folder matches any more: pro
 {{missingRules}}
 ```
 
-Claude Code's prompt audit (`/doctor prompt-audit`) of the instructions in this checkout, run just now on the team's model:
+An audit of the instructions in this checkout, for what current models no longer need, run just now on the same model as you:
 
 <prompt-audit>
 {{promptAudit}}

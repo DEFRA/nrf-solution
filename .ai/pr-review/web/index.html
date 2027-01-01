@@ -361,13 +361,14 @@
         </svg>
         Nature Restoration Fund PR reviews
       </h1>
-      <div>
+      <div class="header-side">
         <span
           id="status"
           class="muted"
-          title="Tokens are what this bridge's Claude runs used (input, output and cache writes), counted against your Claude plan"
+          title="Tokens the coding agent chosen used in this bridge's runs (input, output and cache writes), counted against your plan with it, if it uses one"
         ></span>
         <button id="notify" hidden>Turn on notifications</button>
+        <div id="harness"></div>
       </div>
     </header>
     <nav>
@@ -1336,9 +1337,12 @@
             'blocker',
             `Couldn't ${task}: ${reason}. Needs you in worktree ${name}`
           ])
-          // Often the only record of why Claude didn't commit.
+          // Often the only record of why it didn't commit.
           if (job.stuckWorktree.summary) {
-            lines.push(['muted', `Claude said: ${job.stuckWorktree.summary}`])
+            lines.push([
+              'muted',
+              `The agent said: ${job.stuckWorktree.summary}`
+            ])
           }
         }
         lines.push(...dependsOnClashLines(job))
@@ -2245,6 +2249,7 @@ Approved, with no comments waiting for you and checks passed`,
         }
       }
 
+      showHarnessPicker({ onChange: refresh })
       refresh()
       setInterval(refresh, POLL_MS)
     </script>

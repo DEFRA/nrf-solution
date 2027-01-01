@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { config } from './config.js'
-import { runClaudeCode } from './claude.js'
 import { AGENT_MARK } from './github-reviews.js'
+import { askModel } from './harness.js'
 import {
   appendRecords,
   FINDING_PROPERTIES,
@@ -20,7 +20,7 @@ import {
 import { categoriesOf, currentPatterns } from './patterns.js'
 import { graphql, nrfRepos } from './pr-timings.js'
 import { loadPrompt } from './prompt.js'
-import { classification, parseClaudeOutput } from './review.js'
+import { classification } from './review.js'
 import { RATE_LIMITED, run as runCommand } from './run.js'
 import { hasPushAccess, loginOf } from './threads.js'
 
@@ -362,9 +362,9 @@ async function commentsPrompt({
 }
 
 /**
- * Asks a tool-free Claude run which comments are a person raising a problem
+ * Asks a tool-free run which comments are a person raising a problem
  * the agents' reviews hadn't, and to classify each as a review's findings are.
- * @param {CommentsToClassify & { solutionDir?: string, run?: typeof runCommand }} check - The comments, the nrf-solution checkout, and how to run claude
+ * @param {CommentsToClassify & { solutionDir?: string, run?: typeof runCommand }} check - The comments, the nrf-solution checkout, and how to run the coding agent
  * @returns {Promise<HumanFinding[]>} A finding for each problem, with when it was raised
  */
 export async function classifyComments({
@@ -384,27 +384,17 @@ export async function classifyComments({
     categories,
     solutionDir
   })
-  const stdout = await runClaudeCode({
-    args: [
-      '--print',
-      '--output-format',
-      'json',
-      '--json-schema',
-      JSON.stringify(SCHEMA),
-      '--no-session-persistence',
-      '--model',
-      config.humanCommentsModel,
-      '--tools',
-      ''
-    ],
+  const { findings } = await askModel({
+    task: 'humanComments',
+    prompt,
+    schema: SCHEMA,
     // It has no tools, so any folder will do.
     cwd: tmpdir(),
-    input: prompt,
     timeoutMs: config.humanCommentsTimeoutMs,
     run
   })
   return withCommentDetails({
-    found: parseClaudeOutput(stdout).findings,
+    found: findings,
     comments
   })
 }

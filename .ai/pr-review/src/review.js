@@ -1,11 +1,11 @@
 import { isAbsolute } from 'node:path'
 
 import { config } from './config.js'
-import { STREAMED_OUTPUT, progressReader } from './analysis-progress.js'
+import { ALWAYS_DISALLOWED } from './ask-claude.js'
+import { askModel, askNamedModel } from './harness.js'
 import { loadPrompt } from './prompt.js'
 import { requirementsPrompt } from './requirements.js'
 import { SOLUTION_PATH } from './workspace.js'
-import { modelOf, resultOf, runClaudeCode } from './claude.js'
 import { FINDING_PROPERTIES } from './insights.js'
 
 /** A follow-up check's JSON schema: a decision per open thread, and new findings. */
@@ -42,7 +42,7 @@ const RECHECK_SCHEMA = {
  * The review's JSON schema. Each finding names the PR it's on, from the PRs
  * being reviewed.
  * @param {string[]} urls - The reviewed PRs' URLs
- * @returns {Record<string, unknown>} JSON schema for claude --json-schema
+ * @returns {Record<string, unknown>} JSON schema
  */
 const reviewSchema = (urls) => ({
   type: 'object',
@@ -62,7 +62,7 @@ const reviewSchema = (urls) => ({
 })
 
 /**
- * Tools the reviewer may use. With --permission-mode dontAsk, anything not
+ * Tools the reviewer may use in Claude Code. With --permission-mode dontAsk, anything not
  * listed is refused, so the reviewer can read the code and run the fixture
  * check but can't edit files, run the PRs' code, read outside the workspace,
  * reach Slack or call other GitHub commands.
@@ -124,8 +124,8 @@ const describeTarget = ({ pr, path, headSha, isContext }) => {
 }
 
 /**
- * Reviews a group of checked-out PRs together with a fresh, headless Claude
- * Code run in the workspace, so it picks up nrf-solution's rules and skills
+ * Reviews a group of checked-out PRs together with a fresh, headless
+ * run in the workspace, so it picks up nrf-solution's rules and skills
  * and can check the PRs fit together.
  * @param {{ targets: import('./types.js').ReviewTarget[], leftForYou: import('./left-for-you.js').LeftFinding[], categories: string[] }} review - The checked-out PRs, the findings already left for you on them, and the categories already in use
  * @returns {Promise<import('./types.js').ReviewResult>} The review, with each finding's PR
@@ -152,44 +152,10 @@ export async function reviewPullRequests({ targets, leftForYou, categories }) {
   return runReviewer({
     prompt,
     schema: reviewSchema(reviewed.map(({ pr }) => pr.url)),
-    paths: targets.map(({ path }) => path)
+    paths: targets.map(({ path }) => path),
+    pullRequests: targets.map(({ pr }) => pr.url)
   })
 }
-
-/**
- * Tools no run may use: the web, notebooks and agents, and editing git's own
- * files, where a planted hook or remote would run or be used when the bridge
- * pushes.
- */
-export const ALWAYS_DISALLOWED = [
-  'NotebookEdit',
-  'WebFetch',
-  'WebSearch',
-  'Agent',
-  'Edit(./**/.git/**)',
-  'Write(./**/.git/**)',
-  'Edit(./.git/**)',
-  'Write(./.git/**)',
-  // git diff, log and show write anywhere with --output=<file> (or an
-  // abbreviation of it, such as --outp), so text planted in a PR could get
-  // the read-only reviewer to overwrite files.
-  'Bash(git * --out*)',
-  // git blame reads any file on disk with these, in full or in its error
-  // message, such as this bridge's .env. Only for blame, as --con* is also
-  // how a merge continues.
-  'Bash(git *blame* --con*)',
-  'Bash(git *blame* --ignore-revs*)',
-  'Bash(git *blame* -S*)',
-  // The same -S, grouped with other short options, such as -wS.
-  'Bash(git *blame* -*S *)',
-  'Bash(git *blame* -*S/*)',
-  // Commits run the repo's hooks. git takes a shortened --no-verify, and a
-  // grouped -n (-an) can't be told apart here from a message, so the bridge
-  // also runs the pre-commit checks itself before pushing your PR.
-  'Bash(git * --no-v*)',
-  'Bash(git * commit -n*)',
-  'Bash(git * commit * -n*)'
-]
 
 /**
  * The tools refused to a run that edits a PR's repo: as always, plus its git
@@ -217,91 +183,70 @@ export const disallowedFor = (path) => [
     : [])
 ]
 
+/** @returns {Pick<import('./types.js').ModelRequest, 'task' | 'cwd' | 'timeoutMs'>} What every run in the workspace has */
+const inWorkspace = () => ({
+  task: 'review',
+  cwd: config.workspaceDir,
+  timeoutMs: config.reviewTimeoutMs
+})
+
 /**
- * Runs a fresh, headless Claude Code reviewer in the workspace with the
- * read-only tool allowlist.
- * @param {{ prompt: string, schema: Record<string, unknown>, paths: string[] }} run - What to ask, the JSON schema to answer in, and where the PRs' repos are checked out
- * @returns {Promise<any>} The structured answer, with the exact model that gave it, if the run said
+ * What to ask for a read-only review in the workspace.
+ * @param {{ prompt: string, schema: Record<string, unknown>, paths: string[], pullRequests: string[] }} review - What to ask, the JSON schema to answer in, where the PRs' repos are checked out, and the PRs' URLs
+ * @returns {import('./types.js').ModelRequest} The request
  */
-const runReviewer = async ({ prompt, schema, paths }) => {
-  const { answer, model } = await runClaudeForModel({
-    prompt,
-    schema,
+export const reviewRequest = ({ prompt, schema, paths, pullRequests }) => ({
+  ...inWorkspace(),
+  prompt,
+  schema,
+  tools: {
     allowed: allowedTools(paths),
     disallowed: ['Edit', 'Write', ...ALWAYS_DISALLOWED]
-  })
+  },
+  access: {},
+  pullRequests
+})
+
+/**
+ * Runs a fresh, headless reviewer in the workspace, read-only.
+ * @param {Parameters<typeof reviewRequest>[0]} review - What to ask, and about which PRs
+ * @returns {Promise<any>} The structured answer, with the exact model that gave it, if the run said
+ */
+const runReviewer = async (review) => {
+  const { answer, model } = await askNamedModel(reviewRequest(review))
   return { ...answer, ...(model && { model }) }
 }
 
 /**
- * Runs a fresh, headless Claude Code session in the workspace. With
- * --permission-mode dontAsk, any tool not allowed is refused.
- * @param {{ prompt: string, schema: Record<string, unknown>, allowed: string[], disallowed: string[], dirs?: string[], onStep?: import('./analysis-progress.js').OnStep }} run - What to ask, the JSON schema to answer in, the tools allowed and refused, any folders outside the workspace it works in, and what to call with each step it takes, to show progress
- * @returns {Promise<{ answer: any, model?: string }>} The structured answer, and the exact model that gave it, if the run said
+ * What to ask for work that edits and commits in one of your PRs' repos,
+ * from the workspace.
+ * @param {{ prompt: string, schema: Record<string, unknown>, pr: import('./types.js').PullRequest, path: string, extraTools?: string[], related?: string[], onStep?: import('./analysis-progress.js').OnStep }} work - What to ask, the JSON schema to answer in, the PR, where its repo lives, any more Claude Code tools it may use, the URLs of other PRs it may read, and what to call with each step it takes
+ * @returns {import('./types.js').ModelRequest} The request
  */
-async function runClaudeForModel({
+export const workRequest = ({
   prompt,
   schema,
-  allowed,
-  disallowed,
-  dirs = [],
+  pr,
+  path,
+  extraTools = [],
+  related = [],
   onStep
-}) {
-  const args = [
-    '--print',
-    ...(onStep ? STREAMED_OUTPUT : ['--output-format', 'json']),
-    '--json-schema',
-    JSON.stringify(schema),
-    '--no-session-persistence',
-    '--permission-mode',
-    'dontAsk',
-    ...dirs.flatMap((dir) => ['--add-dir', dir]),
-    '--model',
-    config.reviewModel,
-    '--allowedTools',
-    ...allowed,
-    '--disallowedTools',
-    ...disallowed
-  ]
-  // The prompt goes on stdin: a trailing argument would be swallowed by the
-  // variadic --disallowedTools.
-  const stdout = await runClaudeCode({
-    args,
-    cwd: config.workspaceDir,
-    input: prompt,
-    timeoutMs: config.reviewTimeoutMs,
-    // Steps name files relative to where the work is: your PR's worktree,
-    // if it's in one.
-    ...(onStep
-      ? {
-          onStdout: progressReader({
-            cwd: dirs[0] ?? config.workspaceDir,
-            onStep
-          })
-        }
-      : {})
-  })
-  return answerOf(stdout)
-}
-
-/**
- * @param {string} stdout - A run's stdout
- * @returns {{ answer: any, model?: string }} Its structured answer, and the exact model that gave it, if it said
- */
-export const answerOf = (stdout) => {
-  const output = resultOf(stdout)
-  return {
-    answer: parseClaudeOutput(JSON.stringify(output)),
-    model: modelOf(output)
-  }
-}
-
-/**
- * Runs a fresh, headless Claude Code session (see runClaudeForModel).
- * @param {Parameters<typeof runClaudeForModel>[0]} run - What to run
- * @returns {Promise<any>} The structured answer
- */
-const runClaude = async (run) => (await runClaudeForModel(run)).answer
+}) => ({
+  ...inWorkspace(),
+  prompt,
+  schema,
+  tools: {
+    allowed: [...addressTools({ path, url: pr.url }), ...extraTools],
+    disallowed: disallowedFor(path),
+    dirs: dirsFor(path)
+  },
+  access: { repo: path },
+  pullRequests: [pr.url, ...related],
+  onStep,
+  // Steps name files relative to where the work is: your PR's worktree,
+  // if it's in one.
+  stepsCwd: dirsFor(path)[0]
+})
 
 const ADDRESS_STATUS = { enum: ['fixed', 'answered', 'needs-you'] }
 
@@ -352,7 +297,7 @@ const filesIn = (path) => {
 
 /**
  * @param {string} path - Where a PR's repo lives
- * @returns {string[]} The folders outside the workspace Claude needs to work in: your PR's worktree, if that's where it is
+ * @returns {string[]} The folders outside the workspace the run needs to work in: your PR's worktree, if that's where it is
  */
 const dirsFor = (path) => (isAbsolute(path) ? [path] : [])
 
@@ -363,7 +308,7 @@ const dirsFor = (path) => (isAbsolute(path) ? [path] : [])
 const installNodeCommand = (path) => `node ${config.installNodeScript} ${path}`
 
 /**
- * Tools for addressing comments on your own PR: as a review's, plus editing
+ * Claude Code's tools for addressing comments on your own PR: as a review's, plus editing
  * and committing in the PR's repo and running its npm scripts. Never pushing:
  * the bridge pushes once the run is done. gh pr view is limited to the PR's
  * title and description, so the run can't read PR comments from people
@@ -453,14 +398,9 @@ export async function addressComments({
       reviews: describeReviews(reviews)
     }
   })
-  return runClaude({
-    prompt,
-    schema: ADDRESS_SCHEMA,
-    allowed: addressTools({ path, url: pr.url }),
-    disallowed: disallowedFor(path),
-    dirs: dirsFor(path),
-    onStep
-  })
+  return askModel(
+    workRequest({ prompt, schema: ADDRESS_SCHEMA, pr, path, onStep })
+  )
 }
 
 /** Fixing failed checks' JSON schema: what was fixed and what wasn't. */
@@ -491,6 +431,19 @@ const CHECKS_FIX_SCHEMA = {
  */
 
 /**
+ * Writes a PR's problems as JSON for a prompt, escaped as describeThreads
+ * does: logs and messages quote the PR's code.
+ * @param {import('./own-prs.js').CheckProblem[]} problems - The problems
+ * @returns {string} Them as JSON
+ */
+const describeProblems = (problems) =>
+  JSON.stringify(
+    problems.map(({ id, source, details }) => ({ id, source, ...details })),
+    null,
+    2
+  ).replaceAll('`', String.raw`\u0060`)
+
+/**
  * Fixes the failed checks and SonarCloud issues on one of your PRs, checked
  * out on its branch: changes and commits the code, but doesn't push.
  * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, headSha: string, problems: import('./own-prs.js').CheckProblem[], dependsOn: string[], related: Array<{ url: string, title: string }>, onStep?: import('./analysis-progress.js').OnStep }} fix - The PR, where it's checked out, its branch and commit, the problems, the PRs its description depends on, other open PRs it might need to, and what to call with each step it takes
@@ -515,12 +468,7 @@ export async function fixChecks({
       installNode: installNodeCommand(path),
       branch,
       sha: headSha,
-      // Escaped as for threads: logs and messages quote the PR's code.
-      problems: JSON.stringify(
-        problems.map(({ id, source, details }) => ({ id, source, ...details })),
-        null,
-        2
-      ).replaceAll('`', String.raw`\u0060`),
+      problems: describeProblems(problems),
       dependsOn: dependsOn.length
         ? dependsOn.map((url) => `- ${url}`).join('\n')
         : '- none',
@@ -531,14 +479,16 @@ export async function fixChecks({
         : '- none'
     }
   })
-  return runClaude({
-    prompt,
-    schema: CHECKS_FIX_SCHEMA,
-    allowed: addressTools({ path, url: pr.url }),
-    disallowed: disallowedFor(path),
-    dirs: dirsFor(path),
-    onStep
-  })
+  return askModel(
+    workRequest({
+      prompt,
+      schema: CHECKS_FIX_SCHEMA,
+      pr,
+      path,
+      related: [...dependsOn, ...related.map(({ url }) => url)],
+      onStep
+    })
+  )
 }
 
 /** Resolving merge conflicts' JSON schema: whether they were, and how. */
@@ -583,17 +533,16 @@ export async function resolveConflicts({
       files: files.map((file) => `- \`${file}\``).join('\n')
     }
   })
-  return runClaude({
-    prompt,
-    schema: CONFLICTS_SCHEMA,
-    allowed: [
-      ...addressTools({ path, url: pr.url }),
-      `Bash(git -C ${path} merge --abort)`
-    ],
-    dirs: dirsFor(path),
-    disallowed: disallowedFor(path),
-    onStep
-  })
+  return askModel(
+    workRequest({
+      prompt,
+      schema: CONFLICTS_SCHEMA,
+      pr,
+      path,
+      extraTools: [`Bash(git -C ${path} merge --abort)`],
+      onStep
+    })
+  )
 }
 
 /**
@@ -707,21 +656,7 @@ export async function recheckPullRequest({
   return runReviewer({
     prompt,
     schema: RECHECK_SCHEMA,
-    paths: [target.path]
+    paths: [target.path],
+    pullRequests: [target.pr.url]
   })
-}
-
-/**
- * Reads the structured result out of claude --output-format json.
- * @param {string} stdout - claude's stdout
- * @returns {import('./types.js').ReviewResult} The review
- */
-export function parseClaudeOutput(stdout) {
-  const output = JSON.parse(stdout)
-  if (output.is_error || !output.structured_output) {
-    throw new Error(
-      `Review run failed (${output.subtype ?? 'no structured output'}): ${String(output.result ?? '').slice(0, 500)}`
-    )
-  }
-  return output.structured_output
 }

@@ -13,6 +13,8 @@ const NOT_RECORDED = 'Not recorded'
  */
 const FAMILIES = [
   { pattern: /\b(opus|sonnet|haiku|fable)\b/i, prefix: 'Claude ' },
+  // OpenAI's open models, run locally: not the GPT its plans give.
+  { pattern: /^(gpt-oss)\b/i, upperCase: true },
   { pattern: /^(gpt)\b/i, upperCase: true },
   { pattern: /^(glm)\b/i, upperCase: true },
   { pattern: /^(gemini|qwen|deepseek|kimi|mistral|llama)/i }

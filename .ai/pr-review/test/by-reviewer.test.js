@@ -30,6 +30,7 @@ describe('familyOf', () => {
       opus: 'Claude Opus',
       [haikuModel]: 'Claude Haiku',
       [gptModel]: 'GPT',
+      'gpt-oss:20b': 'GPT-OSS',
       'glm-5': 'GLM',
       'gemini-4-pro': 'Gemini',
       'qwen4-coder': 'Qwen'

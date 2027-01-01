@@ -4,13 +4,13 @@ import { describe, it } from 'node:test'
 import { config } from '../src/config.js'
 import {
   addressTools,
-  answerOf,
   disallowedFor,
   allowedTools,
   describeLeft,
   describeReviews,
   describeThreads,
-  parseClaudeOutput
+  reviewRequest,
+  workRequest
 } from '../src/review.js'
 import {
   backendPath,
@@ -18,60 +18,41 @@ import {
   frontendPath,
   headSha,
   nitFinding,
-  opusModel,
   pullRequest,
-  review,
   reviewerLogin,
   reviewThread
 } from './fixtures.js'
 
-describe('parseClaudeOutput', () => {
-  it('returns the structured output of a successful run', () => {
-    const stdout = JSON.stringify({
-      is_error: false,
-      subtype: 'success',
-      structured_output: review
+describe('what a run may reach', () => {
+  const asked = { prompt: 'Look', schema: {} }
+
+  it('is nothing to change, and no network, for a review', () => {
+    const { access, tools, pullRequests } = reviewRequest({
+      ...asked,
+      paths: [frontendPath],
+      pullRequests: [pullRequest.url]
     })
 
-    assert.deepEqual(parseClaudeOutput(stdout), review)
+    assert.deepEqual(access, {})
+    assert.deepEqual(tools.disallowed.slice(0, 2), ['Edit', 'Write'])
+    assert.deepEqual(pullRequests, [pullRequest.url])
   })
 
-  it('throws with the reason when the run failed', () => {
-    const stdout = JSON.stringify({
-      is_error: true,
-      subtype: 'error_max_turns',
-      result: 'ran out of turns'
+  it("is the PR's worktree for work on your PR, and the PRs it's related to", () => {
+    const path = '/solution/.worktrees/frontend-1'
+    const related = `${pullRequest.url}1`
+
+    const { access, tools, stepsCwd, pullRequests } = workRequest({
+      ...asked,
+      pr: pullRequest,
+      path,
+      related: [related]
     })
 
-    assert.throws(
-      () => parseClaudeOutput(stdout),
-      /error_max_turns.*ran out of turns/
-    )
-  })
-})
-
-describe('answerOf', () => {
-  const output = (fields) =>
-    JSON.stringify({
-      is_error: false,
-      subtype: 'success',
-      structured_output: review,
-      ...fields
-    })
-
-  it('gives the answer and the exact model that gave it, from the last line of the output', () => {
-    const stdout = `${JSON.stringify({ type: 'progress' })}\n${output({
-      modelUsage: { [opusModel]: { outputTokens: 10 } }
-    })}`
-
-    assert.deepEqual(answerOf(stdout), {
-      answer: review,
-      model: opusModel
-    })
-  })
-
-  it("gives no model when the output doesn't say", () => {
-    assert.equal(answerOf(output({})).model, undefined)
+    assert.deepEqual(access, { repo: path })
+    assert.deepEqual(tools.dirs, [path])
+    assert.equal(stepsCwd, path)
+    assert.deepEqual(pullRequests, [pullRequest.url, related])
   })
 })
 

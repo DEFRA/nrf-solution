@@ -114,7 +114,7 @@ describe('checkOutBranch on your own PRs, on a branch of its own', () => {
     }
   })
 
-  it("leaves the worktree for you when npm ci fails, so Claude isn't run where the checks can't be", async () => {
+  it("leaves the worktree for you when npm ci fails, so the agent isn't run where the checks can't be", async () => {
     const name = 'broken-packages'
     startBranch(name)
     pushPackage({

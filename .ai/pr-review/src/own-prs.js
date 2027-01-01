@@ -171,7 +171,7 @@ const MAX_FIX_ATTEMPTS = 2
 /**
  * What a run fixing a PR's checks did, counting only the problems it was
  * given, and how many runs in a row this is on commits its fixes pushed.
- * @param {{ job: import('./jobs.js').Job, headSha: string, pushedSha: string, dependsOnAdded: string[], result: import('./review.js').ChecksFixResult, problems: CheckProblem[] }} run - The PR's job, the commit fixed and the one pushed, the PRs now depended on, Claude's result, and the problems it was given
+ * @param {{ job: import('./jobs.js').Job, headSha: string, pushedSha: string, dependsOnAdded: string[], result: import('./review.js').ChecksFixResult, problems: CheckProblem[] }} run - The PR's job, the commit fixed and the one pushed, the PRs now depended on, the agent's result, and the problems it was given
  * @returns {LastChecksFix} The record
  */
 function checksFixRecord({
@@ -249,7 +249,7 @@ const SCAN_RERUN_MAX_MS = 30 * 60 * 1000
 
 /**
  * What was done about a SonarCloud analysis that failed to run. There's no
- * code to fix, so it's never given to Claude or left in a worktree.
+ * code to fix, so it's never given to the agent or left in a worktree.
  * @typedef {object} ScanRerun
  * @property {string} headSha - The commit it failed on
  * @property {number} checkId - SonarCloud's check run that failed
@@ -304,8 +304,8 @@ function hasDependencyMoved({ failed, seen, dependencies }) {
 /**
  * Why a checks fix that said it fixed something left nothing to push, with
  * the Depends-On lines it asked for that weren't added (see addDependsOnFrom)
- * and what Claude said, so the dashboard shows why.
- * @param {{ result: import('./review.js').ChecksFixResult, view: import('./github-reviews.js').PullRequestView }} fix - Claude's result, and how GitHub has the PR
+ * and what the agent said, so the dashboard shows why.
+ * @param {{ result: import('./review.js').ChecksFixResult, view: import('./github-reviews.js').PullRequestView }} fix - The agent's result, and how GitHub has the PR
  * @returns {string} The error message
  */
 function noCommitMessage({ result, view }) {
@@ -316,19 +316,19 @@ function noCommitMessage({ result, view }) {
     refused.length > 0
       ? ` It asked for Depends-On ${refused.join(', ')}, which the bridge only adds for a PR it offered in a service or journey tests repo, one per repo.`
       : ''
-  return `Claude said it fixed some checks but made no commit.${asked} Claude said: ${result.summary}`
+  return `The agent said it fixed some checks but made no commit.${asked} It said: ${result.summary}`
 }
 
 /** What a checks fix says when every failure was a CI setup failure. */
 const NO_FIX_RUN =
-  'No Claude run: CI failed while setting up, before any test ran.'
+  'Not given to the agent: CI failed while setting up, before any test ran.'
 
 /**
- * Splits a PR's problems into those for Claude to fix, and failed CI jobs
+ * Splits a PR's problems into those for the agent to fix, and failed CI jobs
  * that stopped while checking out their Depends-On PRs, which are never the
  * PR's code to fix (see setupFailureOf).
  * @param {CheckProblem[]} problems - The problems
- * @returns {{ toFix: CheckProblem[], setupFailures: import('./review.js').ChecksFixResult['notFixed'] }} Those for Claude, and the setup failures with why
+ * @returns {{ toFix: CheckProblem[], setupFailures: import('./review.js').ChecksFixResult['notFixed'] }} Those for the agent, and the setup failures with why
  */
 function splitSetupFailures(problems) {
   const toFix = []
@@ -407,7 +407,7 @@ function decidedThreads({ threads, myLogin }) {
 }
 
 /**
- * Claude's first decision for each key, ignoring any later one.
+ * The agent's first decision for each key, ignoring any later one.
  * @template T
  * @param {{ decisions: T[], keyOf: (decision: T) => string }} found - Its decisions, and what each is about
  * @returns {Map<string, T>} The first decision for each
@@ -490,7 +490,7 @@ const NO_DECISION = {
 /**
  * What a reply says about one comment: what was fixed and in which commit,
  * the answer, or that you need to decide, tagging you.
- * @param {{ decision: Pick<import('./review.js').AddressDecision, 'status' | 'reply'>, headSha: string, myLogin: string }} reply - Claude's decision, the commit pushed, and your login
+ * @param {{ decision: Pick<import('./review.js').AddressDecision, 'status' | 'reply'>, headSha: string, myLogin: string }} reply - The agent's decision, the commit pushed, and your login
  * @returns {{ text: string, outcome: AddressOutcome }} The reply, and what was done
  */
 function replyText({ decision: { status, reply }, headSha, myLogin }) {
@@ -507,10 +507,10 @@ function replyText({ decision: { status, reply }, headSha, myLogin }) {
 }
 
 /**
- * The replies to post for what Claude did about each thread: one per thread,
+ * The replies to post for what the agent did about each thread: one per thread,
  * keeping its first decision if it gave two. A thread it gave no decision on,
  * or left for you, gets a reply tagging you.
- * @param {{ decisions: import('./review.js').AddressDecision[], threads: import('./threads.js').AgentThread[], headSha: string, myLogin: string }} result - Claude's decisions, the threads it was given, the commit pushed, and your login
+ * @param {{ decisions: import('./review.js').AddressDecision[], threads: import('./threads.js').AgentThread[], headSha: string, myLogin: string }} result - The agent's decisions, the threads it was given, the commit pushed, and your login
  * @returns {AddressPlan} The replies to post, and the threads left for you
  */
 export function addressActions({ decisions, threads, headSha, myLogin }) {
@@ -583,10 +583,10 @@ export const handledKey = ({ id, decisionId }) =>
 
 /**
  * One comment per piece of feedback answering it point by point, keeping
- * Claude's first decision on each, and marked so it's matched to the
+ * the agent's first decision on each, and marked so it's matched to the
  * feedback it answers. A point it gave no decision on, or left for you, tags
  * you.
- * @param {{ decisions: import('./review.js').FindingDecision[], feedback: import('./github-reviews.js').Feedback[], headSha: string, myLogin: string }} result - Claude's decisions on the points, the feedback it was given, the commit pushed, and your login
+ * @param {{ decisions: import('./review.js').FindingDecision[], feedback: import('./github-reviews.js').Feedback[], headSha: string, myLogin: string }} result - The agent's decisions on the points, the feedback it was given, the commit pushed, and your login
  * @returns {AddressPlan} The comments to post, and the points left for you
  */
 export function feedbackActions({ decisions, feedback, headSha, myLogin }) {
@@ -792,9 +792,9 @@ function refuseUnsafeBranch(view) {
 }
 
 /**
- * What to post after Claude has addressed the threads and review findings,
+ * What to post after the agent has addressed the threads and review findings,
  * and the commits are pushed.
- * @param {{ result: import('./review.js').AddressResult, waiting: WaitingComments, startSha: string, headSha: string, myLogin: string }} run - Claude's result, the comments it was given, the branch's head before and after, and your login
+ * @param {{ result: import('./review.js').AddressResult, waiting: WaitingComments, startSha: string, headSha: string, myLogin: string }} run - The agent's result, the comments it was given, the branch's head before and after, and your login
  * @returns {PendingAddress} The replies to post, and what to tell Slack
  */
 function pendingFrom({ result, waiting, startSha, headSha, myLogin }) {
@@ -813,7 +813,7 @@ function pendingFrom({ result, waiting, startSha, headSha, myLogin }) {
   const actions = [...onThreads.actions, ...onReviews.actions]
   if (actions.some(({ fixed }) => fixed) && headSha === startSha) {
     throw new Error(
-      'Claude said it fixed some comments but made no commit, so nothing was posted'
+      'The agent said it fixed some comments but made no commit, so nothing was posted'
     )
   }
   const answered = actions.filter(({ outcomes }) =>
@@ -840,10 +840,10 @@ function pendingFrom({ result, waiting, startSha, headSha, myLogin }) {
 
 /**
  * Looks after your own PRs: tracks the comments others leave on them,
- * addresses the team's with Claude (changing and pushing the code, and
+ * addresses the team's with the agent (changing and pushing the code, and
  * replying in each thread), tells the reviewers in the PR's Slack thread, and
  * flags a PR once it's ready to merge.
- * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, commentOnPullRequest: typeof commentOnPullRequest, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers, finishRun: typeof finishRun, isWorktreeSettled: typeof isWorktreeSettled }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fetchServiceErrors: typeof fetchServiceErrors, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, Claude, and the failed checks and SonarCloud issues with Claude's fixes for them
+ * @param {{ jobs: import('./jobs.js').JobStore, slack: { replyInThread: (reply: { threadTs: string, text: string }) => Promise<void> }, people: { mention: (login: string) => Promise<import('./people.js').Mention> }, settings: { autoAddress?: boolean }, logger: import('./types.js').Logger, myLogin: string, pathOf: (pr: import('./types.js').PullRequest) => Promise<string>, enqueue: import('./types.js').Enqueue, github?: { fetchThreads: typeof fetchThreads, fetchPullRequest: typeof fetchPullRequest, replyToThread: typeof replyToThread, commentOnPullRequest: typeof commentOnPullRequest, canPush: typeof canPush, updateBranch: typeof updateBranch, addDependsOn: typeof addDependsOn, rerunJob: typeof rerunJob }, workspace?: { checkOutBranch: typeof checkOutBranch, pushBranch: typeof pushBranch, mergeBase: typeof mergeBase, conflictMarkers: typeof conflictMarkers, finishRun: typeof finishRun, isWorktreeSettled: typeof isWorktreeSettled }, resolve?: typeof resolveConflicts, address?: typeof addressComments, checks?: { fetchIssues: typeof fetchSonarIssues, fetchLog: typeof fetchFailedLog, fetchServiceErrors: typeof fetchServiceErrors, fix: typeof fixChecks } }} deps - The job store, Slack, how to tag people, the settings, a logger, your GitHub login, where each repo lives, how to queue work in the workspace, and (for tests) GitHub, the workspace, the agent, and the failed checks and SonarCloud issues with the agent's fixes for them
  */
 export function createOwnPullRequests({
   jobs,
@@ -939,9 +939,9 @@ export function createOwnPullRequests({
   /**
    * Pushes any commits made on one of your PRs' branches, which takes your
    * commits not on GitHub with them, so they're no longer flagged. If the
-   * worktree needs you, Claude's summary goes with it, since it's often the
+   * worktree needs you, the agent's summary goes with it, since it's often the
    * only record of why nothing was committed.
-   * @param {{ job: import('./jobs.js').Job, summary?: string } & import('./workspace.js').PushFrom & { branch: string }} push - The PR's job, what Claude said it did, and what to push (see pushBranch)
+   * @param {{ job: import('./jobs.js').Job, summary?: string } & import('./workspace.js').PushFrom & { branch: string }} push - The PR's job, what the agent said it did, and what to push (see pushBranch)
    * @returns {Promise<string>} The branch's head commit now: startSha if there was nothing to push
    */
   async function pushFor({ job, summary, ...push }) {
@@ -969,7 +969,7 @@ export function createOwnPullRequests({
 
   /**
    * @param {string} id - A job on one of your PRs
-   * @returns {import('./analysis-progress.js').OnStep} What to call with each step Claude takes for it
+   * @returns {import('./analysis-progress.js').OnStep} What to call with each step the agent takes for it
    */
   const stepsFor = (id) => (step) => showStep({ id, step })
 
@@ -1407,7 +1407,7 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Merges the base branch into one of your PRs' worktrees, with Claude
+   * Merges the base branch into one of your PRs' worktrees, with the agent
    * resolving any conflicts.
    * @param {{ job: import('./jobs.js').Job, path: string, branch: string, base: string }} merge - The PR's job, where it's checked out, its branch, and its base branch
    * @returns {Promise<{ conflicts: string[], baseSha: string, resolved: boolean, summary: string }>} The files that conflicted, the base's commit, whether it's merged, and what was done
@@ -1430,7 +1430,7 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Merges the base branch in locally, has Claude resolve any conflicts and
+   * Merges the base branch in locally, has the agent resolve any conflicts and
    * commit, then pushes. Never forced, so if someone else pushed meanwhile
    * the push fails rather than losing their work.
    * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView }} merge - One of your PRs, and how GitHub has it
@@ -1475,9 +1475,9 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Has Claude resolve a merge's conflicts and commit it, checking it left no
+   * Has the agent resolve a merge's conflicts and commit it, checking it left no
    * conflict markers behind.
-   * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, base: string, conflicts: string[], onStep: import('./analysis-progress.js').OnStep }} merge - The PR, where it's checked out, its branch and base branch, the files that conflict, and what to call with each step Claude takes
+   * @param {{ pr: import('./types.js').PullRequest, path: string, branch: string, base: string, conflicts: string[], onStep: import('./analysis-progress.js').OnStep }} merge - The PR, where it's checked out, its branch and base branch, the files that conflict, and what to call with each step the agent takes
    * @returns {Promise<{ resolved: boolean, summary: string }>} Whether the merge was committed, and how or why not
    */
   async function resolveMerge({ pr, path, branch, base, conflicts, onStep }) {
@@ -1504,7 +1504,7 @@ export function createOwnPullRequests({
   /**
    * Brings one of your PRs up to date with its base branch: GitHub merges it
    * when it can, as its Update branch button does; otherwise it's merged in
-   * the workspace, with Claude resolving the conflicts.
+   * the workspace, with the agent resolving the conflicts.
    * @param {{ job: import('./jobs.js').Job, headSha: string }} update - One of your PRs, and the head commit it was queued at
    */
   async function runBranchUpdate({ job, headSha }) {
@@ -1650,7 +1650,7 @@ export function createOwnPullRequests({
 
   /**
    * Fixes a PR's failed checks: CI setup failures are left with their reason
-   * (see setupFailureOf), and the rest go to Claude.
+   * (see setupFailureOf), and the rest go to the agent.
    * @param {{ job: import('./jobs.js').Job, headSha: string, found: import('./checks.js').Checks }} fix - One of your PRs, the commit the checks ran on, and the checks
    * @returns {Promise<LastChecksFix | undefined>} What was done, or undefined if the PR has moved on or the problems have gone
    */
@@ -1671,16 +1671,16 @@ export function createOwnPullRequests({
         problems
       })
     }
-    return fixWithClaude({ job, view, headSha, toFix, setupFailures, problems })
+    return fixWithAgent({ job, view, headSha, toFix, setupFailures, problems })
   }
 
   /**
-   * Checks the PR's branch out, has Claude fix its failed checks and
+   * Checks the PR's branch out, has the agent fix its failed checks and
    * SonarCloud's issues and commit, then pushes.
-   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, headSha: string, toFix: CheckProblem[], setupFailures: import('./review.js').ChecksFixResult['notFixed'], problems: CheckProblem[] }} fix - One of your PRs, how GitHub has it, the commit the checks ran on, the problems Claude is given, the CI setup failures left, and every problem
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, headSha: string, toFix: CheckProblem[], setupFailures: import('./review.js').ChecksFixResult['notFixed'], problems: CheckProblem[] }} fix - One of your PRs, how GitHub has it, the commit the checks ran on, the problems the agent is given, the CI setup failures left, and every problem
    * @returns {Promise<LastChecksFix>} What was done
    */
-  async function fixWithClaude({
+  async function fixWithAgent({
     job,
     view,
     headSha,
@@ -1723,7 +1723,7 @@ export function createOwnPullRequests({
   /**
    * Pushes what fixing the checks committed, adds any Depends-On lines it
    * asked for, and records what it did.
-   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, path: string, startSha: string, githubSha: string, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[] }} fix - The PR's job, how GitHub has it, where it's checked out, the commit it started from and the PR's head, Claude's result, the PRs it was offered, and the problems it was given
+   * @param {{ job: import('./jobs.js').Job, view: import('./github-reviews.js').PullRequestView, path: string, startSha: string, githubSha: string, result: import('./review.js').ChecksFixResult, related: Array<{ url: string, title: string }>, problems: CheckProblem[] }} fix - The PR's job, how GitHub has it, where it's checked out, the commit it started from and the PR's head, the agent's result, the PRs it was offered, and the problems it was given
    * @returns {Promise<LastChecksFix>} What was done
    */
   async function pushChecksFix({
@@ -1851,7 +1851,7 @@ export function createOwnPullRequests({
   }
 
   /**
-   * Checks the PR's branch out, has Claude address the waiting threads and
+   * Checks the PR's branch out, has the agent address the waiting threads and
    * commit, then pushes. The push can't be undone, so it's the last step that
    * can fail before the replies are saved for posting.
    * @param {import('./jobs.js').Job} job - One of your PRs

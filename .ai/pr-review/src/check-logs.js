@@ -70,7 +70,7 @@ function unmergedDependency(lines) {
 /**
  * Why a CI job failed while checking out its Depends-On PRs, before any test
  * ran, when it's one of the failures that's never the PR's code to fix: these
- * are left with the reason, without a Claude run guessing at them.
+ * are left with the reason, without the agent guessing at them.
  * @param {string} log - The end of a failed job's log (see failureOf)
  * @returns {string | undefined} The reason, or undefined if it's not one of them
  */

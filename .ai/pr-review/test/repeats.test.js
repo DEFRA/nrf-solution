@@ -10,7 +10,7 @@ import {
   pullRequest,
   suggestionFinding
 } from './fixtures.js'
-import { fakeLogger } from './helpers.js'
+import { fakeLogger, signedIn } from './helpers.js'
 
 const findings = [blockerFinding, suggestionFinding]
 const logger = fakeLogger()
@@ -66,7 +66,7 @@ describe('withoutRepeats', () => {
       pr: pullRequest,
       findings,
       logger,
-      run
+      run: signedIn(run)
     })
 
     assert.deepEqual(result, {
@@ -91,7 +91,7 @@ describe('withoutRepeats', () => {
       pr: pullRequest,
       findings: [{ ...blockerFinding, id: 'f9e8d7' }],
       logger,
-      run
+      run: signedIn(run)
     })
 
     assert.deepEqual(links, [{ findingId: 'f9e8d7', repeatOf: findingId }])
@@ -107,20 +107,20 @@ describe('withoutRepeats', () => {
       pr: pullRequest,
       findings,
       logger,
-      run
+      run: signedIn(run)
     })
 
     assert.deepEqual(toPost, findings)
   })
 
-  it("doesn't ask Claude when the PR has no comments", async () => {
+  it("doesn't ask the agent when the PR has no comments", async () => {
     const run = fakeRun({ comments: [] })
 
     const { toPost } = await withoutRepeats({
       pr: pullRequest,
       findings,
       logger,
-      run
+      run: signedIn(run)
     })
 
     assert.deepEqual(toPost, findings)
@@ -138,7 +138,7 @@ describe('withoutRepeats', () => {
       pr: pullRequest,
       findings,
       logger,
-      run
+      run: signedIn(run)
     })
 
     assert.deepEqual(toPost, findings)

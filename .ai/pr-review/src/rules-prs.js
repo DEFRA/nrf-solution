@@ -3,6 +3,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
 import { config } from './config.js'
+import { harnessNamed } from './harness.js'
 import { installNode, nodeEnv } from './node-version.js'
 import { run as runCommand } from './run.js'
 import { SOLUTION_REPO, installAndBuild, outputTail } from './workspace.js'
@@ -40,6 +41,7 @@ const SOLUTION_WORKTREE = join('.worktrees', 'rules-from-analysis')
  * @typedef {object} PullRequestText
  * @property {string} title - A PR's title
  * @property {string} body - Its description, in markdown
+ * @property {string} credit - The line that ends its commit's message, saying what wrote it
  */
 
 /**
@@ -161,10 +163,11 @@ function releaseNotes({ repo, release }) {
 /**
  * A PR's title and description, in the format the team's PRs use.
  * @param {{ changes: import('./rules-analysis.js').RuleChanges, repo: string, release: LibraryRelease | null, date: string, problems?: string[] }} pr - What applying changed, the PR's repo, the nrf-library release if one is needed, the analysis's date, and anything its checks found
- * @returns {PullRequestText} Them
+ * @returns {PullRequestText} Them, with what to credit
  */
 function describePullRequest({ changes, repo, release, date, problems = [] }) {
   const written = writtenFor({ changes, repo })
+  const { credit } = harnessNamed(changes.harness)
   const bump = release?.services.includes(repo)
     ? `Bump nrf-library to v${release.version}`
     : null
@@ -187,27 +190,28 @@ function describePullRequest({ changes, repo, release, date, problems = [] }) {
     ...(written ? [written.section.trim()] : []),
     ...(notes.length ? [`## Notes\n${notes.join('\n')}`] : []),
     `## Merge Danger\n**Reversible change:** yes\n**Blast Radius:** ${written?.blastRadius ?? (changed ? 'High - not assessed, so assumed: check it' : 'Low - lint rules only')}`,
-    '🤖 Generated with [Claude Code](https://claude.com/claude-code)'
+    credit.pullRequest
   ].join('\n\n')
   return {
     title:
       changed || !bump
         ? 'Apply the rule changes from the review analysis'
         : `${bump} for the new lint rules`,
-    body
+    body,
+    credit: credit.commit
   }
 }
 
 /**
  * Commits everything changed in a repo, through its hooks, pushes it and
  * opens a draft PR.
- * @param {RepoCommands & PullRequestText & { branch: string, env: Record<string, string | undefined> }} pr - Where the repo is, on the PR's branch, the PR's title and description, the environment for its hooks, and how to run commands
+ * @param {RepoCommands & PullRequestText & { branch: string, env: Record<string, string | undefined> }} pr - Where the repo is, on the PR's branch, the PR's title, description and credit, the environment for its hooks, and how to run commands
  * @returns {Promise<string>} The PR's URL
  */
-async function commitAndOpen({ dir, branch, title, body, env, git }) {
+async function commitAndOpen({ dir, branch, title, body, credit, env, git }) {
   const at = { cwd: dir, env, timeoutMs: HOOKS_TIMEOUT_MS }
   await git({ command: 'git', args: ['add', '--all'], ...at })
-  const message = `${title}\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>`
+  const message = `${title}\n\n${credit}`
   await git({ command: 'git', args: ['commit', '-m', message], ...at })
   await git({
     command: 'git',

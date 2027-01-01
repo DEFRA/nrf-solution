@@ -1,67 +1,36 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import { describe, it, mock } from 'node:test'
 
-import { askModel, modelFailure } from '../src/ask-model.js'
+import { askClaude } from '../src/ask-claude.js'
+import { opusModel, ranOutOfTurns } from './fixtures.js'
+import { failedRun, signedIn, useTempDir } from './helpers.js'
 
-describe('modelFailure', () => {
+describe('askClaude', () => {
+  const tempDir = useTempDir({ prefix: 'ask-claude-' })
+
   /**
-   * @param {{ stdout?: string, stderr?: string }} output - What the run printed
-   * @returns {Error & { reason: string, stdout: string, stderr: string }} The error `run` fails with when the model exits 1
+   * @param {Partial<import('../src/types.js').ModelRequest>} request - What this test asks differently
+   * @returns {ReturnType<typeof askClaude>} The answer
    */
-  const failed = (output) =>
-    Object.assign(new Error('claude --print exited 1: {"type":"assistant"}'), {
-      reason: 'exited 1',
-      stdout: '',
-      stderr: '',
-      ...output
+  const ask = ({ run, ...request }) =>
+    askClaude({
+      task: 'review',
+      prompt: 'Analyse',
+      cwd: '.',
+      timeoutMs: 1000,
+      schema: {},
+      tools: { allowed: [] },
+      usageFile: join(tempDir(), 'usage.jsonl'),
+      run: signedIn(run),
+      ...request
     })
 
-  it('says why the run failed and what stderr says, not the streamed output', () => {
-    const failure = failed({ stderr: 'Not logged in\n' })
-    const error = modelFailure(failure)
-
-    assert.equal(error.message, 'The model exited 1: Not logged in')
-    assert.equal(error.cause, failure)
-  })
-
-  it("says the result event's message when stderr says nothing", () => {
-    const stdout = [
-      JSON.stringify({ type: 'assistant' }),
-      JSON.stringify({
-        type: 'result',
-        subtype: 'error_max_turns',
-        result: 'Ran out of turns'
-      })
-    ].join('\n')
-
-    assert.equal(
-      modelFailure(failed({ stdout })).message,
-      'The model exited 1: error_max_turns: Ran out of turns'
-    )
-  })
-
-  it("gives the reason alone when there's no result event, and an error that isn't the run's as it is", () => {
-    assert.equal(
-      modelFailure(failed({ stdout: 'partial' })).message,
-      'The model exited 1.'
-    )
-    assert.equal(
-      modelFailure(new Error('spawn claude ENOENT')).message,
-      'spawn claude ENOENT'
-    )
-  })
-})
-
-describe('askModel', () => {
   it('fails, saying why, when the model gives no answer in the shape asked for', async () => {
     const result = { type: 'result', subtype: 'success', result: 'Done' }
 
     await assert.rejects(
-      askModel({
-        prompt: 'Apply the rules',
-        cwd: '.',
-        schema: {},
-        tools: [],
+      ask({
         onStep: () => {},
         run: async () => `${JSON.stringify(result)}\n`
       }),
@@ -76,10 +45,9 @@ describe('askModel', () => {
       structured_output: { report: '' }
     }
     const run = mock.fn(async () => `${JSON.stringify(result)}\n`)
-    const ask = { prompt: 'Analyse', cwd: '.', schema: {}, tools: [] }
 
-    await askModel({ ...ask, onStep: () => {}, effort: 'high', run })
-    await askModel({ ...ask, onStep: () => {}, run })
+    await ask({ effort: 'high', run })
+    await ask({ run })
 
     const [high, unset] = run.mock.calls.map(({ arguments: [{ args }] }) =>
       args.join(' ')
@@ -105,11 +73,7 @@ describe('askModel', () => {
     }
     const logger = { warn: mock.fn() }
 
-    await askModel({
-      prompt: 'Analyse',
-      cwd: '.',
-      schema: {},
-      tools: [],
+    await ask({
       onStep: () => {},
       logger,
       run: async () => `${JSON.stringify(result)}\n`
@@ -129,13 +93,7 @@ describe('askModel', () => {
     const result = { type: 'result', subtype: 'success', result: 'Findings' }
     const run = mock.fn(async () => `${JSON.stringify(result)}\n`)
 
-    const answer = await askModel({
-      prompt: '/doctor prompt-audit',
-      cwd: '.',
-      tools: [],
-      onStep: () => {},
-      run
-    })
+    const { answer } = await ask({ schema: undefined, run })
 
     assert.equal(answer, 'Findings')
     assert.ok(!run.mock.calls[0].arguments[0].args.includes('--json-schema'))
@@ -175,11 +133,7 @@ describe('askModel', () => {
     ]
     const logger = { warn: mock.fn() }
 
-    await askModel({
-      prompt: 'Analyse',
-      cwd: '.',
-      schema: {},
-      tools: [],
+    await ask({
       onStep: () => {},
       logger,
       run: async () => events.map((event) => JSON.stringify(event)).join('\n')
@@ -192,5 +146,79 @@ describe('askModel', () => {
         'Running git show abc123 failed: fatal: bad object abc123'
       ]
     )
+  })
+  it('gives the exact model that answered, if the output says', async () => {
+    const answered = (fields) =>
+      ask({
+        run: async () =>
+          JSON.stringify({ structured_output: { report: '' }, ...fields })
+      })
+
+    assert.deepEqual(
+      await answered({ modelUsage: { [opusModel]: { outputTokens: 10 } } }),
+      { answer: { report: '' }, model: opusModel }
+    )
+    assert.equal((await answered({})).model, undefined)
+  })
+
+  it('fails with the reason when the model says it failed', async () => {
+    const result = {
+      is_error: true,
+      subtype: 'error_max_turns',
+      result: ranOutOfTurns
+    }
+
+    await assert.rejects(
+      ask({ run: async () => JSON.stringify(result) }),
+      /error_max_turns.*Ran out of turns/
+    )
+  })
+
+  it('uses no tools when given none, and the model for the kind of run', async () => {
+    const run = mock.fn(async () => JSON.stringify({ structured_output: {} }))
+
+    await ask({ task: 'repeats', tools: undefined, run })
+
+    const { args } = run.mock.calls[0].arguments[0]
+    assert.deepEqual(args.slice(-2), ['--tools', ''])
+    assert.equal(args[args.indexOf('--model') + 1], 'haiku')
+  })
+
+  it("says the result event's message when the run exits with an error and stderr says nothing", async () => {
+    const stdout = [
+      JSON.stringify({ type: 'assistant' }),
+      JSON.stringify({
+        type: 'result',
+        subtype: 'error_max_turns',
+        result: ranOutOfTurns
+      })
+    ].join('\n')
+
+    await assert.rejects(
+      ask({
+        run: async () => {
+          throw failedRun({ stdout })
+        }
+      }),
+      /^Error: The model exited 1: error_max_turns: Ran out of turns$/
+    )
+  })
+
+  it('never starts in a way that would bill the API', async () => {
+    const run = mock.fn(
+      async () => '{"loggedIn": true, "authMethod": "api_key"}'
+    )
+
+    await assert.rejects(
+      askClaude({
+        task: 'review',
+        prompt: 'Analyse',
+        cwd: '.',
+        timeoutMs: 1000,
+        run
+      }),
+      /run: claude auth login/
+    )
+    assert.equal(run.mock.callCount(), 1)
   })
 })

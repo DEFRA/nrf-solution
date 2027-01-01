@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it, mock } from 'node:test'
 
-import { config } from '../src/config.js'
 import { createRulesAnalyser } from '../src/rules-analyser.js'
 import { AnalysisRefused } from '../src/rules-apply.js'
 import {
@@ -15,7 +14,7 @@ import { settle } from './helpers.js'
 const logger = silentLogger
 const { snapshot, ...shownAnalysis } = savedAnalysis
 const minuteAndAHalf = 90_000
-const uses = { model: config.reviewModel, effort: config.rulesAnalysisEffort }
+const uses = { model: 'opus', effort: 'high' }
 
 describe('createRulesAnalyser', () => {
   it('queues one analysis at a time, and shows the latest without its snapshot, keeping it only in memory', async () => {

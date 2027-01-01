@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, it, mock } from 'node:test'
+import { afterEach, describe, it, mock } from 'node:test'
 
 import {
   analysisTools,
@@ -13,8 +13,10 @@ import {
   uncoveredNits,
   raisedByPeople,
   wrongAssumptions,
+  promptAudit,
   withPullRequestRefs
 } from '../src/rules-analysis.js'
+import { chooseHarness } from '../src/harness.js'
 import { readAllRuleSections, ruleSections } from '../src/rule-sections.js'
 import {
   blockerFinding,
@@ -425,5 +427,35 @@ describe('earlierCounts', () => {
         prs: 1
       }
     ])
+  })
+})
+
+describe('promptAudit', () => {
+  const audit = (ask) =>
+    promptAudit({
+      cwd: '.',
+      tools: [],
+      logger: fakeLogger(),
+      onStep: () => {},
+      ask
+    })
+  afterEach(() => chooseHarness('claude'))
+
+  it("gives what Claude Code's audit found", async () => {
+    assert.equal(
+      await audit(async () => 'Two rules repeat'),
+      'Two rules repeat'
+    )
+  })
+
+  it('asks Codex for the same in full, as it has no such command', async () => {
+    chooseHarness('codex')
+    const ask = mock.fn(async () => '')
+
+    await audit(ask)
+
+    const [{ prompt, access }] = ask.mock.calls[0].arguments
+    assert.match(prompt, /^Audit the instructions this checkout gives/)
+    assert.deepEqual(access, {})
   })
 })

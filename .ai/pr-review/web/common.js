@@ -94,3 +94,138 @@ const formatDateTime = (iso) => {
   const date = new Date(iso)
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()} at ${formatTime(iso)}`
 }
+
+// A model as people call it: "Opus" for Claude Code's short names; an exact
+// ID, such as gpt-6.3-astra, as it is.
+const modelName = (model) =>
+  /^[a-z]+$/.test(model)
+    ? `${model.charAt(0).toUpperCase()}${model.slice(1)}`
+    : model
+
+// What each of a coding agent's models does, a line each.
+const describeModels = ({ review, repeats, humanComments }) => [
+  `${modelName(review)} for reviews, fixes and rule changes`,
+  `${modelName(repeats)} to spot repeated comments`,
+  `${modelName(humanComments)} to sort people's comments`
+]
+
+// One coding agent to choose, with the models it uses, or what stops it
+// being used and the command that fixes it.
+const harnessChoice = ({ harness, chosen, onChoose }) => {
+  const { name, label, models, notReady } = harness
+  // One model of your own does everything, so it's named beside the agent.
+  const isLocal = name === 'ollama'
+  const title = isLocal && models ? `${label} (${models.review})` : label
+  const radio = el({
+    tag: 'input',
+    attrs: { type: 'radio', name: 'harness', value: name }
+  })
+  radio.checked = name === chosen
+  radio.disabled = Boolean(notReady) && name !== chosen
+  radio.onchange = () => onChoose(harness)
+  const about = notReady
+    ? [
+        el({ tag: 'span', text: notReady.problem, className: 'not-ready' }),
+        el({ tag: 'span', text: 'In a terminal, run:' }),
+        el({ tag: 'code', text: notReady.fix })
+      ]
+    : (isLocal
+        ? ['Runs on this machine, for all the work, without a plan']
+        : describeModels(models)
+      ).map((text) => el({ tag: 'span', text }))
+  return el({
+    tag: 'div',
+    className: 'harness-choice',
+    children: [
+      el({ tag: 'label', children: [radio, title] }),
+      el({ tag: 'div', className: 'harness-about muted', children: about })
+    ]
+  })
+}
+
+// The button, top right, that says which coding agent does the work, and the
+// panel it opens to choose another.
+const showHarnessPicker = ({ onChange = () => {} } = {}) => {
+  // Says what it's for until the agent chosen is known.
+  const label = el({ tag: 'span', text: 'Coding agent' })
+  const button = el({
+    tag: 'button',
+    className: 'toggle',
+    attrs: {
+      type: 'button',
+      popovertarget: 'harness-panel',
+      'aria-expanded': 'false'
+    },
+    children: [label, el({ tag: 'span', className: 'marker' })]
+  })
+  const choices = el({
+    tag: 'fieldset',
+    children: [el({ tag: 'legend', text: 'Coding agent' })]
+  })
+  const message = el({ tag: 'p', attrs: { role: 'status' } })
+  const panel = el({
+    tag: 'div',
+    attrs: { id: 'harness-panel', popover: '' },
+    children: [
+      choices,
+      message,
+      el({
+        tag: 'p',
+        className: 'muted',
+        text: 'Runs headless on your own plan or machine, never with an API key. A change applies to the next run, not one under way.'
+      })
+    ]
+  })
+
+  const choose = async ({ name }) => {
+    message.textContent = ''
+    try {
+      await api({
+        path: '/api/settings',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ harness: name })
+      })
+      onChange()
+    } catch (error) {
+      message.textContent = `Couldn't change it: ${error.message}`
+    }
+    await load()
+  }
+
+  const load = async () => {
+    try {
+      const { chosen, harnesses } = await (
+        await api({ path: '/api/harnesses' })
+      ).json()
+      const current = harnesses.find(({ name }) => name === chosen)
+      label.textContent = current.label
+      button.setAttribute('aria-label', `Coding agent: ${current.label}`)
+      button.classList.toggle('not-ready', Boolean(current.notReady))
+      const focused = choices.contains(document.activeElement)
+      choices.replaceChildren(
+        choices.firstElementChild,
+        ...harnesses.map((harness) =>
+          harnessChoice({ harness, chosen, onChoose: choose })
+        )
+      )
+      // Redrawing drops the focus from the choice just made.
+      if (focused) choices.querySelector('input:checked').focus()
+    } catch (error) {
+      message.textContent = `Couldn't read the coding agents: ${error.message}`
+    }
+  }
+
+  // Under the button, and read again, in case you've just signed in to one.
+  panel.addEventListener('beforetoggle', ({ newState }) => {
+    button.setAttribute('aria-expanded', String(newState === 'open'))
+    if (newState !== 'open') return
+    const { bottom, right } = button.getBoundingClientRect()
+    panel.style.top = `${bottom + 6}px`
+    panel.style.left = `${right}px`
+    message.textContent = ''
+    load()
+  })
+  document.getElementById('harness').append(button, panel)
+  load()
+}

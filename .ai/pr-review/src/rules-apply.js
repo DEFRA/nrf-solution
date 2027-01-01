@@ -7,8 +7,8 @@ import {
   changesIn,
   repoTools
 } from './apply-repos.js'
-import { askModel } from './ask-model.js'
 import { config } from './config.js'
+import { askModel, chosenHarness } from './harness.js'
 import { appendRecords, localDateOf } from './insights.js'
 import { categoriesOf, currentPatterns } from './patterns.js'
 import { loadPrompt } from './prompt.js'
@@ -65,7 +65,7 @@ const READ_PATHS = [RULES_PATH, 'AGENTS.md']
 /** As a person reads them, e.g. in what to restore. */
 const EDITED = `${EDITED_PATHS.slice(0, -1).join(', ')} and ${EDITED_PATHS.at(-1)}`
 
-/** The tools applying may use anywhere: reading anything, and editing what it edits in this checkout. Repos add their own. */
+/** The Claude Code tools applying may use anywhere: reading anything, and editing what it edits in this checkout. Repos add their own. */
 const APPLY_TOOLS = [
   'Read(./**)',
   'Grep(./**)',
@@ -225,6 +225,32 @@ const applyPrompt = ({ analysis, clean, skipped, categories }) =>
   })
 
 /**
+ * What to ask for the changes to be made, and what making them may change, in
+ * either coding agent.
+ * @param {{ clean: import('./apply-repos.js').ApplyRepo[], prompt: string }} apply - The repos it may change, and the prompt
+ * @returns {import('./types.js').ModelRequest} The request
+ */
+const applyRequest = ({ clean, prompt }) => ({
+  task: 'review',
+  cwd: config.solutionDir,
+  prompt,
+  schema: APPLY_SCHEMA,
+  tools: { allowed: [...APPLY_TOOLS, ...repoTools({ repos: clean })] },
+  access: { write: [...EDITED_PATHS, ...clean.map(({ path }) => path)] },
+  timeoutMs: config.reviewTimeoutMs,
+  logger: console
+})
+
+/**
+ * @param {string[]} busy - The repos it couldn't switch to main, so mustn't change
+ * @returns {Error} That files it may not change did, and what to do about it
+ */
+const strayChanges = (busy) =>
+  new Error(
+    `Files it may not change changed while the model ran, so the analysis isn't recorded as applied. Check git status in the checkout and in ${busy.length ? busy.join(', ') : 'the submodules'}: discard anything the model shouldn't have changed, then apply again. If you changed them yourself, discard its edits with git restore ${EDITED_PATHS.join(' ')} (and in each submodule it changed) and apply again.`
+  )
+
+/**
  * Has the model make an analysis's proposals: the rules, skills, agents and
  * docs in the checkout, and lint settings, with the code they flag fixed, and
  * its own rules and docs in each repo once it's on the latest main. Makes sure
@@ -248,29 +274,25 @@ export async function editRules({
   const untouchable = async () =>
     `${await outside()}${await inRepos({ paths: busy })}`
   const before = await untouchable()
-  onStep('Starting the model')
-  /** @type {Pick<import('./rules-analysis.js').RuleChanges, 'made' | 'notDone' | 'targets' | 'why'>} */
-  const answer = await ask({
-    cwd: config.solutionDir,
-    schema: APPLY_SCHEMA,
-    tools: [...APPLY_TOOLS, ...repoTools({ repos: clean })],
-    onStep,
-    prompt: await applyPrompt({
-      analysis,
-      clean,
-      skipped,
-      categories: await categories()
-    })
+  const prompt = await applyPrompt({
+    analysis,
+    clean,
+    skipped,
+    categories: await categories()
   })
+  onStep('Starting the model')
+  // Noted as it starts: another may be chosen before the PRs are opened.
+  const { name: harness } = chosenHarness()
+  /** @type {Pick<import('./rules-analysis.js').RuleChanges, 'made' | 'notDone' | 'targets' | 'why'>} */
+  const answer = await ask({ ...applyRequest({ clean, prompt }), onStep })
   // Tools allowed in Claude Code's own settings could let it edit more.
   if ((await untouchable()) !== before) {
-    throw new Error(
-      `Files it may not change changed while the model ran, so the analysis isn't recorded as applied. Check git status in the checkout and in ${busy.length ? busy.join(', ') : 'the submodules'}: discard anything the model shouldn't have changed, then apply again. If you changed them yourself, discard its edits with git restore ${EDITED_PATHS.join(' ')} (and in each submodule it changed) and apply again.`
-    )
+    throw strayChanges(busy)
   }
   const onMain = clean.map(({ path }) => path)
   return {
     ...answer,
+    harness,
     repos: await changed({ paths: onMain }),
     onMain,
     skipped

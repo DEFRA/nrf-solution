@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { askModel } from './ask-model.js'
+import { askModel, chosenHarness } from './harness.js'
 import { config } from './config.js'
 import { localDateOf, readRecords, summariseInsights } from './insights.js'
 import { isAfter } from './insights-filters.js'
@@ -66,6 +66,7 @@ const ANALYSIS_SCHEMA = {
  * What the model changed when it applied an analysis's proposals: the rules, skills, agents and docs here, and lint settings, rules and docs in the team's repos.
  * @typedef {object} RuleChanges
  * @property {string} made - The changes it made, in markdown
+ * @property {import('./types.js').HarnessName} harness - The coding agent that made them, to credit
  * @property {string} notDone - The proposals it didn't make, and why (a lint setting in a submodule with work in progress, for example), in markdown
  * @property {string[]} [repos] - The repos it changed, submodules or beside the checkout, each needing its own PR; missing from analyses applied before it could change them
  * @property {string[]} [onMain] - The repos it switched to the latest main, so could change; missing from analyses applied before PRs were opened for you
@@ -525,7 +526,7 @@ export const analysisTools = (repos) => [
  * to itself it also looks for yours, outside the workspace, and lists files
  * with shell commands, all of which are refused.
  */
-const AUDIT_PROMPT =
+const CLAUDE_AUDIT_PROMPT =
   "/doctor prompt-audit Audit only the instruction files in this checkout, which the team shares. Don't look for user-level ones in ~/.claude, managed ones, or any in parent folders. Find and read files with the Glob, Grep and Read tools, giving Glob one simple pattern at a time (no braces inside braces, which it rejects); the only shell commands allowed are git show, log, diff, blame and ls-files, run one at a time."
 
 /**
@@ -596,9 +597,12 @@ async function askForAnalysis({ insights, cwd, submodules, logger, onStep }) {
   })
   onStep('Starting the analysis')
   return askModel({
+    task: 'review',
     cwd,
     schema: ANALYSIS_SCHEMA,
-    tools,
+    tools: { allowed: tools },
+    access: {},
+    timeoutMs: config.reviewTimeoutMs,
     onStep,
     effort: config.rulesAnalysisEffort,
     logger,
@@ -702,26 +706,45 @@ async function checkOutLatestMain({ cwd }) {
 }
 
 /**
- * Claude Code's own audit of the instructions in the workspace's checkout
+ * Claude Code has an audit of its own, kept up to date with its models. Codex
+ * hasn't, so it's asked for the same thing in full.
+ * @returns {Promise<string>} What to ask the coding agent chosen
+ */
+const auditPrompt = async () =>
+  chosenHarness().name === 'claude'
+    ? CLAUDE_AUDIT_PROMPT
+    : loadPrompt({ name: 'prompt-audit', values: {} })
+
+/**
+ * An audit of the instructions in the workspace's checkout
  * (CLAUDE.md, AGENTS.md, skills and agents) for what current models no
  * longer need, run on the team's model, for the analysis to weigh. Read-only,
  * like the analysis. The analysis goes ahead without it if it fails.
- * @param {{ cwd: string, tools: string[], logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep }} audit - The workspace's checkout of main, the tools it may use, where to say if it fails, and what to call with each step
+ * @param {{ cwd: string, tools: string[], logger: Pick<import('./types.js').Logger, 'warn'>, onStep: import('./analysis-progress.js').OnStep, ask?: typeof askModel }} audit - The workspace's checkout of main, the tools it may use, where to say if it fails, what to call with each step, and how to ask the model
  * @returns {Promise<string | null>} What it found, or null if it couldn't run
  */
-async function promptAudit({ cwd, tools, logger, onStep }) {
-  onStep('Auditing the instructions with /doctor prompt-audit')
+export async function promptAudit({
+  cwd,
+  tools,
+  logger,
+  onStep,
+  ask = askModel
+}) {
+  onStep('Auditing the instructions')
   try {
-    return await askModel({
-      prompt: AUDIT_PROMPT,
+    return await ask({
+      task: 'review',
+      prompt: await auditPrompt(),
       cwd,
-      tools,
+      tools: { allowed: tools },
+      access: {},
+      timeoutMs: config.reviewTimeoutMs,
       onStep,
       logger
     })
   } catch (failure) {
     logger.warn(
-      `Couldn't run /doctor prompt-audit, so the analysis goes without it: ${failure.message}`
+      `Couldn't audit the instructions, so the analysis goes without it: ${failure.message}`
     )
     return null
   }

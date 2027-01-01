@@ -20,7 +20,7 @@ import { run, childEnv } from './run.js'
 // a PR's npm ci points git at hooks inside the repo (husky), where a run
 // addressing comments can edit them. Pushing your own PRs' worktrees is the
 // one exception: your pre-push hook runs, with the same environment as a
-// Claude run, after checkBeforePush has refused any change to the scripts.
+// run of the agent, after checkBeforePush has refused any change to the scripts.
 const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 /**
  * @param {{ cwd: string, args: string[], hooks?: boolean }} command - Where to run git, its arguments, and whether to run the repo's hooks: only for pushing your own PRs' worktrees, whose hooks are yours
@@ -291,7 +291,7 @@ async function checkOutSolution(solutionPr) {
 }
 
 /**
- * Checks out main in the workspace, where Claude runs, so work on your PRs
+ * Checks out main in the workspace, where the agent runs, so work on your PRs
  * uses main's rules and skills. Done once before a batch of that work, since
  * doing it again would reset the workspace under work already running.
  * @returns {Promise<void>}
@@ -354,8 +354,8 @@ export async function checkOutPullRequests(targets) {
 const repoDirOf = (path) =>
   isAbsolute(path) ? path : join(config.workspaceDir, path)
 
-/** Why nothing was pushed when Claude stopped with its changes not committed. */
-const UNCOMMITTED = "Claude didn't commit its changes, so nothing was pushed"
+/** Why nothing was pushed when the agent stopped with its changes not committed. */
+const UNCOMMITTED = "The agent didn't commit its changes, so nothing was pushed"
 
 /**
  * Raised when one of your PRs' worktrees is in a state the bridge won't
@@ -772,7 +772,7 @@ export async function installAndBuild({ dir, nodeDir }) {
 
 /**
  * Installs a worktree's packages when they're missing, or its
- * package-lock.json has changed since they were installed, so a Claude run
+ * package-lock.json has changed since they were installed, so the agent
  * can run the repo's checks and commit through its hooks without having to
  * remember to install them first.
  * @param {{ dir: string, nodeDir?: string }} worktree - One of your PRs' worktrees, and the folder its Node version is in
@@ -1097,11 +1097,11 @@ export async function mergeBase({ path, base }) {
     cwd: repoDir,
     args: ['fetch', 'origin', branchRefspec(base)]
   })
-  // Read now, before Claude runs, so later checks use the commit merged in.
+  // Read now, before the agent runs, so later checks use the commit merged in.
   const baseSha = (
     await git({ cwd: repoDir, args: ['rev-parse', `origin/${base}`] })
   ).trim()
-  // Merging can change .nvmrc, before Claude commits any conflicts it resolves.
+  // Merging can change .nvmrc, before the agent commits any conflicts it resolves.
   await installNodeFor({ dir: repoDir, commit: baseSha })
   try {
     await git({ cwd: repoDir, args: ['merge', '--no-edit', baseSha] })

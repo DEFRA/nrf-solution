@@ -58,7 +58,7 @@ import {
   strangerLogin
 } from './fixtures.js'
 
-// Claude's replies to a review's findings.
+// The agent's replies to a review's findings.
 const reviewId = feedbackItem().id
 const fixedReply = 'Checked the id.'
 const designReply = 'A design call.'
@@ -765,7 +765,7 @@ describe('createOwnPullRequests', () => {
     assert.equal(jobs.get(job.id).own.readyToMerge, true)
   })
 
-  it('shows each step Claude takes while addressing, then clears it', async () => {
+  it('shows each step the agent takes while addressing, then clears it', async () => {
     const { jobs, job, own, address, runQueued } = setUp({ autoAddress: true })
     const seen = []
     address.mock.mockImplementation(async ({ onStep }) => {
@@ -1296,7 +1296,7 @@ describe('createOwnPullRequests', () => {
     assert.equal(address.mock.callCount(), 1)
   })
 
-  it('posts nothing if Claude says it fixed a thread but made no commit', async () => {
+  it('posts nothing if the agent says it fixed a thread but made no commit', async () => {
     const { jobs, job, own, github, runQueued } = setUp({ pushed: headSha })
 
     own.queueAddress({ id: job.id, headSha })
@@ -1354,7 +1354,7 @@ describe('createOwnPullRequests', () => {
         ...options
       })
 
-    it("gives Claude each failed job's log and SonarCloud's issues, then pushes", async () => {
+    it("gives the agent each failed job's log and SonarCloud's issues, then pushes", async () => {
       const { jobs, job, own, github, checks, workspace, runQueued } =
         setUpFailed()
 
@@ -1486,7 +1486,7 @@ describe('createOwnPullRequests', () => {
         return { ...setup, refreshWith, scanRerun }
       }
 
-      it('re-runs the scan once, without a Claude run', async () => {
+      it('re-runs the scan once, without a run of the agent', async () => {
         const { github, checks, runQueued, refreshWith, scanRerun } =
           setUpAnalysis()
 
@@ -1614,7 +1614,7 @@ describe('createOwnPullRequests', () => {
         return setup
       }
 
-      it("gives Claude the services' warnings and errors for the journey tests only", async () => {
+      it("gives the agent the services' warnings and errors for the journey tests only", async () => {
         const rejected =
           'nrf-backend: WARN (7): "boundaryFilename" is not allowed'
         const { own, job, checks, runQueued } = setUpJourney({
@@ -1717,7 +1717,7 @@ describe('createOwnPullRequests', () => {
         assert.equal(github.addDependsOn.mock.callCount(), 0)
       })
 
-      it('leaves a CI setup failure with its reason, without a Claude run', async () => {
+      it('leaves a CI setup failure with its reason, without a run of the agent', async () => {
         const { jobs, job, own, checks, workspace, runQueued } = setUpJourney()
         checks.fetchLog.mock.mockImplementation(async () => secondForkLog)
 
@@ -1791,7 +1791,7 @@ describe('createOwnPullRequests', () => {
       })
     })
 
-    it('gives Claude only the problems that are not CI setup failures, and lists those with why', async () => {
+    it('gives the agent only the problems that are not CI setup failures, and lists those with why', async () => {
       const { jobs, job, own, checks, runQueued } = setUpFailed()
       checks.fetchLog.mock.mockImplementation(async () => secondForkLog)
 
@@ -1831,14 +1831,17 @@ describe('createOwnPullRequests', () => {
       ])
     })
 
-    it('records a failure when Claude says it fixed one but made no commit', async () => {
+    it('records a failure when the agent says it fixed one but made no commit', async () => {
       const { jobs, job, own, runQueued } = setUpFailed({ pushed: headSha })
 
       await own.refresh({ job, view: failedView })
       await runQueued()
 
       assert.match(jobs.get(job.id).checksFixError, /no commit/)
-      assert.match(jobs.get(job.id).checksFixError, /Claude said: Used a Set\./)
+      assert.match(
+        jobs.get(job.id).checksFixError,
+        /The agent said it fixed some checks but made no commit\..*Used a Set\./
+      )
     })
 
     it('says which Depends-On it asked for that the bridge refused, when that was all it did', async () => {
@@ -1864,13 +1867,13 @@ describe('createOwnPullRequests', () => {
       )
     })
 
-    it("keeps Claude's summary when the worktree needs you, as it says why nothing was committed", async () => {
+    it("keeps the agent's summary when the worktree needs you, as it says why nothing was committed", async () => {
       const { jobs, job, own, workspace, runQueued } = setUpFailed()
       const worktree = `.worktrees/${frontendPath}-${pullRequest.number}`
       workspace.pushBranch.mock.mockImplementation(async () => {
         throw new WorktreeNeedsYou({
           worktree,
-          reason: "Claude didn't commit its changes, so nothing was pushed"
+          reason: "The agent didn't commit its changes, so nothing was pushed"
         })
       })
 
@@ -1952,7 +1955,7 @@ describe('createOwnPullRequests', () => {
       )
     })
 
-    it('has Claude resolve conflicts, then pushes the merge', async () => {
+    it('has the agent resolve conflicts, then pushes the merge', async () => {
       const conflicts = ['src/server/auth/sign-out.js']
       const { jobs, job, own, github, resolve, workspace, runQueued } =
         setUpBehind({ at: conflicting, conflicts })
@@ -1966,7 +1969,7 @@ describe('createOwnPullRequests', () => {
       assert.deepEqual(jobs.get(job.id).lastBranchUpdate.conflicts, conflicts)
     })
 
-    it("pushes nothing when Claude can't resolve the conflicts", async () => {
+    it("pushes nothing when the agent can't resolve the conflicts", async () => {
       const { jobs, job, own, workspace, runQueued } = setUpBehind({
         at: conflicting,
         conflicts: [conflictFile],

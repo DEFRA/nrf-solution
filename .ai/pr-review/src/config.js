@@ -41,6 +41,8 @@ export const config = {
   promptsDir: join(prReviewDir, 'prompts'),
   // Installs the Node version a repo's .nvmrc names, for a run that changes it.
   installNodeScript: join(prReviewDir, 'scripts', 'install-node.js'),
+  // What a sandboxed Codex run asks the bridge to run a command with.
+  outsideClientScript: join(prReviewDir, 'scripts', 'outside-client.js'),
   // This checkout of nrf-solution, so its files can be found in the
   // workspace's checkout too. Your PRs are worked on in worktrees under its
   // .worktrees, where you can step in.
@@ -59,7 +61,7 @@ export const config = {
   // the bridge stopped, but never further back than this.
   catchUpMaxAgeMs: 7 * 24 * 60 * 60 * 1000,
   lastSeenFile: join(cacheDir, 'last-seen.json'),
-  // Tokens each Claude run used, for the review page's 5-hour total.
+  // Tokens each run of a coding agent used, for the review page's 5-hour total.
   usageFile: join(cacheDir, 'usage.jsonl'),
   usageWindowMs: 5 * 60 * 60 * 1000,
   settingsFile: join(cacheDir, 'settings.json'),
@@ -79,22 +81,39 @@ export const config = {
   refreshPointsReserve: 1000,
   // Work on your PRs (addressing comments, fixing checks, merging main in)
   // in different repos runs at once, up to this many, each with its own
-  // Claude run.
+  // run of the coding agent.
   ownWorkAtOnce: 5,
-  // Reviews, follow-up checks and rule proposals need the most judgement, so
-  // they use the most capable model. "opus" always means the latest Opus.
-  reviewModel: process.env.REVIEW_MODEL || 'opus',
+  // The model each coding agent uses for each kind of run. Reviews,
+  // follow-up checks, rule proposals and work on your PRs need the most
+  // judgement, so they use the most capable. The quick check, just before
+  // posting, for findings someone has already raised on the PR only compares
+  // comments, so a small one is enough. Classifying what people raised in
+  // their reviews is in between: whether a person wrote it, and which rule
+  // covers it. Claude Code's names always mean the latest of each; Codex has
+  // no such names, so update its IDs when new models come out.
+  models: {
+    claude: {
+      review: process.env.REVIEW_MODEL || 'opus',
+      repeats: process.env.REVIEW_REPEATS_MODEL || 'haiku',
+      humanComments: process.env.REVIEW_HUMAN_COMMENTS_MODEL || 'sonnet'
+    },
+    codex: {
+      review: process.env.REVIEW_CODEX_MODEL || 'gpt-6.3-astra',
+      repeats: process.env.REVIEW_CODEX_REPEATS_MODEL || 'gpt-6-luna',
+      humanComments:
+        process.env.REVIEW_CODEX_HUMAN_COMMENTS_MODEL || 'gpt-6.2-sol'
+    }
+  },
+  // How hard Codex thinks, unless a run asks for more: its own default for
+  // the review model is low, too shallow for a review.
+  codexEfforts: { review: 'medium', repeats: 'low', humanComments: 'medium' },
+  // Packages Codex's runs download, as they can't write to your own caches.
+  codexToolsDir: join(cacheDir, 'codex-tools'),
   // Proposing rule changes weighs every finding since the last update, about
   // once every 30 PRs, so it thinks hardest: a shallow grouping or a rule
   // from one PR's quirk would still read convincingly.
   rulesAnalysisEffort: 'high',
-  // The quick check, just before posting, for findings someone has already
-  // raised on the PR. A small model is enough to compare comments.
-  repeatsModel: process.env.REVIEW_REPEATS_MODEL ?? 'haiku',
   repeatsTimeoutMs: 5 * 60 * 1000,
-  // Classifying what people raised in their reviews. It needs more judgement
-  // than comparing comments: whether a person wrote it, and which rule covers it.
-  humanCommentsModel: process.env.REVIEW_HUMAN_COMMENTS_MODEL || 'sonnet',
   humanCommentsTimeoutMs: 10 * 60 * 1000,
   // How far back to look for merged PRs whose comments haven't been logged,
   // so none are missed while the bridge is off.

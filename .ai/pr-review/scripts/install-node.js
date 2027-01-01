@@ -1,4 +1,4 @@
-// Installs the Node version a repo's .nvmrc names, for a Claude run that has
+// Installs the Node version a repo's .nvmrc names, for a run that has
 // changed .nvmrc: its git hooks run `nvm use`, which needs it. nvm itself is
 // a shell function, which a run can't be allowed on its own.
 //

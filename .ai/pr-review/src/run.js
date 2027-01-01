@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process'
  * @property {number} [timeoutMs] - How long it may run
  * @property {NodeJS.ProcessEnv} [env] - Environment
  * @property {(chunk: string) => void} [onStdout] - What to call with stdout as it arrives
+ * @property {AbortSignal} [signal] - What stops it early
  */
 
 /**
@@ -206,12 +207,14 @@ function runProcess({
   input,
   timeoutMs = 10 * 60 * 1000,
   env = process.env,
-  onStdout
+  onStdout,
+  signal: stopSignal
 }) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
       env,
+      signal: stopSignal,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe']
     })
     const output = collectOutput({ child, onStdout })
@@ -250,7 +253,7 @@ const NPM_SCRIPT_ENV = /^(?:npm_|INIT_CWD$)/
 
 /**
  * Copies an environment for the commands the bridge runs: without the Slack
- * tokens, so Claude runs and git hooks never have them, and without the
+ * tokens, so coding agents' runs and git hooks never have them, and without the
  * npm script variables (see NPM_SCRIPT_ENV).
  * @param {NodeJS.ProcessEnv} env - Environment to copy
  * @returns {NodeJS.ProcessEnv} The environment without SLACK_* or npm script variables

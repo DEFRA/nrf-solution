@@ -1,4 +1,5 @@
 import { config } from './config.js'
+import { modelFor } from './harness.js'
 import { analyseRules } from './rules-analysis.js'
 import {
   AnalysisRefused,
@@ -14,7 +15,7 @@ import {
  * @property {string | null} since - When the work waiting was queued, or the work running started (ISO), for the page's timer; null if neither
  * @property {string | null} step - The latest step the work running has taken; null if none is running
  * @property {Omit<import('./rules-analysis.js').RulesAnalysis, 'snapshot'> | null} analysis - The latest analysis since the bridge started, or null if there's been none or it was discarded
- * @property {{ model: string, effort: string }} uses - The model an analysis runs on, and how hard it thinks
+ * @property {{ model?: string, effort: string }} uses - The model, if known, that an analysis would run on now, and how hard it thinks
  */
 
 /**
@@ -91,12 +92,11 @@ export function createRulesAnalyser({
     return true
   }
 
-  const uses = {
-    model: config.reviewModel,
-    effort: config.rulesAnalysisEffort
-  }
-
   const state = async () => {
+    const uses = {
+      model: await modelFor('review'),
+      effort: config.rulesAnalysisEffort
+    }
     if (!latest) return { status, error, since, step, analysis: null, uses }
     const { snapshot, ...shown } = latest
     return { status, error, since, step, analysis: shown, uses }

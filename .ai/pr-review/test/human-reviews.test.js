@@ -34,7 +34,7 @@ import {
   strangerLogin,
   suggestionFinding
 } from './fixtures.js'
-import { fakeLogger, useTempDir } from './helpers.js'
+import { fakeLogger, signedIn, useTempDir } from './helpers.js'
 
 /** When the comments are logged: the day after they were left. */
 const loggedAt = new Date(`${nextDay}T12:00:00Z`)
@@ -168,7 +168,7 @@ describe('classifyComments', () => {
       agentFindings: [],
       categories: [],
       solutionDir: solutionDir(),
-      run
+      run: signedIn(run)
     })
     return { found, prompt: run.mock.calls[0].arguments[0].input }
   }

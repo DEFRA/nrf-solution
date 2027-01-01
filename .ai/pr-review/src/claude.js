@@ -1,10 +1,9 @@
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import { config } from './config.js'
 import { run as runCommand, childEnv } from './run.js'
+import { recordTokens } from './token-log.js'
 
 /**
  * Settings that would send a Claude run anywhere but your Claude Code login
@@ -19,9 +18,6 @@ const BILLING_ENV = new Set([
   'CLAUDE_CODE_USE_VERTEX',
   'CLAUDE_CODE_USE_FOUNDRY'
 ])
-
-/** How long run records are kept: more than the page's 5-hour window. */
-const KEEP_MS = 24 * 60 * 60 * 1000
 
 /**
  * @param {Record<string, string | undefined>} env - An environment
@@ -60,65 +56,6 @@ export const modelOf = ({ modelUsage = {} }) =>
   )[0]?.[0]
 
 /**
- * Reads the runs recorded since a time.
- * @param {{ file: string, since: number }} read - Where runs are recorded, and the earliest time (ms) to count
- * @returns {Promise<Array<{ at: number, tokens: number }>>} The runs
- */
-async function runsSince({ file, since }) {
-  if (!existsSync(file)) {
-    return []
-  }
-  return (await readFile(file, 'utf8'))
-    .split('\n')
-    .filter(Boolean)
-    .flatMap((line) => {
-      try {
-        const entry = JSON.parse(line)
-        return Number.isFinite(entry.at) && Number.isFinite(entry.tokens)
-          ? [entry]
-          : []
-      } catch {
-        return []
-      }
-    })
-    .filter(({ at }) => at >= since)
-}
-
-/**
- * Adds up the tokens the bridge's Claude runs used in a recent window.
- * @param {{ file: string, windowMs: number, now?: number }} window - Where runs are recorded, how far back to count, and the time now
- * @returns {Promise<number>} The tokens
- */
-export async function tokensInWindow({ file, windowMs, now = Date.now() }) {
-  const runs = await runsSince({ file, since: now - windowMs })
-  return runs.reduce((total, { tokens }) => total + tokens, 0)
-}
-
-/**
- * Records a run's tokens.
- * @param {{ file: string, tokens: number, now?: number }} entry - Where runs are recorded, the tokens, and the time now
- */
-export async function recordTokens({ file, tokens, now = Date.now() }) {
-  await mkdir(dirname(file), { recursive: true })
-  await appendFile(file, `${JSON.stringify({ at: now, tokens })}\n`)
-}
-
-/**
- * Drops records older than a day, so the file stays small. Run at startup.
- * @param {{ file: string, now?: number }} prune - Where runs are recorded, and the time now
- */
-export async function pruneTokens({ file, now = Date.now() }) {
-  if (!existsSync(file)) {
-    return
-  }
-  const kept = await runsSince({ file, since: now - KEEP_MS })
-  await writeFile(
-    file,
-    kept.map((entry) => `${JSON.stringify(entry)}\n`).join('')
-  )
-}
-
-/**
  * The run's result: its whole stdout with --output-format json, or the last
  * line, the result event, with --output-format stream-json.
  * @param {string | undefined} stdout - The run's stdout
@@ -136,7 +73,7 @@ async function recordRunTokens({ stdout, usageFile }) {
   try {
     const tokens = tokensUsed(resultOf(stdout))
     if (tokens > 0) {
-      await recordTokens({ file: usageFile, tokens })
+      await recordTokens({ file: usageFile, tokens, harness: 'claude' })
     }
   } catch {
     // Only the page's token count misses this run.
@@ -192,4 +129,29 @@ export async function runClaudeCode({
   }
   await recordRunTokens({ stdout, usageFile })
   return stdout
+}
+
+const STATUS_TIMEOUT_MS = 20 * 1000
+
+/** The sign-ins that use your plan: in a browser, or with a token made for it. Any other bills an API account. */
+const PLAN_SIGN_IN = /"authMethod":\s*"(?:claude\.ai|oauth_token)"/
+
+/**
+ * Whether Claude Code is signed in to your Claude plan, not in a way that
+ * would bill an API account, such as a key from its settings.
+ * @param {typeof runCommand} [run] - How to run commands
+ * @returns {Promise<boolean>} Whether it is
+ */
+export async function isOnClaudePlan(run = runCommand) {
+  const status = await run({
+    command: 'claude',
+    args: ['auth', 'status'],
+    env: claudeEnv(process.env),
+    timeoutMs: STATUS_TIMEOUT_MS
+  }).catch((error) => {
+    // Not installed: not the same as signed out.
+    if (error.code === 'ENOENT') throw error
+    return ''
+  })
+  return /"loggedIn":\s*true/.test(status) && PLAN_SIGN_IN.test(status)
 }

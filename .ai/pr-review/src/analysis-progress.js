@@ -38,7 +38,10 @@ export const STREAMED_OUTPUT = [
 ]
 
 /** Said when the model starts its answer: the longest quiet stretch. */
-const WRITING_UP = 'Writing up…'
+export const WRITING_UP = 'Writing up…'
+
+/** Said when the model starts thinking. */
+export const THINKING = 'Thinking…'
 
 /** The longest a step is shown, in characters: the page shows it on one line. */
 const MAX_STEP_LENGTH = 120
@@ -47,7 +50,7 @@ const MAX_STEP_LENGTH = 120
  * @param {string} text - A step
  * @returns {string} It, cut to fit on one line
  */
-const clip = (text) =>
+export const clip = (text) =>
   text.length > MAX_STEP_LENGTH
     ? `${text.slice(0, MAX_STEP_LENGTH - 1)}…`
     : text
@@ -105,7 +108,7 @@ export function describeTool({ tool: { name, input = {} }, cwd }) {
  * @returns {string[]} The step, if it shows one
  */
 function stepsBegun(block) {
-  if (block?.type === 'thinking') return ['Thinking…']
+  if (block?.type === 'thinking') return [THINKING]
   if (block?.type === 'tool_use' && block.name === 'StructuredOutput') {
     return [WRITING_UP]
   }
@@ -143,17 +146,17 @@ export function stepsOf({ event, cwd, called = new Map() }) {
 }
 
 /**
- * Reads claude --output-format stream-json output as it arrives, and says
- * each step the model takes.
- * @param {{ cwd: string, onStep: OnStep }} reader - The folder the run is in, and what to call with each step
+ * Reads a coding agent's output as it arrives, one JSON event a line, and
+ * says each step the model takes.
+ * @param {{ cwd: string, onStep: OnStep, stepsOf: (streamed: { event: any, cwd: string, called: Map<string, string> }) => string[] }} reader - The folder the run is in, what to call with each step, and the steps one of the agent's events shows
  * @returns {(chunk: string) => void} What to call with each chunk of stdout
  */
-export const progressReader = ({ cwd, onStep }) => {
+export const progressReader = ({ cwd, onStep, stepsOf: stepsIn }) => {
   const called = new Map()
   return lineSplitter((line) => {
     let steps
     try {
-      steps = stepsOf({ event: JSON.parse(line), cwd, called })
+      steps = stepsIn({ event: JSON.parse(line), cwd, called })
     } catch {
       // Not an event, or not one shaped as expected: only its step goes
       // unshown. Throwing here would be uncaught, stopping the bridge.

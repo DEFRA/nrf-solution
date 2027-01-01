@@ -247,7 +247,8 @@ export const slackScopeError = () =>
 /** The review page's settings as the bridge starts with none saved. */
 export const allSettingsOff = {
   autoReview: false,
-  autoAddress: false
+  autoAddress: false,
+  harness: 'claude'
 }
 
 /** A commit pushed to a PR after the one it was reviewed at. */
@@ -532,3 +533,11 @@ export const prNode = ({ threads = [], reviews = [], conversation = [] }) => ({
   reviews: { nodes: reviews },
   comments: { nodes: conversation }
 })
+
+/** Why a run of a coding agent failed, as the agent says. */
+export const ranOutOfTurns = 'Ran out of turns'
+export const notLoggedIn = 'Not logged in'
+export const modelNotOnPlan = 'That model is not available on your plan.'
+export const onChatGptPlan = 'Logged in using ChatGPT'
+export const codexOnApiKey = 'API key configured - sk-***'
+export const onClaudePlan = '{"loggedIn": true, "authMethod": "claude.ai"}'

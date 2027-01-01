@@ -211,8 +211,8 @@ export function overlapCounts(compared) {
 
 /**
  * Compares a review's findings with each other agent review of the same
- * commit, one quick Claude run per review that posted findings.
- * @param {{ findings: import('./types.js').Finding[], others: OtherReview[], run?: typeof runCommand }} compared - This review's findings, each other review's, and how to run claude
+ * commit, one quick run of the coding agent per review that posted findings.
+ * @param {{ findings: import('./types.js').Finding[], others: OtherReview[], run?: typeof runCommand }} compared - This review's findings, each other review's, and how to run the coding agent
  * @returns {Promise<Array<OverlapCounts & { otherModel?: string }>>} The counts against each other review, and its model, or models, if known
  */
 export async function compareWithOthers({
@@ -336,7 +336,7 @@ const asComment = ({ file, line, severity, summary }) => ({
 
 /**
  * Compares two logged reviews of the same commit.
- * @param {{ pair: ReviewPair, findings: import('./insights.js').LoggedFinding[], run?: typeof runCommand }} logged - The reviews, every finding, and how to run claude
+ * @param {{ pair: ReviewPair, findings: import('./insights.js').LoggedFinding[], run?: typeof runCommand }} logged - The reviews, every finding, and how to run the coding agent
  * @returns {Promise<OverlapRecord>} The comparison, to record
  */
 export async function compareLoggedPair({ pair, findings, run }) {
@@ -365,7 +365,7 @@ export async function compareLoggedPair({ pair, findings, run }) {
 /**
  * Compares and records every pair in the log that hasn't been. Best effort:
  * it only logs a failure, and a pair that failed is tried again next time.
- * @param {{ logger: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand }} deps - Where to say what failed, and how to run claude
+ * @param {{ logger: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand }} deps - Where to say what failed, and how to run the coding agent
  * @returns {Promise<void>}
  */
 export async function compareLoggedReviews({ logger, run }) {

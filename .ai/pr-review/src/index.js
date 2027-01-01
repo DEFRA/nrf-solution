@@ -59,11 +59,13 @@ import { createPeople } from './people.js'
 import { createPostFindings } from './post-findings.js'
 import { findPullRequests } from './pr-links.js'
 import { readReports, saveReport, setReportFields } from './reports.js'
-import { pruneTokens, tokensInWindow } from './claude.js'
 import { followedJob } from './ready.js'
 import { currentInsightsReport } from './insights-report.js'
 import { createPullRequestTimings, TIMINGS_FRESH_MS } from './pr-timings.js'
 import { createBankHolidays, workingHoursOf } from './working-hours.js'
+import { chooseHarness, chosenHarness } from './harness.js'
+import { harnessStatuses } from './harness-status.js'
+import { pruneTokens, tokensInWindow } from './token-log.js'
 import { readSettings, writeSettings } from './saved-settings.js'
 import { withoutRepeats } from './repeats.js'
 import {
@@ -181,11 +183,8 @@ const offering = new Set()
 // Changed from the review page, and saved so the bridge starts as you left
 // it: PRs found in Slack at startup are auto-reviewed if that was on.
 const settings = await readSettings(config.settingsFile)
-app.logger.info(
-  `Settings: ${Object.entries(settings)
-    .map(([name, value]) => `${name} ${value ? 'on' : 'off'}`)
-    .join(', ')}`
-)
+chooseHarness(settings.harness)
+app.logger.info(`Settings: ${JSON.stringify(settings)}`)
 
 // Work that uses the workspace. Reviews check out code into its shared
 // folders, so run on their own; work on your PRs runs in each PR's worktree,
@@ -489,7 +488,7 @@ async function saveInsights({ results: all, source }) {
           source,
           date,
           at,
-          model: model ?? config.reviewModel
+          model: model ?? config.models.claude.review
         })
       )
     })
@@ -504,7 +503,7 @@ async function saveInsights({ results: all, source }) {
             stage: 'pr',
             source,
             findings,
-            model: model ?? config.reviewModel,
+            model: model ?? config.models.claude.review,
             headSha,
             linesChanged,
             prOpenedAt: openedAt
@@ -1231,7 +1230,7 @@ const newFindings = ({ pr, path, found }) =>
   )
 
 /**
- * Checks the PR out at its head and asks Claude about the agent's open
+ * Checks the PR out at its head and asks about your agent's open
  * threads and the commits since the last check.
  * @param {import('./jobs.js').Job} job - The reviewed PR's job
  * @returns {Promise<import('./types.js').FollowUp>} What to post
@@ -1660,7 +1659,9 @@ await startWebServer({
   onSkipFollowUp: skipFollowUp,
   onAddress: ({ id }) => ownPullRequests.queueAddress({ id }),
   settings,
+  harnesses: harnessStatuses,
   onSettingsChange: (changed) => {
+    chooseHarness(changed.harness)
     // A setting such as auto-fix changes what a refresh does with PRs that
     // haven't changed, so the next check reads them all.
     lastFullRefresh = 0
@@ -1669,7 +1670,8 @@ await startWebServer({
   recentTokens: () =>
     tokensInWindow({
       file: config.usageFile,
-      windowMs: config.usageWindowMs
+      windowMs: config.usageWindowMs,
+      harness: chosenHarness().name
     }),
   tokenWindowHours: config.usageWindowMs / (60 * 60 * 1000),
   insightsPageFile: INSIGHTS_PAGE_FILE,

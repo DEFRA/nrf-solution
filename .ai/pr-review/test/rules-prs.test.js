@@ -120,13 +120,18 @@ describe('opening the PRs for an applied analysis', () => {
   })
 
   /**
-   * @param {{ repos: string[], prepare?: (dir: string) => Promise<NodeJS.ProcessEnv> }} applied - The repos the model changed, and how to get a repo's hooks ready
+   * @param {{ repos: string[], prepare?: (dir: string) => Promise<NodeJS.ProcessEnv>, harness?: import('../src/types.js').HarnessName }} applied - The repos the model changed, how to get a repo's hooks ready, and the coding agent that made the changes
    * @returns {ReturnType<typeof openRepoPullRequests>} The PRs opened
    */
-  const openInRepos = ({ repos, prepare = async () => process.env }) =>
+  const openInRepos = ({
+    repos,
+    prepare = async () => process.env,
+    harness = 'claude'
+  }) =>
     openRepoPullRequests({
       analysis: savedAnalysis,
       changes: {
+        harness,
         made: '',
         notDone: '',
         repos,
@@ -227,6 +232,25 @@ describe('opening the PRs for an applied analysis', () => {
       )
     })
 
+    it('credits the coding agent that made the changes, whichever is chosen now', async () => {
+      await write({
+        dir: join(solution, libraryPath),
+        files: { [readme]: changedText }
+      })
+
+      await openInRepos({ repos: [libraryPath], harness: 'codex' })
+
+      assert.ok(
+        opened[0].input.endsWith(
+          '🤖 Generated with [Codex](https://openai.com/codex/)'
+        )
+      )
+      assert.match(
+        inLibrary('log', '-1', '--format=%B', `origin/${branch}`),
+        /Co-Authored-By: Codex <noreply@openai\.com>/
+      )
+    })
+
     it("opens no PR when the repo's hooks fail, leaving its changes on the branch", async () => {
       const hook = join(solution, frontendPath, '.git', 'hooks', 'pre-commit')
       await writeFile(hook, '#!/bin/sh\necho "2 tests failed" >&2\nexit 1\n', {
@@ -283,7 +307,12 @@ describe('opening the PRs for an applied analysis', () => {
     const openInSolution = () =>
       openSolutionPullRequest({
         analysis: savedAnalysis,
-        changes: { made: '', notDone: '', why: [written(solutionRepo)] },
+        changes: {
+          harness: 'claude',
+          made: '',
+          notDone: '',
+          why: [written(solutionRepo)]
+        },
         release: { version: nextLibraryVersion, services: [frontendPath] },
         prs: [{ repo: libraryPath, problem: 'its tests failed' }],
         date: nextDay,

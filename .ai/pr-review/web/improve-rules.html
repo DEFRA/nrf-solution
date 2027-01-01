@@ -103,11 +103,14 @@
         </svg>
         Nature Restoration Fund PR reviews
       </h1>
-      <span
-        id="status"
-        class="muted"
-        title="Tokens are what this bridge's Claude runs used (input, output and cache writes), counted against your Claude plan"
-      ></span>
+      <div class="header-side">
+        <span
+          id="status"
+          class="muted"
+          title="Tokens the coding agent chosen used in this bridge's runs (input, output and cache writes), counted against your plan with it, if it uses one"
+        ></span>
+        <div id="harness"></div>
+      </div>
     </header>
     <nav>
       <a href="/">Reviews dashboard</a>
@@ -125,9 +128,8 @@
         changes.<br />
         It assesses all rules, skills and docs in nrf-solution and its
         submodules, and nrf-library's lint config, on their latest main,
-        starting with Claude Code's
-        <code>/doctor prompt-audit</code>.<br />
-        <span id="analysis-uses">It uses Opus with high effort.</span>
+        starting with an audit of the instructions they give coding agents.<br />
+        <span id="analysis-uses"></span>
       </p>
       <p id="rules-run" class="muted" hidden></p>
       <p id="unpulled" class="due" hidden></p>
@@ -504,9 +506,9 @@
 
       // The model and effort the analysis uses, e.g. "Opus with high effort".
       const describeUses = ({ model, effort }) =>
-        `It uses ${model.charAt(0).toUpperCase()}${model.slice(1)} with ${effort} effort.`
+        model ? `It uses ${modelName(model)} with ${effort} effort.` : ''
 
-      // The tokens Claude runs used recently, top right, as on the dashboard.
+      // The tokens the coding agent used recently, top right, as on the dashboard.
       const showTokens = ({ recentTokens, tokenWindowHours }) => {
         document.getElementById('status').textContent =
           recentTokens === undefined
@@ -819,6 +821,8 @@
         }
       }
 
+      // The tokens and model shown are the chosen agent's.
+      showHarnessPicker({ onChange: loadAnalysis })
       load()
       loadAnalysis()
     </script>

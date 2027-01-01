@@ -49,6 +49,88 @@ header {
 #status {
   font-size: 13px;
 }
+/* What's to the right of the heading: the status, and the coding agent. */
+.header-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+#harness {
+  flex: none;
+}
+#harness > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+/* The chevron ends the button, so needs no room after it. */
+#harness .marker {
+  width: auto;
+}
+/* A coding agent that can't be used until you do something. */
+.not-ready {
+  color: var(--warn);
+}
+#harness-panel {
+  position: fixed;
+  inset: auto;
+  /* Placed by its right edge, to line up with the button's. */
+  translate: -100%;
+  width: 340px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+  font-size: 13px;
+}
+#harness-panel fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#harness-panel legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+#harness-panel p {
+  margin: 12px 0 0;
+}
+#harness-panel p:empty {
+  display: none;
+}
+.harness-choice {
+  margin-top: 10px;
+}
+.harness-choice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.harness-choice input {
+  margin: 0;
+  accent-color: var(--quiet);
+}
+.harness-about {
+  display: grid;
+  gap: 2px;
+  padding-left: 21px;
+  font-size: 12px;
+}
+.harness-about .not-ready {
+  color: var(--warn);
+}
+.harness-about code {
+  color: var(--text);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 h1 {
   display: flex;
   align-items: center;

@@ -19,7 +19,11 @@ describe('saved settings', () => {
 
   it('are read back as saved', async () => {
     const file = join(tempDir(), 'nested', 'settings.json')
-    const settings = { autoReview: true, autoAddress: true }
+    const settings = {
+      autoReview: true,
+      autoAddress: true,
+      harness: 'codex'
+    }
 
     await writeSettings({ file, settings })
 
@@ -33,9 +37,12 @@ describe('saved settings', () => {
     assert.deepEqual(await readSettings(file), allSettingsOff)
   })
 
-  it('treat anything but true as off, and ignore unknown names', async () => {
+  it('treat anything but true as off, an unknown coding agent as the default, and ignore unknown names', async () => {
     const file = join(tempDir(), 'odd.json')
-    await writeFile(file, JSON.stringify({ autoReview: 'yes', other: true }))
+    await writeFile(
+      file,
+      JSON.stringify({ autoReview: 'yes', harness: 'constructor', other: true })
+    )
 
     assert.deepEqual(await readSettings(file), allSettingsOff)
   })

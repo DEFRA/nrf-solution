@@ -1,10 +1,9 @@
 import { tmpdir } from 'node:os'
 
 import { config } from './config.js'
+import { askModel } from './harness.js'
 import { findingIdOf } from './insights.js'
 import { loadPrompt } from './prompt.js'
-import { parseClaudeOutput } from './review.js'
-import { runClaudeCode } from './claude.js'
 import { run as runCommand } from './run.js'
 
 const MAX_COMMENT_CHARS = 1500
@@ -116,33 +115,22 @@ const repeatsPrompt = ({ findings, comments }) =>
  */
 
 /**
- * Asks a quick, tool-free Claude run which findings repeat an existing
+ * Asks a quick, tool-free run which findings repeat an existing
  * comment, and which comment each repeats.
- * @param {{ findings: import('./types.js').Finding[], comments: ExistingComment[], run?: typeof runCommand }} check - The findings, the PR's comments, and how to run claude
+ * @param {{ findings: import('./types.js').Finding[], comments: ExistingComment[], run?: typeof runCommand }} check - The findings, the PR's comments, and how to run the coding agent
  * @returns {Promise<Repeat[]>} Each finding that repeats a comment, with that comment
  */
 export async function matchFindings({ findings, comments, run = runCommand }) {
   const prompt = await repeatsPrompt({ findings, comments })
-  const stdout = await runClaudeCode({
-    args: [
-      '--print',
-      '--output-format',
-      'json',
-      '--json-schema',
-      JSON.stringify(REPEATS_SCHEMA),
-      '--no-session-persistence',
-      '--model',
-      config.repeatsModel,
-      '--tools',
-      ''
-    ],
+  const { repeats } = await askModel({
+    task: 'repeats',
+    prompt,
+    schema: REPEATS_SCHEMA,
     // It has no tools, so any folder will do.
     cwd: tmpdir(),
-    input: prompt,
     timeoutMs: config.repeatsTimeoutMs,
     run
   })
-  const { repeats } = parseClaudeOutput(stdout)
   return repeats.filter(
     ({ index, comment }) =>
       Number.isInteger(index) &&

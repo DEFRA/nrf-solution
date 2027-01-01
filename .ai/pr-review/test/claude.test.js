@@ -1,24 +1,20 @@
 import assert from 'node:assert/strict'
-import { readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, mock } from 'node:test'
 
 import {
   claudeEnv,
-  pruneTokens,
-  recordTokens,
+  isOnClaudePlan,
   runClaudeCode,
-  tokensInWindow,
   modelOf,
   tokensUsed
 } from '../src/claude.js'
-import { haikuModel, invalidJson, opusModel } from './fixtures.js'
-import { useTempDir } from './helpers.js'
+import { tokensInWindow } from '../src/token-log.js'
+import { haikuModel, invalidJson, onClaudePlan, opusModel } from './fixtures.js'
+import { failedRun, useTempDir } from './helpers.js'
 
-const HOUR = 60 * 60 * 1000
-const fiveHours = 5 * HOUR
-const now = Date.parse('2026-12-16T18:00:00Z')
+const fiveHours = 5 * 60 * 60 * 1000
 
 describe('claudeEnv', () => {
   it('leaves out Slack tokens, the Atlassian login and Anthropic API credentials, and keeps the rest', () => {
@@ -56,39 +52,8 @@ describe('tokensUsed', () => {
   })
 })
 
-describe('the token log', () => {
-  const tempDir = useTempDir({ prefix: 'tokens-' })
-
-  it('totals only the runs in the window', async () => {
-    const file = join(tempDir(), 'window.jsonl')
-    await recordTokens({ file, tokens: 100, now: now - 6 * HOUR })
-    await recordTokens({ file, tokens: 20, now: now - 4 * HOUR })
-    await recordTokens({ file, tokens: 3, now: now - HOUR })
-
-    assert.equal(await tokensInWindow({ file, windowMs: fiveHours, now }), 23)
-  })
-
-  it('is nothing before any run, and skips broken lines', async () => {
-    const file = join(tempDir(), 'broken.jsonl')
-    assert.equal(await tokensInWindow({ file, windowMs: fiveHours, now }), 0)
-
-    await writeFile(file, `{\n${JSON.stringify({ at: now, tokens: 5 })}\n`)
-
-    assert.equal(await tokensInWindow({ file, windowMs: fiveHours, now }), 5)
-  })
-
-  it('drops runs older than a day when pruned', async () => {
-    const file = join(tempDir(), 'prune.jsonl')
-    await recordTokens({ file, tokens: 1, now: now - 25 * HOUR })
-    await recordTokens({ file, tokens: 2, now: now - HOUR })
-
-    await pruneTokens({ file, now })
-
-    assert.equal(
-      await readFile(file, 'utf8'),
-      `${JSON.stringify({ at: now - HOUR, tokens: 2 })}\n`
-    )
-  })
+describe('runClaudeCode', () => {
+  const tempDir = useTempDir({ prefix: 'claude-' })
 
   it('runs Claude without API credentials and records its tokens', async () => {
     const usageFile = join(tempDir(), 'run.jsonl')
@@ -112,7 +77,11 @@ describe('the token log', () => {
     assert.equal(options.args.at(-1), '--print')
     assert.deepEqual(options.env, claudeEnv(process.env))
     assert.equal(
-      await tokensInWindow({ file: usageFile, windowMs: fiveHours }),
+      await tokensInWindow({
+        file: usageFile,
+        windowMs: fiveHours,
+        harness: 'claude'
+      }),
       15
     )
   })
@@ -158,7 +127,11 @@ describe('the token log', () => {
       failure
     )
     assert.equal(
-      await tokensInWindow({ file: usageFile, windowMs: fiveHours }),
+      await tokensInWindow({
+        file: usageFile,
+        windowMs: fiveHours,
+        harness: 'claude'
+      }),
       9
     )
   })
@@ -184,7 +157,11 @@ describe('the token log', () => {
 
     assert.equal(run.mock.calls[0].arguments[0].onStdout, onStdout)
     assert.equal(
-      await tokensInWindow({ file: usageFile, windowMs: fiveHours }),
+      await tokensInWindow({
+        file: usageFile,
+        windowMs: fiveHours,
+        harness: 'claude'
+      }),
       4
     )
   })
@@ -205,7 +182,11 @@ describe('the token log', () => {
       )
     }
     assert.equal(
-      await tokensInWindow({ file: usageFile, windowMs: fiveHours }),
+      await tokensInWindow({
+        file: usageFile,
+        windowMs: fiveHours,
+        harness: 'claude'
+      }),
       0
     )
   })
@@ -223,5 +204,29 @@ describe('modelOf', () => {
 
   it("gives nothing when the output doesn't say", () => {
     assert.equal(modelOf({}), undefined)
+  })
+})
+
+describe('isOnClaudePlan', () => {
+  it('is true only when signed in to your plan', async () => {
+    const signIns = new Map([
+      [onClaudePlan, true],
+      ['{"loggedIn": true, "authMethod": "oauth_token"}', true],
+      ['{"loggedIn": true, "authMethod": "api_key"}', false],
+      ['{"loggedIn": false, "authMethod": "none"}', false]
+    ])
+
+    for (const [status, expected] of signIns) {
+      assert.equal(await isOnClaudePlan(async () => status), expected, status)
+    }
+  })
+
+  it('is false when signed out, which Claude Code says by failing', async () => {
+    assert.equal(
+      await isOnClaudePlan(async () => {
+        throw failedRun()
+      }),
+      false
+    )
   })
 })

@@ -1,44 +1,45 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+
+import { DEFAULT_HARNESS, isHarness } from './harness.js'
+import { replaceFile } from './replace-file.js'
 
 /**
- * @typedef {{ autoReview: boolean, autoAddress: boolean }} Settings - autoReview also posts the review's comments
+ * @typedef {{ autoReview: boolean, autoAddress: boolean, harness: import('./types.js').HarnessName }} Settings - autoReview also posts the review's comments; harness is the coding agent that does the work
  */
 
-/** Each setting is off unless it was saved as on. */
+/** Each switch is off unless it was saved as on. */
 const ALL_OFF = { autoReview: false, autoAddress: false }
+
+const DEFAULTS = { ...ALL_OFF, harness: DEFAULT_HARNESS }
 
 /**
  * Reads the settings last chosen on the review page, so the bridge starts as
  * you left it.
  * @param {string} file - Where they're saved
- * @returns {Promise<Settings>} The settings, all off if none are saved or they can't be read
+ * @returns {Promise<Settings>} The settings; every switch off and the default coding agent if none are saved or they can't be read
  */
 export async function readSettings(file) {
   if (!existsSync(file)) {
-    return { ...ALL_OFF }
+    return { ...DEFAULTS }
   }
   try {
     const saved = JSON.parse(await readFile(file, 'utf8'))
-    return Object.fromEntries(
-      Object.keys(ALL_OFF).map((name) => [name, saved?.[name] === true])
-    )
+    return {
+      ...Object.fromEntries(
+        Object.keys(ALL_OFF).map((name) => [name, saved?.[name] === true])
+      ),
+      harness: isHarness(saved?.harness) ? saved.harness : DEFAULT_HARNESS
+    }
   } catch {
-    return { ...ALL_OFF }
+    return { ...DEFAULTS }
   }
 }
 
 /**
- * Saves the settings for the next start. They're written to a file of their
- * own and moved into place, so two saves close together can't leave a broken
- * file.
+ * Saves the settings for the next start.
  * @param {{ file: string, settings: Settings }} save - Where to save them, and the settings
+ * @returns {Promise<void>} Resolves once they're saved
  */
-export async function writeSettings({ file, settings }) {
-  await mkdir(dirname(file), { recursive: true })
-  const partial = `${file}.${randomUUID()}.partial`
-  await writeFile(partial, JSON.stringify(settings))
-  await rename(partial, file)
-}
+export const writeSettings = ({ file, settings }) =>
+  replaceFile({ file, text: JSON.stringify(settings) })

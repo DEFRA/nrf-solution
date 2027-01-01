@@ -1,4 +1,57 @@
 /**
+ * A coding agent the bridge can run, by the name it's saved under.
+ * @typedef {'claude' | 'codex' | 'ollama'} HarnessName
+ */
+
+/**
+ * What kind of run it is, which decides the model: the work needing most
+ * judgement, the quick check for repeats, or classifying people's comments.
+ * @typedef {'review' | 'repeats' | 'humanComments'} ModelTask
+ */
+
+/**
+ * What a Claude Code run may use, as its permission rules take it.
+ * @typedef {object} ClaudeTools
+ * @property {string[]} allowed - The tools it may use
+ * @property {string[]} [disallowed] - Those it may not, whatever allows them; those no run may use, if not given
+ * @property {string[]} [dirs] - Folders it works in outside the one it runs in
+ */
+
+/**
+ * What a Codex run may reach, which its sandbox enforces. It can always read
+ * the folder it runs in.
+ * @typedef {object} CodexAccess
+ * @property {string[]} [write] - Files and folders it may change, relative to the folder it runs in
+ * @property {string} [repo] - The checkout it may change, commit in and run the scripts of, with the network
+ */
+
+/**
+ * Something to ask a coding agent, run headless.
+ * @typedef {object} ModelRequest
+ * @property {ModelTask} task - What kind of run it is
+ * @property {string} prompt - What to ask
+ * @property {string} cwd - The folder to run in
+ * @property {number} timeoutMs - How long it may take
+ * @property {Record<string, unknown>} [schema] - The JSON schema to answer in; a text answer if not given
+ * @property {string} [effort] - How hard to think; the agent's usual if not given
+ * @property {ClaudeTools} [tools] - What it may use, in Claude Code; nothing if not given
+ * @property {CodexAccess} [access] - The same, in Codex; nothing if not given
+ * @property {string[]} [pullRequests] - URLs of the PRs it may need to read
+ * @property {import('./analysis-progress.js').OnStep} [onStep] - What to call with each step it takes
+ * @property {string} [stepsCwd] - The folder steps name files relative to, if not the one it runs in
+ * @property {Pick<Logger, 'warn'>} [logger] - Where to say which tool calls were refused or failed
+ * @property {string} [usageFile] - Where its tokens are recorded
+ * @property {typeof import('./run.js').run} [run] - How to run commands
+ * @property {typeof globalThis.fetch} [fetch] - How to reach Ollama
+ */
+
+/**
+ * @typedef {object} ModelAnswer
+ * @property {any} answer - The answer, in the schema's shape, or as text without one
+ * @property {string} [model] - The exact model that gave it, if the agent says
+ */
+
+/**
  * @typedef {object} PullRequest
  * @property {string} owner - GitHub owner, e.g. DEFRA
  * @property {string} repo - Repo name, e.g. nrf-frontend
