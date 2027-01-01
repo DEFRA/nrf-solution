@@ -128,6 +128,7 @@ const DIMENSIONS = [...BREAKDOWN_KEYS, 'category', 'ruleStatus', 'ruleFile']
  * @property {string} [effort] - The effort it ran at, e.g. low, if one was set
  * @property {string} [headSha] - The commit reviewed
  * @property {number} [linesChanged] - Lines the PR or branch adds and removes, to compare reviews of different sizes
+ * @property {string[]} [repeatedFindings] - The IDs of findings it raised that the log already had on the PR, so aren't counted or logged again
  * @property {string} [prOpenedAt] - When the PR was opened (ISO), to tell code written before a rule change from code written after
  */
 

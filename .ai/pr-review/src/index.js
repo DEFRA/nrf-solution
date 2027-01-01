@@ -26,8 +26,8 @@ import {
   isProductionRef,
   localDateOf,
   outcomeRecords,
-  repeatRecords,
   prRefOf,
+  repeatRecords,
   reviewRecord,
   severityCounts,
   withIds
@@ -43,7 +43,11 @@ import {
   heldBackMessages,
   messagesWithFindings
 } from './groups.js'
-import { compareWithOthers, fetchOtherAgentReviews } from './overlap.js'
+import {
+  compareLoggedReviews,
+  compareWithOthers,
+  fetchOtherAgentReviews
+} from './overlap.js'
 import { createOwnPullRequests } from './own-prs.js'
 import {
   asLeft,
@@ -1812,6 +1816,7 @@ const logHumanReviews = createHumanReviews({
 // first may have two weeks of PRs to read.
 const keepLoggingHumanReviews = async () => {
   await logHumanReviews()
+  await compareLoggedReviews({ logger: app.logger })
   setTimeout(keepLoggingHumanReviews, LOG_HUMAN_REVIEWS_MS).unref()
 }
 keepLoggingHumanReviews()

@@ -1,6 +1,13 @@
+import { config } from './config.js'
 import { agentLabelOf } from './github-post.js'
 import { AGENT_REVIEW_PREFIX } from './github-reviews.js'
-import { findingText, modelIn } from './insights.js'
+import {
+  appendRecords,
+  findingText,
+  isFullReview,
+  modelIn,
+  readRecords
+} from './insights.js'
 import { matchFindings, readApiLines } from './repeats.js'
 import { run as runCommand } from './run.js'
 
@@ -16,7 +23,7 @@ import { run as runCommand } from './run.js'
  */
 
 /**
- * @typedef {OverlapCounts & { date: string, ref: string, headSha: string, model?: string, otherModel?: string }} OverlapRecord - With the exact model each review ran on, where known; the other's may be several, separated by commas
+ * @typedef {OverlapCounts & { date: string, ref: string, headSha: string, at?: string, otherAt?: string, model?: string, otherModel?: string }} OverlapRecord - With when each review ran, if compared from the log rather than as a bridge reviewed, and the exact model each review ran on, where known; the other's may be several, separated by commas
  */
 
 /**
@@ -236,6 +243,155 @@ export async function compareWithOthers({
 }
 
 /**
+ * @typedef {object} ReviewPair
+ * @property {import('./insights.js').ReviewRecord} review - The later review
+ * @property {import('./insights.js').ReviewRecord} other - The earlier one
+ */
+
+/**
+ * @param {Pick<OverlapRecord, 'ref' | 'headSha' | 'at' | 'otherAt'>} compared - The commit, and when each review ran
+ * @returns {string} What tells one comparison from the log from another
+ */
+const pairKey = ({ ref, headSha, at, otherAt }) =>
+  JSON.stringify([ref, headSha, at, otherAt])
+
+/**
+ * Whether the log can say what a review of a PR found: its findings are told
+ * from another review's by its time.
+ * @param {import('./insights.js').ReviewRecord} review - A review in the log
+ * @returns {boolean} Whether it can be compared
+ */
+const isComparable = (review) =>
+  isFullReview(review) &&
+  review.stage === 'pr' &&
+  Boolean(review.headSha && review.at)
+
+/**
+ * @param {{ ref: string | null, headSha?: string }} reviewed - A review or comparison
+ * @returns {{ ref: string | null, headSha?: string }} Just the commit it's of
+ */
+const commitOf = ({ ref, headSha }) => ({ ref, headSha })
+
+/**
+ * Whether a bridge has compared a pair already, as it reviewed: it does so
+ * with the agent reviews posted before its own. Two from bridges never need
+ * comparing here: the later did it, or one bridge reviewed the commit again.
+ * @param {ReviewPair & { live: Set<string> }} check - The pair, and the commits a bridge recorded a comparison on
+ * @returns {boolean} Whether it was compared then
+ */
+const isComparedLive = ({ review, other, live }) =>
+  review.source === 'review' &&
+  (other.source === 'review' || live.has(pairKey(commitOf(review))))
+
+/**
+ * Two reviews of the same PR commit in the log that haven't been compared,
+ * such as two teammates', or one added after yours.
+ * @param {{ reviews: import('./insights.js').ReviewRecord[], overlaps: OverlapRecord[] }} logs - Every review, and every comparison recorded
+ * @returns {ReviewPair[]} Each pair still to compare
+ */
+export function uncomparedPairs({ reviews, overlaps }) {
+  const compared = new Set(overlaps.map(pairKey))
+  const live = new Set(
+    overlaps.filter(({ at }) => !at).map((each) => pairKey(commitOf(each)))
+  )
+  const inOrder = reviews
+    .filter(isComparable)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  return inOrder
+    .flatMap((review, index) =>
+      inOrder.slice(0, index).map((other) => ({ review, other }))
+    )
+    .filter(
+      ({ review, other }) =>
+        pairKey(commitOf(review)) === pairKey(commitOf(other)) &&
+        !compared.has(pairKey({ ...review, otherAt: other.at })) &&
+        !isComparedLive({ review, other, live })
+    )
+}
+
+/**
+ * @param {{ findings: import('./insights.js').LoggedFinding[], review: import('./insights.js').ReviewRecord }} logged - Every finding, and a review
+ * @returns {import('./insights.js').LoggedFinding[]} What it found, with what it raised again that the log already had
+ */
+const findingsOf = ({ findings, review }) =>
+  findings.filter(
+    ({ id, ref, headSha, source, at }) =>
+      review.repeatedFindings?.includes(id) ||
+      (ref === review.ref &&
+        headSha === review.headSha &&
+        source === review.source &&
+        at === review.at)
+  )
+
+/**
+ * A finding as its comment would read, if posted: the log has only its summary.
+ * @param {import('./insights.js').LoggedFinding} finding - A finding
+ * @returns {AgentComment} The comment
+ */
+const asComment = ({ file, line, severity, summary }) => ({
+  where: `${file}:${line ?? 'no line'}`,
+  body: `${agentLabelOf(severity)} ${summary}`,
+  blocker: severity === 'blocker'
+})
+
+/**
+ * Compares two logged reviews of the same commit.
+ * @param {{ pair: ReviewPair, findings: import('./insights.js').LoggedFinding[], run?: typeof runCommand }} logged - The reviews, every finding, and how to run claude
+ * @returns {Promise<OverlapRecord>} The comparison, to record
+ */
+export async function compareLoggedPair({ pair, findings, run }) {
+  const { review, other } = pair
+  const comments = findingsOf({ findings, review: other }).map(asComment)
+  const [counts] = await compareWithOthers({
+    findings: findingsOf({ findings, review }).map((finding) => ({
+      ...finding,
+      comment: finding.summary
+    })),
+    others: [{ model: other.model, comments }],
+    run
+  })
+  const { date, ref, headSha, at, model } = review
+  return {
+    date,
+    ref,
+    headSha,
+    at,
+    otherAt: other.at,
+    ...(model && { model }),
+    ...counts
+  }
+}
+
+/**
+ * Compares and records every pair in the log that hasn't been. Best effort:
+ * it only logs a failure, and a pair that failed is tried again next time.
+ * @param {{ logger: Pick<import('./types.js').Logger, 'warn'>, run?: typeof runCommand }} deps - Where to say what failed, and how to run claude
+ * @returns {Promise<void>}
+ */
+export async function compareLoggedReviews({ logger, run }) {
+  try {
+    const findings = await readRecords(config.findingsFile)
+    const pairs = uncomparedPairs({
+      reviews: await readRecords(config.reviewsFile),
+      overlaps: await readRecords(config.overlapsFile)
+    })
+    for (const pair of pairs) {
+      await compareLoggedPair({ pair, findings, run })
+        .then((record) =>
+          appendRecords({ file: config.overlapsFile, records: [record] })
+        )
+        .catch((error) =>
+          logger.warn(
+            `Couldn't compare the agent reviews of ${pair.review.ref}: ${error.message}`
+          )
+        )
+    }
+  } catch (error) {
+    logger.warn(`Couldn't compare the logged agent reviews: ${error.message}`)
+  }
+}
+
+/**
  * @typedef {object} OverlapSummary
  * @property {number} comparisons - Pairs of agent reviews of the same commit compared
  * @property {number} prs - PRs they were on
@@ -246,10 +402,16 @@ export async function compareWithOthers({
  */
 
 /**
- * @param {OverlapRecord[]} records - Every comparison recorded
- * @returns {OverlapSummary} The totals
+ * @param {OverlapRecord[]} recorded - Every comparison recorded; one from the log can be recorded by several people's bridges
+ * @returns {OverlapSummary} The totals, each comparison counted once
  */
-export function overlapSummary(records) {
+export function overlapSummary(recorded) {
+  const live = recorded.filter(({ at }) => !at)
+  const logged = recorded.filter(({ at }) => at)
+  const records = [
+    ...live,
+    ...new Map(logged.map((each) => [pairKey(each), each])).values()
+  ]
   const total = (key) => records.reduce((sum, record) => sum + record[key], 0)
   const caughtByOne = total('onlyThis') + total('onlyOther')
   const both = total('both')

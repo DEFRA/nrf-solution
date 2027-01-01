@@ -1,19 +1,33 @@
 import assert from 'node:assert/strict'
-import { describe, it, mock } from 'node:test'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { after, beforeEach, describe, it, mock } from 'node:test'
 
 import {
+  compareLoggedPair,
+  compareLoggedReviews,
   compareWithOthers,
   fetchOtherAgentReviews,
   overlapCounts,
-  overlapSummary
+  overlapSummary,
+  uncomparedPairs
 } from '../src/overlap.js'
-import { findingMarker, modelLine } from '../src/insights.js'
+import { config } from '../src/config.js'
+import {
+  appendRecords,
+  findingMarker,
+  modelLine,
+  readRecords
+} from '../src/insights.js'
 import {
   approvalComment,
   blockerFinding,
   errorLoggingComment,
   findingId,
+  haikuModel,
   headSha,
+  loggedReview,
+  logsOf,
   myLogin,
   nextDay,
   opusModel,
@@ -21,8 +35,12 @@ import {
   prRef,
   pullRequest,
   pushedSha,
+  reviewDate,
+  reviewedAt,
+  reviewTimes,
   suggestionFinding
 } from './fixtures.js'
+import { fakeLogger, useTempDir } from './helpers.js'
 
 const otherBlocker = {
   where: `${blockerFinding.file}:${blockerFinding.line}`,
@@ -35,6 +53,14 @@ const otherSuggestion = {
   blocker: false
 }
 const agentSummary = '🤖 Review agent: 1 blocker, 0 suggestions'
+
+/** @returns {import('node:test').Mock<() => Promise<string>>} A fake claude that says the first finding matches the first comment */
+const matchingFirst = () =>
+  mock.fn(async () =>
+    JSON.stringify({
+      structured_output: { repeats: [{ index: 0, comment: 0 }] }
+    })
+  )
 
 /**
  * A fake gh: the reviews endpoint returns the given reviews, the comments
@@ -213,11 +239,7 @@ describe('overlapCounts', () => {
 
 describe('compareWithOthers', () => {
   it('compares with each other review, with no Claude run for a review that found nothing', async () => {
-    const run = mock.fn(async () =>
-      JSON.stringify({
-        structured_output: { repeats: [{ index: 0, comment: 0 }] }
-      })
-    )
+    const run = matchingFirst()
 
     const counts = await compareWithOthers({
       findings: [blockerFinding],
@@ -258,6 +280,7 @@ describe('overlapSummary', () => {
       },
       {
         ...record,
+        otherModel: haikuModel,
         blockers: 0,
         otherBlockers: 1,
         both: 0,
@@ -274,6 +297,183 @@ describe('overlapSummary', () => {
       caughtByOne: 2,
       both: 1,
       severityDiffers: 1
+    })
+  })
+
+  it("counts a comparison from the log that two people's bridges recorded once, but each made while reviewing", () => {
+    const record = {
+      date: nextDay,
+      ref: prRef,
+      headSha,
+      model: opusModel,
+      otherModel: opusModel,
+      blockers: 1,
+      otherBlockers: 0,
+      both: 0,
+      onlyThis: 1,
+      onlyOther: 0,
+      severityDiffers: 0
+    }
+    const fromLog = {
+      ...record,
+      at: reviewedAt,
+      otherAt: reviewTimes.startedAt
+    }
+
+    assert.equal(overlapSummary([fromLog, fromLog]).comparisons, 1)
+    assert.equal(overlapSummary([record, record]).comparisons, 2)
+  })
+})
+
+describe('comparing reviews in the log', () => {
+  const first = {
+    source: 'skill',
+    at: reviewTimes.startedAt,
+    model: opusModel,
+    findings: [blockerFinding, suggestionFinding]
+  }
+  const second = { ...first, at: reviewedAt, findings: [blockerFinding] }
+  const onCommit = { ref: prRef, headSha }
+
+  /**
+   * @param {{ logged: Parameters<typeof loggedReview>[0][], overlaps?: import('../src/overlap.js').OverlapRecord[] }} logs - The reviews in the log, and the comparisons recorded
+   * @returns {Array<[string, string]>} When the later and earlier review of each pair ran
+   */
+  const pairTimes = ({ logged, overlaps = [] }) =>
+    uncomparedPairs({
+      reviews: logsOf(logged.map(loggedReview)).reviews,
+      overlaps
+    }).map(({ review, other }) => [review.at, other.at])
+
+  it('pairs every two reviews of the same commit, the later with the earlier, even on the same model', () => {
+    const third = { ...first, at: `${nextDay}T09:00:00.000Z` }
+
+    assert.deepEqual(pairTimes({ logged: [second, third, first] }), [
+      [second.at, first.at],
+      [third.at, first.at],
+      [third.at, second.at]
+    ])
+  })
+
+  it('leaves out a pair already compared from the log', () => {
+    const overlaps = [{ ...onCommit, at: second.at, otherAt: first.at }]
+
+    assert.deepEqual(pairTimes({ logged: [first, second], overlaps }), [])
+  })
+
+  it('leaves out a review a bridge compared as it ran, but not one after it', () => {
+    const bridge = { ...second, source: 'review' }
+    const later = { ...first, at: `${nextDay}T09:00:00.000Z` }
+
+    assert.deepEqual(
+      pairTimes({ logged: [first, bridge, later], overlaps: [onCommit] }),
+      [
+        [later.at, first.at],
+        [later.at, bridge.at]
+      ]
+    )
+    assert.equal(pairTimes({ logged: [first, bridge] }).length, 1)
+  })
+
+  for (const [what, change] of [
+    ['of another commit', { headSha: pushedSha }],
+    ['that is a follow-up check', { source: 'recheck' }],
+    ['while coding', { stage: 'coding' }],
+    ['with no time', { at: undefined }]
+  ]) {
+    it(`leaves out a review ${what}`, () => {
+      assert.deepEqual(
+        pairTimes({ logged: [first, { ...second, ...change }] }),
+        []
+      )
+    })
+  }
+
+  it('leaves out two reviews from bridges', () => {
+    const logged = [first, second].map((each) => ({
+      ...each,
+      source: 'review'
+    }))
+
+    assert.deepEqual(pairTimes({ logged }), [])
+  })
+
+  it('counts a finding the later review raised again, though the log has it once', async () => {
+    const { findings, reviews } = logsOf(
+      [first, { ...second, findings: [] }].map(loggedReview)
+    )
+    const [pair] = uncomparedPairs({ reviews, overlaps: [] })
+    const review = { ...pair.review, repeatedFindings: [findings[0].id] }
+
+    const record = await compareLoggedPair({
+      pair: { ...pair, review },
+      findings,
+      run: matchingFirst()
+    })
+
+    assert.equal(record.both, 1)
+    assert.equal(record.onlyOther, 0)
+  })
+
+  describe('recording them', () => {
+    const tempDir = useTempDir({ prefix: 'overlaps-', each: true })
+    const saved = { ...config }
+
+    beforeEach(async () => {
+      for (const name of ['findings', 'reviews', 'overlaps']) {
+        config[`${name}File`] = join(tempDir(), `${name}.jsonl`)
+      }
+      const { findings, reviews } = logsOf([first, second].map(loggedReview))
+      await appendRecords({ file: config.findingsFile, records: findings })
+      await appendRecords({ file: config.reviewsFile, records: reviews })
+    })
+
+    after(() => Object.assign(config, saved))
+
+    it("records each pair once, matched on the findings' summaries", async () => {
+      const run = matchingFirst()
+      const logger = fakeLogger()
+
+      await compareLoggedReviews({ logger, run })
+      await compareLoggedReviews({ logger, run })
+
+      assert.deepEqual(await readRecords(config.overlapsFile), [
+        {
+          ...onCommit,
+          date: reviewDate,
+          at: second.at,
+          otherAt: first.at,
+          model: opusModel,
+          otherModel: opusModel,
+          blockers: 1,
+          otherBlockers: 1,
+          both: 1,
+          onlyThis: 0,
+          onlyOther: 0,
+          severityDiffers: 0
+        }
+      ])
+      assert.equal(run.mock.callCount(), 1)
+      const [{ input }] = run.mock.calls[0].arguments
+      assert.ok(input.includes(blockerFinding.summary))
+    })
+
+    it('only warns when a pair or the log cannot be read, and tries the pair again next time', async () => {
+      const logger = fakeLogger()
+
+      await compareLoggedReviews({
+        logger,
+        run: async () => {
+          throw new Error('claude exited 1')
+        }
+      })
+      assert.match(logger.warn.mock.calls[0].arguments[0], /claude exited 1/)
+      await compareLoggedReviews({ logger, run: matchingFirst() })
+      assert.equal((await readRecords(config.overlapsFile)).length, 1)
+
+      await writeFile(config.reviewsFile, '<<<<<<< HEAD\n')
+      await compareLoggedReviews({ logger, run: matchingFirst() })
+      assert.equal(logger.warn.mock.callCount(), 2)
     })
   })
 })

@@ -680,14 +680,14 @@
 
       const MIN_OVERLAP_COMPARISONS = 10
 
-      // Whether agent reviews of the same commit, from different people's
-      // bridges, caught the same blockers: is a second AI review worth it?
+      // Whether agent reviews of the same commit, whoever ran them, caught
+      // the same blockers: is a second AI review worth it?
       const showOverlap = (overlap) => {
         const node = document.getElementById('overlap')
         if (overlap.comparisons === 0) {
           node.className = 'muted'
           node.textContent =
-            "No PR has had two agent reviews of the same commit yet. When a teammate's agent has already reviewed the commit yours reviews, their blockers are compared here."
+            'No commit has two agent reviews in the insights yet. Once it has, whoever ran them, their blockers are compared here within an hour.'
           return
         }
         const share =
@@ -699,7 +699,7 @@
           `${plural({ count: overlap.comparisons, noun: 'pair' })} of agent reviews of the same commit, on ${plural({ count: overlap.prs, noun: 'PR' })}.`,
           overlap.blockers === 0
             ? 'Neither review found a blocker.'
-            : `Of ${plural({ count: overlap.blockers, noun: 'blocker' })}, ${overlap.caughtByOne} (${share}%) were caught by only one review, ${overlap.both} by both, and ${overlap.severityDiffers} by both but rated lower by one. That's an upper bound: the earlier review counts only what it posted, after leaving out points already raised.`,
+            : `Of ${plural({ count: overlap.blockers, noun: 'blocker' })}, ${overlap.caughtByOne} (${share}%) were caught by only one review, ${overlap.both} by both, and ${overlap.severityDiffers} by both but rated lower by one. That's an upper bound: a review that left out points already raised on the PR looks as if it missed them.`,
           ...(overlap.comparisons < MIN_OVERLAP_COMPARISONS
             ? [`Too few to judge yet (under ${MIN_OVERLAP_COMPARISONS}).`]
             : [])

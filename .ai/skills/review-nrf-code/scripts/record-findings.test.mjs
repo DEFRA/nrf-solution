@@ -102,7 +102,7 @@ describe('record-findings', () => {
     assert.equal(log('findings')[0].preventableBy, 'spec')
   })
 
-  it('keeps the IDs of findings already logged when run again', () => {
+  it('keeps the IDs of findings already logged when run again, and lists them on the review', () => {
     const twoAlike = { ...review, findings: [finding, finding] }
     record({ input: twoAlike })
     const { stdout } = record({ input: twoAlike })
@@ -110,7 +110,10 @@ describe('record-findings', () => {
     const ids = log('findings').map(({ id }) => id)
     assert.equal(ids.length, 2)
     assert.match(stdout, new RegExp(ids.join(', ')))
-    assert.equal(log('reviews').length, 2)
+    const [first, second] = log('reviews')
+    assert.equal(first.repeatedFindings, undefined)
+    assert.equal(second.findings, 0)
+    assert.deepEqual(second.repeatedFindings, ids)
   })
 
   it('names invalid fields and logs nothing', () => {

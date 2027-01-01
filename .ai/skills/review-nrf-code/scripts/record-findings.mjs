@@ -145,9 +145,11 @@ const context = {
 }
 
 // The skill runs again after fixes, so a problem already logged on this PR or
-// branch keeps its ID and isn't logged twice.
+// branch keeps its ID and isn't logged twice. The review lists those, so it
+// can still be compared with another reviewer's.
 const earlierIds = Map.groupBy(logged, sameProblemKey)
 const added = []
+const repeatedFindings = []
 const ids = findings.map((finding) => {
   const fields = Object.fromEntries(
     Object.keys(FIELDS).map((name) => [name, finding[name]])
@@ -159,7 +161,9 @@ const ids = findings.map((finding) => {
     ruleFile: ruleFileOf(finding.rule)
   }
   const earlier = earlierIds.get(sameProblemKey(record))?.shift()
-  if (!earlier) {
+  if (earlier) {
+    repeatedFindings.push(earlier.id)
+  } else {
     added.push(record)
   }
   return (earlier ?? record).id
@@ -173,6 +177,7 @@ append({
     {
       ...context,
       findings: added.length,
+      ...(repeatedFindings.length > 0 && { repeatedFindings }),
       ...(effort && { effort }),
       ...(Number.isInteger(linesChanged) && { linesChanged })
     }
